@@ -108,6 +108,22 @@ def publish(version):
         path='updateAccess/'+uid;doc=json.dumps({'fields':{'enabled':{'booleanValue':access[uid]}}})
         statements.append("INSERT INTO neural.documents(path,parent_path,collection_id,document_id,document,origin) VALUES ("+','.join(quote(v) for v in [path,'updateAccess','updateAccess',uid,doc])+"::jsonb,'postgres') ON CONFLICT(path) DO UPDATE SET document=EXCLUDED.document,origin='postgres',revision=DEFAULT,changed_at=now();")
     sql('BEGIN;'+''.join(statements)+'COMMIT;')
+    active={'name':version,'code':report['code'],'sha256':report['sha256'],'notes':PUBLIC_NOTES,
+        'filename':apk.name,'url':public_url()+'/updates/apk?version='+version,
+        'downloadUrl':public_url()+'/updates/apk?version='+version,'abi':report['abi'],'rollback':False}
+    active_json=json.dumps(active,ensure_ascii=False)
+    remote("import hashlib,json,os,pathlib,subprocess,tempfile\n"
+        "payload=json.loads("+repr(active_json)+")\n"
+        "apk='/var/lib/neural/releases/'+payload['name']+'.apk'\n"
+        "actual=subprocess.check_output(['sudo','-n','sha256sum',apk],text=True).split()[0]\n"
+        "assert actual==payload['sha256'],'Staged active APK hash mismatch'\n"
+        "with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',delete=False) as f:\n"
+        " json.dump(payload,f,ensure_ascii=False);tmp=f.name\n"
+        "staged='/var/lib/neural/releases/active.json.new'\n"
+        "try:\n"
+        " subprocess.run(['sudo','-n','install','-o','root','-g','neural_api','-m','640',tmp,staged],check=True)\n"
+        " subprocess.run(['sudo','-n','mv','-f',staged,'/var/lib/neural/releases/active.json'],check=True)\n"
+        "finally: os.unlink(tmp)\n")
     report.update(published=True,livePrimaryEnabled=True,primaryCutoverRequired=False,sourceCommit=head,
         githubDownloadVerified=True,releaseUrl=f'https://github.com/{repo}/releases/tag/v{version}',
         legacyMetadataUpdated=True,vpsMetadataUpdated=True,physicalDeviceTested=False)
