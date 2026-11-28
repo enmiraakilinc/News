@@ -40,7 +40,7 @@ UpdateInfo? publicGithubUpdate(
   if (assets is! List) return null;
   for (final item in assets) {
     if (item is! Map ||
-        item['name'] != 'Neural-Haber-$name-arm64.apk' ||
+        item['name'] != 'Neural-Haber-$name-arm64.apk' && item['name'] != 'Neural-Haber-$name-universal.apk' ||
         item['browser_download_url'] is! String ||
         item['digest'] is! String ||
         !RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(item['digest'] as String)) {
@@ -118,7 +118,7 @@ class UpdateService {
     await CoupleService.ensureReady().timeout(const Duration(seconds: 20));
     final endpoint = await WakeupService.endpoint();
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-    if (endpoint == null || token == null) return null;
+    if (endpoint == null) return null;
 
     final uri = Uri.parse(
       endpoint,
@@ -152,7 +152,7 @@ class UpdateService {
         download.scheme == 'https' &&
         download.host == 'github.com' &&
         RegExp(
-          r'^/enmiraakilinc/News/releases/download/v\d+\.\d+\.\d+/Neural-Haber-\d+\.\d+\.\d+-arm64[.]apk$',
+          r'^/enmiraakilinc/News/releases/download/v\d+\.\d+\.\d+/Neural-Haber-\d+\.\d+\.\d+-(arm64|universal)[.]apk$',
         ).hasMatch(download.path);
     if (!trustedPrivate && !trustedPublic) return null;
 
