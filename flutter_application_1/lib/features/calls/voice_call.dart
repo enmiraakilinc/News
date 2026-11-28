@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:image_picker/image_picker.dart';
 import '../chat/chat_service.dart';
 import '../pair/couple_service.dart';
 import '../contacts/contact_names.dart';
@@ -20,6 +22,7 @@ import '../../core/security/secure_screen.dart';
 class VoiceCalls {
   static final answerRequested = ValueNotifier<String?>(null);
   static bool active = false;
+  static Future<void> Function()? cancelOutgoingForCollision;
   static CollectionReference<Map<String, dynamic>> get collection =>
       FirebaseFirestore.instance.collection('voiceCalls');
   static Future<bool> enabled() async {
@@ -190,6 +193,14 @@ class _VoiceCallInboxState extends State<VoiceCallInbox>
     }
   }
 
+  void _showCollisionMessage() {
+    final context = widget.navigator.currentContext;
+    if (context == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Aynı anda birbirinizi arıyorsunuz')),
+    );
+  }
+
   Future<void> _receive(
     DocumentSnapshot<Map<String, dynamic>> doc,
     String uid,
@@ -203,33 +214,50 @@ class _VoiceCallInboxState extends State<VoiceCallInbox>
     if (data == null) return;
     if (!await incomingCallsEnabled(video: data['video'] == true)) return;
     final created = data['createdAt'];
-    if (!_foreground ||
-        data['state'] != 'ringing' ||
+    if (data['state'] != 'ringing' ||
         created is! Timestamp ||
         DateTime.now().difference(created.toDate()) > voiceCallRingDuration ||
         !_seen.add(doc.id)) {
       return;
     }
     if (_seen.length > 100) _seen.remove(_seen.first);
-    if (VoiceCalls.active) {
-      await doc.reference
-          .update({
-            'state': 'ended',
-            'endReason': 'call_ended',
-            'endedAt': FieldValue.serverTimestamp(),
-          })
-          .catchError((_) {});
-      return;
-    }
     final source = data['sourceKey'] as String;
     if (source.startsWith('couple/') &&
         (await CoupleService.coupleId() != source.split('/')[1] ||
             await CoupleService.secret() == null)) {
       return;
     }
+    if (VoiceCalls.active) {
+      final caller = data['caller'];
+      if (caller is String && caller.compareTo(uid) < 0) {
+        // UID sırası iki cihazda da aynı sonucu verir; küçük UID'nin araması kalır.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final cancelOutgoing = VoiceCalls.cancelOutgoingForCollision;
+        if (cancelOutgoing == null) {
+          _seen.remove(doc.id);
+          return;
+        }
+        await cancelOutgoing();
+        if (VoiceCalls.active) {
+          _seen.remove(doc.id);
+          return;
+        }
+      } else {
+        try {
+          await doc.reference.update({
+            'state': 'ended',
+            'endReason': 'call_ended',
+            'endedAt': FieldValue.serverTimestamp(),
+          });
+          _showCollisionMessage();
+        } catch (_) {
+          _seen.remove(doc.id);
+        }
+        return;
+      }
+    }
     if (!mounted ||
         FirebaseAuth.instance.currentUser?.uid != uid ||
-        !_foreground ||
         VoiceCalls.active) {
       return;
     }
@@ -377,6 +405,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   bool _backgroundProtected = false;
   bool _videoSuspendedForBackground = false;
   bool _showCallInfo = false;
+  String _videoBackgroundEffect = 'off';
   AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
   StreamSubscription<NativeCallEvent>? _native;
   DateTime _ringUntil = DateTime.now().add(voiceCallRingDuration);
@@ -390,6 +419,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     if (widget.incoming) {
       _status = widget.video ? 'Gelen görüntülü arama' : 'Gelen sesli arama';
       _ringIncoming();
+    } else {
+      VoiceCalls.cancelOutgoingForCollision = _yieldToSimultaneousCall;
     }
     CallBackground.initialize();
     _native = CallBackground.events.stream.listen((event) {
@@ -426,6 +457,31 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       if (_connectedAt != null && mounted) setState(() {});
     });
     if (!widget.incoming) _begin();
+  }
+
+  Future<void> _yieldToSimultaneousCall() async {
+    if (_closing || _ended) return;
+    try {
+      await widget.reference.update({
+        'state': 'ended',
+        'endReason': 'caller_cancelled',
+        'endedAt': FieldValue.serverTimestamp(),
+      }).timeout(const Duration(seconds: 5));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(voiceCallFailureMessage(error, video: widget.video))),
+        );
+      }
+      return;
+    }
+    await _finish('Aynı anda birbirinizi arıyorsunuz', notify: false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Aynı anda birbirinizi arıyorsunuz')),
+    );
+    VoiceCalls.active = false;
+    Navigator.of(context).pop();
   }
 
   Future<void> _ringIncoming() async {
@@ -1096,6 +1152,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
 
   Future<void> _release() async {
     _remoteAudioTracks.clear();
+    final localVideoTrack = _microphone?.getVideoTracks().firstOrNull;
+    if (Platform.isAndroid && localVideoTrack != null) {
+      try {
+        await const MethodChannel('app/call_video_background').invokeMethod<void>(
+          'setEffect',
+          {'trackId': localVideoTrack.id, 'effect': 'off'},
+        );
+      } catch (_) {}
+    }
     if (widget.video && !_videoDisposed) {
       _videoDisposed = true;
       await _videoSetup?.catchError((_) {});
@@ -1259,6 +1324,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   @override
   void dispose() {
     _disposing = true;
+    if (!widget.incoming) VoiceCalls.cancelOutgoingForCollision = null;
     unawaited(CallRingtone.stop(widget.reference.id).catchError((_) {}));
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
@@ -1305,6 +1371,76 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     },
     onSwitchCamera: _switchCamera,
   );
+
+  Future<void> _showVideoBackgroundOptions() async {
+    final effect = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Görüntülü arama arka planı')),
+            _backgroundOption(context, 'off', 'Kapalı', Icons.close),
+            _backgroundOption(context, 'blur', 'Bulanıklaştır', Icons.blur_on),
+            _backgroundOption(context, 'white', 'Düz beyaz', Icons.crop_square),
+            _backgroundOption(context, 'image', 'Görsel seç', Icons.image_outlined),
+          ],
+        ),
+      ),
+    );
+    if (effect == null || !mounted) return;
+    Uint8List? imageBytes;
+    if (effect == 'image') {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 82,
+      );
+      if (image == null || !mounted) return;
+      imageBytes = await image.readAsBytes();
+      if (!mounted) return;
+      if (imageBytes.length > 5 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Görsel 5 MB’tan küçük olmalı.')),
+        );
+        return;
+      }
+    }
+    if (!Platform.isAndroid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Arka plan efekti şu anda Android’de kullanılabilir.')),
+      );
+      return;
+    }
+    final track = _microphone?.getVideoTracks().firstOrNull;
+    final trackId = track?.id;
+    if (trackId == null || trackId.isEmpty) return;
+    try {
+      final arguments = <String, Object>{'trackId': trackId, 'effect': effect};
+      if (imageBytes != null) arguments['imageBytes'] = imageBytes;
+      await const MethodChannel('app/call_video_background').invokeMethod<bool>(
+        'setEffect',
+        arguments,
+      );
+      if (mounted) setState(() => _videoBackgroundEffect = effect);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Arka plan değiştirilemedi: $error')),
+        );
+      }
+    }
+  }
+
+  Widget _backgroundOption(BuildContext context, String value, String label, IconData icon) =>
+      ListTile(
+        leading: Icon(icon),
+        title: Text(label),
+        trailing: _videoBackgroundEffect == value ? const Icon(Icons.check) : null,
+        onTap: () => Navigator.pop(context, value),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1373,6 +1509,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                   mirror: _selfLarge,
                                   objectFit: RTCVideoViewObjectFit
                                       .RTCVideoViewObjectFitCover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 12,
+                                right: 12,
+                                child: Material(
+                                  color: Colors.black.withValues(alpha: 0.5),
+                                  shape: const CircleBorder(),
+                                  child: IconButton(
+                                    tooltip: 'Arka plan efekti',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _showVideoBackgroundOptions,
+                                    color: Colors.white,
+                                    icon: const Icon(Icons.auto_awesome, size: 20),
+                                  ),
                                 ),
                               ),
                               Positioned(

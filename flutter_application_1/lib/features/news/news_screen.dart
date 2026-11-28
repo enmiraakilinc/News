@@ -3,8 +3,8 @@ import '../updates/update_check_tile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/news_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/widgets/in_app_browser.dart';
 import '../media/message_content.dart';
 import 'news_notes.dart';
 import '../games/sudoku_screen.dart';
@@ -543,10 +543,9 @@ class _ArticlePageState extends State<_ArticlePage> {
               const Text('Görsel: NASA / haber kaynağı. Türkçe özet.'),
               TextButton.icon(
                 onPressed: () async {
-                  final opened = await launchUrl(
-                    Uri.parse(article.$6),
-                    mode: LaunchMode.externalApplication,
-                  );
+                  final uri = Uri.tryParse(article.$6);
+                  final opened = uri != null &&
+                      await openInAppBrowser(context, uri);
                   if (!opened && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Kaynak açılamadı.')),

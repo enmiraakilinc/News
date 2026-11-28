@@ -1,5 +1,7 @@
 // Çiftin ana sayfası ve özellik kısayollarıdır.
 import 'package:flutter/material.dart';
+import '../account/mobile_admin_screen.dart';
+import '../account/chat_account.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
@@ -12,6 +14,8 @@ import 'package:path_provider/path_provider.dart';
 import '../pair/couple_service.dart';
 import '../../core/notifications/notif_prefs.dart';
 import '../media/image_util.dart';
+import '../media/browser_files_screen.dart';
+import 'hidden_image_vault_screen.dart';
 import '../counter/counter_page.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/security/secure_screen.dart';
@@ -61,7 +65,6 @@ class _CounterScreenState extends State<CounterScreen> {
   // Eşleşme — gizli bölümdeki her şey ikisinde de görünsün diye.
   String? _coupleId;
   String? _secret;
-  Stream<List<HiddenImage>>? _imagesStream;
   Stream<List<CoupleNote>>? _notesStream;
   bool get _paired => _coupleId != null && _secret != null;
 
@@ -77,6 +80,7 @@ class _CounterScreenState extends State<CounterScreen> {
 
   /// Son sayım. "Görüldü" işaretlerken tekrar ağa çıkmamak için saklanır.
   Map<String, int> _sayimlar = {};
+  bool _showMobileAdmin = false;
 
   @override
   void initState() {
@@ -86,6 +90,20 @@ class _CounterScreenState extends State<CounterScreen> {
     SecureScreen.enable(); // gizli bölümde ekran görüntüsü engellensin
     _load();
     _rozetleriYenile();
+    _loadMobileAdminVisibility();
+  }
+
+  Future<void> _loadMobileAdminVisibility() async {
+    try {
+      final username = await ChatAccount.savedUsername();
+      if (!mounted) return;
+      setState(
+        () =>
+            _showMobileAdmin = username?.trim().toLowerCase() == 'melek_daisy',
+      );
+    } catch (_) {
+      if (mounted) setState(() => _showMobileAdmin = false);
+    }
   }
 
   /// Rozet sayaçlarını tazeler. Bildirim çubuğuna hiçbir şey göndermez.
@@ -158,9 +176,6 @@ class _CounterScreenState extends State<CounterScreen> {
       _notes = notes;
       _hiddenImages = prefs.getStringList('hidden_images') ?? [];
       if (_coupleId != cid || _secret != sec) {
-        _imagesStream = cid == null || sec == null
-            ? null
-            : CoupleService.hiddenImagesStream(cid, sec);
         _notesStream = cid == null || sec == null
             ? null
             : CoupleService.notesStream(cid, sec);
@@ -340,7 +355,6 @@ class _CounterScreenState extends State<CounterScreen> {
     await _saveNotes();
   }
 
-  // Gizli menüde bir özelliği açan kart.
   Widget _ozellikKart(
     String emoji,
     String baslik,
@@ -472,99 +486,6 @@ class _CounterScreenState extends State<CounterScreen> {
     child: Text(s, style: const TextStyle(color: Colors.grey)),
   );
 
-  // ── Emoji tepki ──
-  /// Gizli resme emoji tepki bırakır. Kullanıcı klavyeden istediği emojiyi seçer.
-  Future<void> _reactToHidden(HiddenImage h) async {
-    final c = TextEditingController(text: h.myReaction ?? '');
-    final res = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Tepki bırak"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              "Klavyeden istediğin emojiyi seçebilirsin.",
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: c,
-              autofocus: true,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 30),
-              maxLength: 4,
-              decoration: const InputDecoration(
-                hintText: "❤️",
-                counterText: "",
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: ['❤️', '😍', '🔥', '😂', '🥹', '👏']
-                  .map(
-                    (e) => GestureDetector(
-                      onTap: () => Navigator.pop(ctx, e),
-                      child: Text(e, style: const TextStyle(fontSize: 26)),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ''),
-            child: const Text("Kaldır"),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, c.text.trim()),
-            child: const Text("Tamam"),
-          ),
-        ],
-      ),
-    );
-    if (res == null) return;
-    await CoupleService.setHiddenImageReaction(h.id, res.isEmpty ? null : res);
-  }
-
-  // ── İndirme (sahibinden izinli) ──
-  /// Kendi fotoğrafımsa doğrudan kaydeder; eşinse ondan izin ister.
-  Future<void> _askDownload({
-    required String kind,
-    required String itemId,
-    required String ownerUid,
-    required bool mine,
-    Uint8List? bytes,
-  }) async {
-    final messenger = ScaffoldMessenger.of(context);
-    if (mine) {
-      await _saveToGallery(bytes);
-      return;
-    }
-    try {
-      await CoupleService.requestDownload(
-        kind: kind,
-        itemId: itemId,
-        ownerUid: ownerUid,
-      );
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            "İzin istendi — eşin onaylayınca galerine kaydedilecek.",
-          ),
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    }
-  }
-
   Future<void> _saveToGallery(Uint8List? bytes) async {
     if (bytes == null) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -675,18 +596,32 @@ class _CounterScreenState extends State<CounterScreen> {
         for (int i = 0; i < _hiddenImages.length; i++) _legacyHiddenTile(i),
       ]);
     }
-    return StreamBuilder<List<HiddenImage>>(
-      stream: _imagesStream,
-      builder: (context, snap) {
-        final shared = snap.data ?? [];
-        if (shared.isEmpty && _hiddenImages.isEmpty) {
-          return _bosYazi("Henüz gizli resim yok.");
-        }
-        return _hiddenStrip([
-          for (final h in shared) _sharedHiddenTile(h),
-          for (int i = 0; i < _hiddenImages.length; i++) _legacyHiddenTile(i),
-        ]);
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_hiddenImages.isNotEmpty)
+          _hiddenStrip([
+            for (int i = 0; i < _hiddenImages.length; i++) _legacyHiddenTile(i),
+          ]),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _coupleId == null || _secret == null
+                ? null
+                : () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => HiddenImageVaultScreen(
+                        coupleId: _coupleId!,
+                        secret: _secret!,
+                      ),
+                    ),
+                  ),
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Şifreli kasayı aç (sayfa sayfa yükle)'),
+          ),
+        ),
+      ],
     );
   }
 
@@ -694,119 +629,6 @@ class _CounterScreenState extends State<CounterScreen> {
     height: 130,
     child: ListView(scrollDirection: Axis.horizontal, children: children),
   );
-
-  Widget _sharedHiddenTile(HiddenImage h) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: SizedBox(
-        width: 120,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: h.image == null
-                    ? Container(
-                        color: Theme.of(context).colorScheme.surfaceContainer,
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.lock_outline,
-                          color: Colors.grey,
-                        ),
-                      )
-                    : GestureDetector(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => FullImageScreen(
-                              bytes: h.image,
-                              onDelete: () =>
-                                  CoupleService.deleteHiddenImage(h.id),
-                            ),
-                          ),
-                        ),
-                        child: Image.memory(
-                          h.image!,
-                          fit: BoxFit.contain,
-                          cacheWidth: kThumbMaxSide,
-                        ),
-                      ),
-              ),
-            ),
-            Positioned(
-              right: 4,
-              top: 4,
-              child: PhotoActionButton(
-                icon: Icons.close,
-                onTap: () async {
-                  if (await _resimSilOnayi()) {
-                    await CoupleService.deleteHiddenImage(h.id);
-                  }
-                },
-              ),
-            ),
-            // Emoji tepkiler — dokununca klavyeden emoji seçilir.
-            Positioned(
-              left: 4,
-              bottom: 4,
-              child: GestureDetector(
-                onTap: () => _reactToHidden(h),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _tepkiYazisi(h),
-                    style: const TextStyle(fontSize: 13, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-            // İndir — kendi fotoğrafım değilse eşten izin ister.
-            Positioned(
-              right: 4,
-              bottom: 4,
-              child: GestureDetector(
-                onTap: () => _askDownload(
-                  kind: 'hiddenimage',
-                  itemId: h.id,
-                  ownerUid: h.ownerUid,
-                  mine: h.fromMe,
-                  bytes: h.image,
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: const BoxDecoration(
-                    color: Colors.black54,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.download,
-                    size: 16,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Karttaki tepki rozetinin yazısı: tepkiler varsa onlar, yoksa ekleme ipucu.
-  String _tepkiYazisi(HiddenImage h) {
-    final list = [
-      h.myReaction,
-      h.partnerReaction,
-    ].where((e) => e != null && e.isNotEmpty).join(' ');
-    return list.isEmpty ? '☺+' : list;
-  }
 
   Widget _legacyHiddenTile(int i) {
     return Padding(
@@ -848,27 +670,6 @@ class _CounterScreenState extends State<CounterScreen> {
         ),
       ),
     );
-  }
-
-  Future<bool> _resimSilOnayi() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Resmi sil"),
-        content: const Text("Bu resim kalıcı olarak silinecek. Emin misin?"),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text("Vazgeç"),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text("Sil", style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    return ok == true;
   }
 
   // ── Özel günler & notlar bölümü ──
@@ -1209,16 +1010,45 @@ class _CounterScreenState extends State<CounterScreen> {
                 ],
               ),
               const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 72,
+                        child: _ozellikKart(
+                          '📚',
+                          'Ders Notları',
+                          const SharedCoursesScreen(),
+                        ),
+                      ),
+                    ),
+                    if (_showMobileAdmin) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 72,
+                          child: _ozellikKart(
+                            '🛡️',
+                            'Admin Paneli',
+                            const MobileAdminScreen(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 height: 72,
                 child: _ozellikKart(
-                  '📚',
-                  'Ders Notları',
-                  const SharedCoursesScreen(),
+                  '📁',
+                  'Dosyalarım',
+                  const BrowserFilesScreen(),
                 ),
               ),
-
               const SizedBox(height: 16),
               const Divider(),
 
@@ -1403,15 +1233,8 @@ class _CounterScreenState extends State<CounterScreen> {
                 children: [
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () => _changePin(true),
+                      onPressed: _changePin,
                       child: const Text("PIN Değiştir"),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => _changePin(false),
-                      child: const Text("Sahte PIN"),
                     ),
                   ),
                 ],
@@ -1548,12 +1371,12 @@ class _CounterScreenState extends State<CounterScreen> {
     await prefs.setStringList('hidden_images', _hiddenImages);
   }
 
-  Future<void> _changePin(bool isReal) async {
+  Future<void> _changePin() async {
     final c = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isReal ? "Yeni PIN" : "Yeni Sahte PIN"),
+        title: const Text("Yeni PIN"),
         content: TextField(
           controller: c,
           keyboardType: TextInputType.number,
@@ -1566,7 +1389,7 @@ class _CounterScreenState extends State<CounterScreen> {
               final nav = Navigator.of(ctx);
               if (c.text.length == 4) {
                 final prefs = await SharedPreferences.getInstance();
-                await prefs.setString(isReal ? 'real_pin' : 'fake_pin', c.text);
+                await prefs.setString('real_pin', c.text);
                 nav.pop();
               }
             },
@@ -1577,7 +1400,3 @@ class _CounterScreenState extends State<CounterScreen> {
     );
   }
 }
-
-// ─────────────────────────────────────────
-//  SAHTE EKRAN ANA SAYFA (decoy — masum araç ızgarası)
-// ─────────────────────────────────────────

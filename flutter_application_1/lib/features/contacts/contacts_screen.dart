@@ -813,6 +813,18 @@ class _ConversationScreenState extends State<ConversationScreen>
         ChatService.send(chatId, text, openAt, replyTo: replyTo);
   }
 
+  ChatTextSender get _sendWithIdHandler {
+    final replyTo = _reply?.id;
+    final chatId = widget.conversation.id;
+    return (text, openAt, messageId) => ChatService.send(
+      chatId,
+      text,
+      openAt,
+      replyTo: replyTo,
+      messageId: messageId,
+    );
+  }
+
   final Set<String> _pendingReads = {};
   void _retry() {
     CoupleService.resetConnection();
@@ -924,6 +936,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       replyPreview: _reply?.text,
       onCancelReply: () => setState(() => _reply = null),
       onSend: _sendHandler,
+      onSendWithId: _sendWithIdHandler,
     ),
     body: StreamBuilder<List<ChatMessage>>(
       stream: _stream,
@@ -1054,6 +1067,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                   text: message.unlocked
                       ? message.text
                       : 'Geleceğe bırakılmış bir mektup',
+                  sentAt: message.sentAt,
                   quoted: original == null
                       ? null
                       : original.unlocked

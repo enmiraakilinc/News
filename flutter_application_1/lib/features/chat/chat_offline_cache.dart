@@ -7,6 +7,9 @@ import '../pair/couple_service.dart';
 import 'chat_service.dart';
 
 class ChatOfflineCache {
+  // Isolate pre-Oracle/Firebase compatibility snapshots from the refreshed
+  // primary-source cache shipped with the 1.17.15 cutover.
+  static const _cacheDirectory = 'chat_cache_2116';
   static final _memory = <String, String>{};
   static final _timers = <String, Timer>{};
 
@@ -15,7 +18,7 @@ class ChatOfflineCache {
     if (uid == null) return null;
     final root = await getApplicationSupportDirectory();
     final safe = name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return File('${root.path}/chat_cache/$uid/$safe.json');
+    return File('${root.path}/$_cacheDirectory/$uid/$safe.json');
   }
 
   static Future<Object?> _read(String name) async {

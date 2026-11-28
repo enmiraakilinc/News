@@ -20,6 +20,7 @@ import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService
  */
 class AppMessagingService : FlutterFirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
+        rememberChatPushReceipt(message)
         val receiver = when (message.data["type"]) {
             "wake" -> WakeMessageReceiver::class.java
             "voice_call", "voice_call_end" -> VoiceMessageReceiver::class.java
@@ -33,6 +34,29 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             sendBroadcast(wake)
         }
         super.onMessageReceived(message)
+    }
+
+    /** Keep the device-arrival time until the Dart background handler commits it. */
+    private fun rememberChatPushReceipt(message: RemoteMessage) {
+        if (message.data["type"] != "chat") return
+        val eventId = message.data["eventId"] ?: return
+        val safeId = eventId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(128)
+        if (safeId.isEmpty()) return
+        val preferences = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val idsKey = "flutter.chat_push_receipt_ids"
+        val ids = preferences.getStringSet(idsKey, emptySet())
+            ?.toMutableList() ?: mutableListOf()
+        val receiptKey = "flutter.chat_push_received_$safeId"
+        val editor = preferences.edit()
+            .putLong(receiptKey, System.currentTimeMillis())
+        ids.remove(safeId)
+        ids.add(safeId)
+        if (ids.size > 128) {
+            val expired = ids.take(ids.size - 128)
+            expired.forEach { editor.remove("flutter.chat_push_received_$it") }
+            ids.removeAll(expired.toSet())
+        }
+        editor.putStringSet(idsKey, ids.toSet()).apply()
     }
 
     private fun showChatNotification(message: RemoteMessage) {
@@ -72,7 +96,7 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel("updates", "Güncellemeler", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel("updates", "Güncellemeler", NotificationManager.IMPORTANCE_DEFAULT).apply { enableVibration(true); vibrationPattern = longArrayOf(0, 250, 150, 250) }
             )
         }
 

@@ -198,15 +198,13 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 ],
               ),
             if (_usernameShown != null)
-              SelectableText('Kullanıcı adın: $_usernameShown')
-            else ...[
+              SelectableText('Kullanıcı adın: $_usernameShown'),
+            if (_usernameShown?.trim().toLowerCase() != 'melek_daisy') ...[
               TextField(
                 controller: _username,
                 enabled: !_busy,
                 autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Kullanıcı adı',
-                ),
+                decoration: const InputDecoration(labelText: 'Kullanıcı adı'),
               ),
               Align(
                 alignment: Alignment.centerLeft,
@@ -234,9 +232,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
               child: TextButton(
                 onPressed: _busy
                     ? null
-                    : () => _saveLogin(
-                        () => ChatAccount.claimEmail(_email.text),
-                      ),
+                    : () =>
+                          _saveLogin(() => ChatAccount.claimEmail(_email.text)),
                 child: const Text('E-postayı kaydet'),
               ),
             ),

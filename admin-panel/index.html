@@ -17,15 +17,21 @@
       </thead>
       <tbody id="releases"></tbody>
     </table>
-    <p>Şifre sıfırlama postalarının gidip gitmediği burada görünür.</p>
+    <h2>Kayıtlı Hesaplar</h2>
     <button type="button" id="refresh">Yenile</button>
     <table>
       <thead>
-        <tr><th>Zaman</th><th>E-posta</th><th>Sonuç</th><th>Ayrıntı</th></tr>
+        <tr><th>Kullanıcı adı</th><th>UID</th><th>E-posta</th><th>Profil</th><th>Oturum</th><th>Son görülme</th><th>Hesap işlemi</th></tr>
       </thead>
-      <tbody id="rows"></tbody>
+      <tbody id="accounts"></tbody>
     </table>
-    <p id="empty">Kayıt yok.</p>
+    <p id="accounts-empty">Kayıtlı hesap yok.</p>
+    <h2>Şifre Sıfırlama Kayıtları</h2>
+    <table>
+      <thead><tr><th>Zaman</th><th>E-posta</th><th>Sonuç</th><th>Ayrıntı</th></tr></thead>
+      <tbody id="password-resets"></tbody>
+    </table>
+    <p id="resets-empty">Şifre sıfırlama kaydı yok.</p>
   </main>
   <script src="/admin/panel.js"></script>
 </body>

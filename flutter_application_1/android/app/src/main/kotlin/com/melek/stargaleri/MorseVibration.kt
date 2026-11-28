@@ -15,7 +15,7 @@ object MorseVibration {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
-                "morse_mh",
+                "morse_mh_v2",
                 "Titreşim bildirimi",
                 NotificationManager.IMPORTANCE_DEFAULT,
             )

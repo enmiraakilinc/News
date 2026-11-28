@@ -246,8 +246,6 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
       final path = await FilePicker.saveFile(
         dialogTitle: 'Ders yedeğini kaydet',
         fileName: 'ders-notlarim-${DateTime.now().millisecondsSinceEpoch}.json',
-        type: FileType.custom,
-        allowedExtensions: ['json'],
         bytes: bytes,
       );
       if (mounted && path != null) {

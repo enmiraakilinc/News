@@ -18,12 +18,19 @@ import java.util.concurrent.Executor
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
+import com.cloudwebrtc.webrtc.video.LocalVideoTrack
 
 class MainActivity : FlutterActivity() {
+    private val callVideoProcessors = mutableMapOf<String, Pair<LocalVideoTrack, CallVideoBackgroundProcessor>>()
     private var bluetoothPermissionResult: MethodChannel.Result? = null
     private val bluetoothPermissionRequestCode = 7102
     var microphoneStartAllowed = false; private set
-    override fun onResume() { super.onResume(); microphoneStartAllowed = true }
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        microphoneStartAllowed = true
+    }
     override fun onPause() { microphoneStartAllowed = false; super.onPause() }
 
     private lateinit var videoParts: VideoParts
@@ -191,6 +198,11 @@ class MainActivity : FlutterActivity() {
         VoiceCallBridge.channel = null
         if (::videoParts.isInitialized) videoParts.close()
         finishLocation(null, "cancelled")
+        callVideoProcessors.values.forEach { (track, processor) ->
+            runCatching { track.removeProcessor(processor) }
+            runCatching { processor.close() }
+        }
+        callVideoProcessors.clear()
         super.onDestroy()
     }
 
@@ -210,8 +222,50 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/call_video_background")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "setEffect") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val trackId = call.argument<String>("trackId")
+                val effect = call.argument<String>("effect") ?: "off"
+                val imageBytes = call.argument<ByteArray>("imageBytes")
+                if (trackId.isNullOrBlank() || effect !in setOf("off", "blur", "white", "image")) {
+                    result.error("invalid_argument", "Arka plan seçeneği geçersiz.", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    if (effect == "image" && (imageBytes == null || imageBytes.isEmpty())) {
+                        throw IllegalArgumentException("Özel arka plan görseli seçilmedi.")
+                    }
+                    val existing = callVideoProcessors[trackId]
+                    if (effect == "off") {
+                        if (existing != null) {
+                            existing.first.removeProcessor(existing.second)
+                            existing.second.close()
+                            callVideoProcessors.remove(trackId)
+                        }
+                    } else {
+                        val pair = existing ?: run {
+                            val track = FlutterWebRTCPlugin.sharedSingleton
+                                ?.getLocalTrack(trackId) as? LocalVideoTrack
+                                ?: throw IllegalStateException("Kamera izi bulunamadı.")
+                            val processor = CallVideoBackgroundProcessor()
+                            track.addProcessor(processor)
+                            (track to processor).also { callVideoProcessors[trackId] = it }
+                        }
+                        pair.second.configure(effect, imageBytes)
+                    }
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.error("video_effect_failed", error.message ?: "Arka plan değiştirilemedi.", null)
+                }
+            }
         CallRingtone.attach(this, flutterEngine)
         AudioFilesBridge.attach(this, flutterEngine)
+        BrowserFilesBridge.attach(this, flutterEngine)
+        BrowserProxyBridge.attach(this, flutterEngine)
         MicrophoneSessionBridge.attach(this, flutterEngine)
         val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/voice_call")
         VoiceCallBridge.channel = voiceChannel
@@ -397,4 +451,5 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
 }

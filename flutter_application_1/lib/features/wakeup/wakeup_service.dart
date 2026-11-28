@@ -60,6 +60,10 @@ class WakeupService {
     return defined;
   }
 
+  /// Yönetim ekranı için derlemede belirtilen API adresini kullanır.
+  /// Eski Firestore config/wakeup adresine geri dönmez.
+  static String? backendEndpoint() => neuralPublicUrl();
+
   static Future<void> register() async {
     final uid = CoupleService.uid;
     if (uid == null) return;
@@ -209,6 +213,25 @@ class _WakeupSettingsState extends State<WakeupSettings> {
     super.dispose();
   }
 
+  Future<void> _saveVolume() async {
+    if (_busy || !_ready || _device == null) return;
+    setState(() => _busy = true);
+    try {
+      final value = _volume;
+      await WakeupService.permission(widget.sourceKey, _device!)
+          .set({
+            'sourceKey': widget.sourceKey,
+            'deviceId': _device,
+            'volume': value,
+          }, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 20));
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _save(bool enabled) async {
     if (_busy || !_ready || _device == null) return;
     setState(() => _busy = true);
@@ -330,7 +353,7 @@ class _WakeupSettingsState extends State<WakeupSettings> {
           subtitle: Slider(
             value: _volume,
             onChanged: _busy ? null : (v) => setState(() => _volume = v),
-            onChangeEnd: _enabled ? (_) => _save(true) : null,
+            onChangeEnd: (_) => _saveVolume(),
           ),
         ),
         Wrap(

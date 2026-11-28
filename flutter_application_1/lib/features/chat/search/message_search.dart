@@ -198,7 +198,10 @@ class _MessageSearchScreenState extends State<MessageSearchScreen> {
                               appBar: AppBar(title: const Text('Arama sonucu')),
                               body: SingleChildScrollView(
                                 padding: const EdgeInsets.all(16),
-                                child: MessageContent(text: message.text),
+                                child: MessageContent(
+                                  text: message.text,
+                                  sentAt: message.date,
+                                ),
                               ),
                             ),
                           ),

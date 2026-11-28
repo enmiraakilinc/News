@@ -43,7 +43,7 @@
         <activity android:name=".WakeAlarmActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <service android:name=".MicrophoneSessionService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".VoiceOngoingService" android:exported="false" android:foregroundServiceType="microphone|camera" />
-        <activity android:name=".IncomingCallActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity android:name=".IncomingCallActivity" android:exported="false" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <receiver android:name=".VoiceCallDeclineReceiver" android:exported="false" />
         <receiver android:name=".VoiceMessageReceiver" android:exported="true" android:permission="com.google.android.c2dm.permission.SEND">
             <intent-filter><action android:name="com.google.android.c2dm.intent.RECEIVE" /></intent-filter>
@@ -86,6 +86,7 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <package android:name="org.amnezia.vpn" />
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="audio/*"/>

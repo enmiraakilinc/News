@@ -26,7 +26,7 @@ class SystemGalleryApp extends StatelessWidget {
           theme: ChatThemes.theme(value),
           home: StartupGate(
             initialize: initializeLocalNotifications,
-            child: const FakeGalleryPage(),
+            child: const EntryScreen(),
           ),
         ),
       ),

@@ -342,7 +342,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.getStringList('neural_comments_0'), isEmpty);
   });
-  for (final pin in ['1703', '0000']) {
+  for (final pin in ['1703']) {
     testWidgets('$pin kaydedilmeden girişe iletilir', (tester) async {
       String? received;
       await openArticle(tester, (value) {

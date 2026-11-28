@@ -1,27 +1,24 @@
 // Uygulama açılınca görünen karşılama ekranıdır.
 import 'package:flutter/material.dart';
 import '../news/news_screen.dart';
-import 'dart:async';
+import 'private_home.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
 import '../../core/theme/chat_theme.dart';
 
 import '../../app/app_runtime.dart';
-import 'private_home.dart';
-import '../tools/tools_screen.dart';
 
-class FakeGalleryPage extends StatefulWidget {
-  const FakeGalleryPage({super.key});
+class EntryScreen extends StatefulWidget {
+  const EntryScreen({super.key});
   @override
-  State<FakeGalleryPage> createState() => _FakeGalleryPageState();
+  State<EntryScreen> createState() => _EntryScreenState();
 }
 
-class _FakeGalleryPageState extends State<FakeGalleryPage> {
+class _EntryScreenState extends State<EntryScreen> {
   final DateTime _baslangicTarihi = kBaslangicTarihi;
 
   String _gercekSifre = "1703";
-  String _sahteSifre = "0000";
-  int _screenMode = 0;
+  bool _counterOpen = false;
 
   bool _isNotificationActive = false;
   bool _isDisguised = false;
@@ -38,12 +35,11 @@ class _FakeGalleryPageState extends State<FakeGalleryPage> {
     if (!mounted) return;
     setState(() {
       _gercekSifre = prefs.getString('real_pin') ?? "1703";
-      _sahteSifre = prefs.getString('fake_pin') ?? "0000";
       _isNotificationActive = prefs.getBool('notif_active') ?? false;
       _isDisguised = prefs.getBool('notif_disguised') ?? false;
     });
     _updateNotification();
-    unawaited(CoupleService.enableSecretLogin().catchError((Object _) {}));
+    CoupleService.enableSecretLogin().catchError((Object _) {});
   }
 
   // Ayarlar prefs'e yazıldıktan sonra bildirimi ortak fonksiyonla tazeler.
@@ -51,7 +47,7 @@ class _FakeGalleryPageState extends State<FakeGalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_screenMode == 1) {
+    if (_counterOpen) {
       return CounterScreen(
         startDate: _baslangicTarihi,
         isNotifActive: _isNotificationActive,
@@ -68,22 +64,14 @@ class _FakeGalleryPageState extends State<FakeGalleryPage> {
         },
         onBack: () {
           _loadData();
-          setState(() => _screenMode = 0);
+          setState(() => _counterOpen = false);
         },
       );
     }
-    if (_screenMode == 2) {
-      return DecoyHomeScreen(onBack: () => setState(() => _screenMode = 0));
-    }
-
     return NewsScreen(
       onComment: (value) {
         if (value == _gercekSifre) {
-          setState(() => _screenMode = 1);
-          return true;
-        }
-        if (value == _sahteSifre) {
-          setState(() => _screenMode = 2);
+          setState(() => _counterOpen = true);
           return true;
         }
         return false;

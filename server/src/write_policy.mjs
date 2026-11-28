@@ -187,6 +187,24 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
     &&typeof(b.scheduled??true)==='boolean'&&((b.scheduled??true)||at(b.openAt,now))
     &&equal(b.readBy,[uid])&&(b.replyTo==null||typeof b.replyTo==='string'))return allow();
   if(remove&&a)return allow();
+  const sameMessageRetry=update&&a.sender===uid&&b.sender===uid
+    &&a.text===b.text&&(a.replyTo??null)===(b.replyTo??null)
+    &&(a.scheduled??false)===false&&b.scheduled===false
+    &&a.sentAt instanceof Instant&&a.openAt instanceof Instant
+    &&at(b.sentAt,now)&&at(b.openAt,now)
+    &&list(a.readBy)&&list(b.readBy)&&a.readBy.includes(uid)&&b.readBy.includes(uid)
+    &&b.readBy.every(u=>a.readBy.includes(u))
+    &&changes(a,b,['sender','text','sentAt','openAt','readBy','replyTo','scheduled','deliveredAt','readAt','reactions','hiddenFor']);
+  if(sameMessageRetry)return allow();
+  if(update){
+   const deliveredAt=b.deliveredAt?.[uid];
+   const validDeliveredAt=deliveredAt instanceof Instant
+      &&deliveredAt.nanos>=now.add(-2592000000).nanos
+      &&deliveredAt.nanos<=now.add(120000).nanos;
+   if(a.sender!==uid&&changes(a,b,['deliveredAt'])&&map(b.deliveredAt)
+      &&a.deliveredAt?.[uid]==null&&validDeliveredAt&&Object.keys(b.deliveredAt).length<=20
+      &&Object.keys(b.deliveredAt).every(k=>k===uid||equal(b.deliveredAt[k],a.deliveredAt?.[k])))return allow();
+  }
   if(update&&a.openAt instanceof Instant&&!before(now,a.openAt)){
    const hiddenBefore=list(a.hiddenFor)?a.hiddenFor:[];
    const hiddenAfter=b.hiddenFor;
@@ -200,7 +218,6 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
       &&Object.keys(b[f]).every(k=>k===uid||equal(b[f][k],a[f]?.[k]));
    if(changes(a,b,['readBy'])&&readOk)return allow();
    if(a.sender!==uid&&changes(a,b,['readBy','readAt'])&&readOk&&b.readBy.includes(uid)&&stamp('readAt'))return allow();
-   if(a.sender!==uid&&changes(a,b,['deliveredAt'])&&stamp('deliveredAt'))return allow();
    if(a.sender===uid&&changes(a,b,['text','editedAt'])&&str(b.text,1,800000)&&at(b.editedAt,now))return allow();
    if(changes(a,b,['reactions'])&&map(b.reactions)&&changes(a.reactions??{},b.reactions,[uid])&&str(b.reactions[uid]??'',0,64))return allow();
   }

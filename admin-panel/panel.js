@@ -21,10 +21,10 @@ async function loadReleases() {
     linkCell.append(link);
     const action = document.createElement('td');
     if (row.name === data.active) action.textContent = data.rollback ? 'Geri alınan sürüm' : 'Aktif';
-    else if (!active || row.code < active.code) {
+    else {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = 'Önceki Sürüme Geri Dön';
+      button.textContent = 'Bu Sürümü Etkinleştir';
       button.addEventListener('click', async () => {
         const result = await fetch('/admin/api/rollback', {
           method: 'POST',
@@ -40,8 +40,8 @@ async function loadReleases() {
   }
 }
 async function loadLogs() {
-  const body = document.querySelector('#rows');
-  const empty = document.querySelector('#empty');
+  const body = document.querySelector('#accounts');
+  const empty = document.querySelector('#accounts-empty');
   body.replaceChildren();
   const response = await fetch('/admin/api/logs');
   const data = await response.json();
@@ -49,14 +49,49 @@ async function loadLogs() {
   empty.style.display = rows.length ? 'none' : 'block';
   for (const row of rows) {
     const tr = document.createElement('tr');
+    for (const value of [row.username, row.uid, row.email, row.displayName, row.status, row.lastSeenAt]) {
+      const td = document.createElement('td');
+      td.textContent = value == null ? '' : String(value);
+      tr.append(td);
+    }
+    const action = document.createElement('td');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Hesabı sil';
+    remove.addEventListener('click', async () => {
+      if (prompt('Silmek için hesabın UID değerini yaz:', row.uid) !== row.uid) return;
+      if (!confirm(`${row.username || row.uid} hesabı ve hesabına bağlı kayıtlar kalıcı olarak silinsin mi?`)) return;
+      const result = await fetch('/admin/api/accounts/delete', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({uid: row.uid}),
+      });
+      if (result.ok) loadLogs();
+      else alert('Hesap silinemedi. Sunucu yanıtını kontrol et.');
+    });
+    action.append(remove);
+    tr.append(action);
+    body.append(tr);
+  }
+}
+async function loadPasswordResets() {
+  const body = document.querySelector('#password-resets');
+  const empty = document.querySelector('#resets-empty');
+  body.replaceChildren();
+  const response = await fetch('/admin/api/password-reset-logs');
+  const data = await response.json();
+  const rows = data.rows || [];
+  empty.style.display = rows.length ? 'none' : 'block';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
     for (const value of [row.requested_at, row.email, row.status, row.detail]) {
       const td = document.createElement('td');
-      td.textContent = value || '';
+      td.textContent = value == null ? '' : String(value);
       tr.append(td);
     }
     body.append(tr);
   }
 }
-document.querySelector('#refresh').addEventListener('click', () => { loadReleases(); loadLogs(); });
+document.querySelector('#refresh').addEventListener('click', () => { loadReleases(); loadLogs(); loadPasswordResets(); });
 loadReleases();
 loadLogs();
+loadPasswordResets();

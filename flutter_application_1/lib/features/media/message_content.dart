@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'audio_file_types.dart';
@@ -17,6 +16,7 @@ import '../../core/utils/user_errors.dart';
 import 'chat_audio_player.dart';
 import 'private_media_stream.dart';
 import '../chat/chat_downloads.dart';
+import '../../core/widgets/in_app_browser.dart';
 
 const attachmentPrefix = 'NEURAL_FILE:';
 
@@ -159,12 +159,14 @@ String messagePreview(String text) {
 
 class MessageContent extends StatelessWidget {
   final String text;
+  final DateTime? sentAt;
   final List<String> photoMessages;
   final Future<MediaPreview?> Function(String)? previewLoader;
   final Future<Uint8List> Function(String)? mediaLoader;
   const MessageContent({
     super.key,
     required this.text,
+    this.sentAt,
     this.photoMessages = const [],
     this.previewLoader,
     this.mediaLoader,
@@ -297,6 +299,25 @@ class MessageContent extends StatelessWidget {
         label: Text(messagePreview(text)),
       );
     }
+    final reel = RegExp(
+      r'https?://(?:www\.)?instagram\.com/(?:reel|reels)/[A-Za-z0-9_-]+',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (reel != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (reel.start > 0 || reel.end < text.length)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '${text.substring(0, reel.start)}${text.substring(reel.end)}',
+              ),
+            ),
+          _InstagramReelPreview(url: reel.group(0)!, sentAt: sentAt),
+        ],
+      );
+    }
     final spans = <Widget>[];
     final matches = RegExp(
       r'https?://[^\s<>]+',
@@ -317,11 +338,9 @@ class MessageContent extends StatelessWidget {
         InkWell(
           onTap: () async {
             try {
-              if (!await launchUrl(
-                Uri.parse(url),
-                mode: LaunchMode.externalApplication,
-              )) {
-                throw Exception();
+              final uri = Uri.tryParse(url);
+              if (uri == null || !await openInAppBrowser(context, uri)) {
+                throw const FormatException('Invalid link');
               }
             } catch (_) {
               if (context.mounted) {
@@ -358,6 +377,102 @@ class MessageContent extends StatelessWidget {
   }
 }
 
+class _InstagramReelPreview extends StatefulWidget {
+  final String url;
+  final DateTime? sentAt;
+  const _InstagramReelPreview({required this.url, required this.sentAt});
+
+  @override
+  State<_InstagramReelPreview> createState() => _InstagramReelPreviewState();
+}
+
+class _InstagramReelPreviewState extends State<_InstagramReelPreview> {
+  Timer? _expiry;
+  bool _expired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final expiry = widget.sentAt?.add(const Duration(days: 5));
+    if (expiry == null) {
+      _expired = true;
+    } else {
+      final remaining = expiry.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        _expired = true;
+      } else {
+        _expiry = Timer(remaining, () {
+          if (mounted) setState(() => _expired = true);
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_expired) {
+      return InkWell(
+        onTap: () async {
+          final uri = Uri.tryParse(widget.url);
+          if (uri != null) await openInAppBrowser(context, uri);
+        },
+        child: Text(
+          widget.url,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.primary,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: () async {
+        final uri = Uri.tryParse(widget.url);
+        if (uri != null) await openInAppBrowser(context, uri);
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 300),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.play_circle_fill, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Instagram Reel',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const Text('Uygulama içinde açmak için dokun', maxLines: 2),
+                  if (widget.sentAt != null)
+                    Text(
+                      'Önizleme 5 gün tutulur',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _RemoteMedia extends StatefulWidget {
   final String text;
   final List<String> photoMessages;
@@ -380,6 +495,7 @@ class _RemoteMediaState extends State<_RemoteMedia> {
   File? _videoFile;
   String? _videoScope;
   Uint8List? _photo;
+  bool _expired = false;
   Timer? _expiry;
   @override
   void initState() {
@@ -398,14 +514,32 @@ class _RemoteMediaState extends State<_RemoteMedia> {
       if (!mounted ||
           preview == null ||
           !preview.expiresAt.isAfter(DateTime.now())) {
+        await _checkExpired();
         return;
       }
       setState(() => _photo = preview.bytes);
       _expiry = Timer(preview.expiresAt.difference(DateTime.now()), () {
-        if (mounted) setState(() => _photo = null);
+        if (mounted) {
+          setState(() {
+            _photo = null;
+            _expired = true;
+          });
+        }
       });
     } catch (_) {
       /* Expired or offline previews retain the open button. */
+    }
+  }
+
+  Future<void> _checkExpired() async {
+    try {
+      final data = await ChatMedia.expiryInfo(ChatMedia.idFrom(widget.text));
+      final expired = !chatMediaExpiresAt(data).isAfter(DateTime.now());
+      if (mounted && expired) setState(() => _expired = true);
+    } catch (error) {
+      if (mounted && error.toString().contains('sunucuda bulunmuyor')) {
+        setState(() => _expired = true);
+      }
     }
   }
 
@@ -435,6 +569,24 @@ class _RemoteMediaState extends State<_RemoteMedia> {
 
   Future<void> _open() async {
     if (_busy) return;
+    try {
+      final data = jsonDecode(widget.text.substring(mediaPrefix.length)) as Map;
+      if (attachmentViewKind(data) == 'photo' && widget.mediaLoader == null) {
+        final cached = await ChatMedia.cachedDownload(
+          ChatMedia.idFrom(widget.text),
+        );
+        if (cached != null && mounted) {
+          await openChatPhoto(
+            context,
+            widget.text,
+            cached,
+            widget.photoMessages,
+            mediaLoader: widget.mediaLoader,
+          );
+          return;
+        }
+      }
+    } catch (_) {}
     setState(() {
       _busy = true;
       _progress = 0;
@@ -542,6 +694,9 @@ class _RemoteMediaState extends State<_RemoteMedia> {
         }
       }
     } catch (error) {
+      if (error.toString().contains('süresi dolmuş') && mounted) {
+        setState(() => _expired = true);
+      }
       if (mounted) {
         showUserError(
           context,
@@ -579,21 +734,30 @@ class _RemoteMediaState extends State<_RemoteMedia> {
             fit: BoxFit.contain,
           ),
         ),
-      TextButton.icon(
-        onPressed: _busy ? null : _open,
-        icon: _busy
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(
-                widget.text.contains('"kind":"video"')
-                    ? Icons.play_circle_outline
-                    : Icons.open_in_full,
-              ),
-        label: Text(messagePreview(widget.text)),
-      ),
+      if (_expired)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            'Bu fotoğrafın süresi doldu.',
+            style: TextStyle(color: Colors.grey),
+          ),
+        )
+      else
+        TextButton.icon(
+          onPressed: _busy ? null : _open,
+          icon: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  widget.text.contains('"kind":"video"')
+                      ? Icons.play_circle_outline
+                      : Icons.open_in_full,
+                ),
+          label: Text(messagePreview(widget.text)),
+        ),
       Text(
         widget.text.contains('"kind":"video"')
             ? '2 gün boyunca izlenebilir'

@@ -10,20 +10,7 @@ import '../../features/chat/chat_notification_service.dart';
 
 const kChatNotificationsKey = 'chat_notifications_enabled';
 const kMorseVibrationKey = 'morse_vibration_notifications';
-const kMorsePattern = <int>[
-  0,
-  350,
-  150,
-  350,
-  350,
-  120,
-  120,
-  120,
-  120,
-  120,
-  120,
-  120,
-];
+const kMorsePattern = <int>[0, 350, 150, 350, 350, 120, 120, 120, 120];
 const _morseChannel = MethodChannel('app/morse');
 
 Future<bool> morseVibrationEnabled() async {
@@ -49,7 +36,7 @@ Future<void> playMorseVibration() async {
 
 AndroidNotificationDetails morseNotificationDetails() =>
     AndroidNotificationDetails(
-      'morse_mh',
+      'morse_mh_v2',
       'Titreşim bildirimi',
       channelDescription: 'Mors M H titreşimi',
       importance: Importance.defaultImportance,

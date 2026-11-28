@@ -114,6 +114,11 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-firestore")
     implementation("androidx.media3:media3-transformer:1.8.0")
+    implementation("androidx.webkit:webkit:1.15.0")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    // flutter_webrtc declares WebRTC as implementation; expose its public
+    // frame-buffer types to the app's optional outgoing-frame processor.
+    implementation("io.github.webrtc-sdk:android:137.7151.04")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.multidex:multidex:2.0.1")
 }

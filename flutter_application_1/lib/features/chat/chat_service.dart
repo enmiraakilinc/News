@@ -1,7 +1,7 @@
 // Mesaj gönderme, okuma ve birebir sohbeti silmeyi yapar.
 import 'dart:async';
-import 'dart:math';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -12,7 +12,9 @@ import 'chat_offline_cache.dart';
 import '../../core/utils/refresh_stream.dart';
 import '../media/chat_media.dart';
 import '../../core/data/oracle_client.dart';
+import '../../core/utils/random_id.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
 
 class ChatProfile {
   final String name;
@@ -121,6 +123,8 @@ class ChatReadMemory {
 }
 
 class ChatService {
+  static final Map<String, Future<void>> _inflightSends = {};
+  static final Map<String, DateTime> _recentSendAt = {};
   static Future<void> setTyping(String id, bool typing) async {
     await CoupleService.ensureReady();
     await _db.collection('chats').doc(id).collection('typing').doc(_uid).set({
@@ -174,6 +178,7 @@ class ChatService {
   };
 
   static final _delivered = <String>{};
+  static final _deliveryWrites = <String>{};
   static void _markDelivered(String chatId, List<ChatMessage> list) {
     final uid = CoupleService.uid;
     if (uid == null) return;
@@ -184,18 +189,155 @@ class ChatService {
           m.readBy.contains(uid) ||
           m.deliveredAt.containsKey(uid) ||
           m.readAt.containsKey(uid) ||
-          !_delivered.add('$chatId/${m.id}')) {
+          _delivered.contains('$chatId/${m.id}') ||
+          !_deliveryWrites.add('$chatId/${m.id}')) {
         continue;
       }
-      unawaited(
-        _db
-            .collection('chats')
-            .doc(chatId)
-            .collection('messages')
-            .doc(m.id)
-            .update({'deliveredAt.$uid': FieldValue.serverTimestamp()})
-            .catchError((_) {}),
+      unawaited(_writeDelivered(chatId, m.id, uid));
+    }
+  }
+
+  static Future<void> _writeDelivered(
+    String chatId,
+    String messageId,
+    String uid,
+  ) async {
+    final key = '$chatId/$messageId';
+    try {
+      await _db
+          .collection('chats')
+          .doc(chatId)
+          .collection('messages')
+          .doc(messageId)
+          .update({'deliveredAt.$uid': FieldValue.serverTimestamp()});
+      _delivered.add(key);
+    } catch (error, stack) {
+      debugPrint('Chat delivered receipt failed ($key): $error\n$stack');
+    } finally {
+      _deliveryWrites.remove(key);
+    }
+  }
+
+  static const _deliveryQueueKey = 'chat_push_delivery_queue_v1';
+  static const _deliveredPushIdsKey = 'chat_push_delivered_ids_v1';
+  static Future<void>? _deliveryQueueFlush;
+
+  /// Stores the time the push reached this device, then tries the authorized
+  /// client write. Failed writes remain on-device for the next app/push wake.
+  static Future<void> recordPushDelivery({
+    required String recipientUid,
+    required String chatId,
+    required String messageId,
+    required DateTime receivedAt,
+  }) async {
+    if (chatId.isEmpty || messageId.isEmpty || recipientUid.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final queue = _readDeliveryQueue(prefs);
+      final key = '$chatId/$messageId';
+      final completed = prefs.getStringList(_deliveredPushIdsKey) ?? const [];
+      if (completed.contains('$recipientUid/$key')) return;
+      final existing = queue
+          .where((item) => '${item['chatId']}/${item['messageId']}' == key)
+          .firstOrNull;
+      if (existing == null) {
+        queue.add({
+          'recipientUid': recipientUid,
+          'chatId': chatId,
+          'messageId': messageId,
+          'receivedAt': receivedAt.toUtc().toIso8601String(),
+        });
+      }
+      if (queue.length > 500) queue.removeRange(0, queue.length - 500);
+      await prefs.setString(_deliveryQueueKey, jsonEncode(queue));
+      await flushPushDeliveryQueue();
+    } catch (error, stack) {
+      debugPrint('Could not queue push delivery receipt: $error\n$stack');
+    }
+  }
+
+  static List<Map<String, dynamic>> _readDeliveryQueue(
+    SharedPreferences prefs,
+  ) {
+    try {
+      final raw = prefs.getString(_deliveryQueueKey);
+      if (raw == null) return [];
+      return (jsonDecode(raw) as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> flushPushDeliveryQueue() {
+    final active = _deliveryQueueFlush;
+    if (active != null) return active;
+    final future = _flushPushDeliveryQueue();
+    _deliveryQueueFlush = future;
+    return future.whenComplete(() => _deliveryQueueFlush = null);
+  }
+
+  static Future<void> _flushPushDeliveryQueue() async {
+    try {
+      await CoupleService.ensureReady().timeout(const Duration(seconds: 12));
+      final uid = CoupleService.uid;
+      if (uid == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      final queue = _readDeliveryQueue(prefs);
+      final completed = (prefs.getStringList(_deliveredPushIdsKey) ?? const [])
+          .toSet();
+      final remaining = <Map<String, dynamic>>[];
+      for (final item in queue) {
+        if (item['recipientUid'] != uid) continue;
+        final chatId = item['chatId'];
+        final messageId = item['messageId'];
+        final rawTime = item['receivedAt'];
+        if (chatId is! String || messageId is! String || rawTime is! String) {
+          continue;
+        }
+        try {
+          final receivedAt = DateTime.parse(rawTime).toUtc();
+          await _db
+              .collection('chats')
+              .doc(chatId)
+              .collection('messages')
+              .doc(messageId)
+              .update({'deliveredAt.$uid': Timestamp.fromDate(receivedAt)})
+              .timeout(const Duration(seconds: 12));
+          final deliveredKey = '$uid/$chatId/$messageId';
+          completed.add(deliveredKey);
+          _delivered.add('$chatId/$messageId');
+        } catch (error, stack) {
+          debugPrint('Queued push receipt still pending: $error\n$stack');
+          remaining.add(item);
+        }
+      }
+      await prefs.setString(_deliveryQueueKey, jsonEncode(remaining));
+      final completedList = completed.toList();
+      if (completedList.length > 500) {
+        completedList.removeRange(0, completedList.length - 500);
+      }
+      await prefs.setStringList(_deliveredPushIdsKey, completedList);
+      if (remaining.isNotEmpty) await _scheduleDeliveryQueueRetry();
+    } catch (error, stack) {
+      debugPrint('Push delivery queue flush failed: $error\n$stack');
+      await _scheduleDeliveryQueueRetry();
+    }
+  }
+
+  static Future<void> _scheduleDeliveryQueueRetry() async {
+    try {
+      await Workmanager().registerOneOffTask(
+        'chat-delivery-retry',
+        'retry_chat_delivered_pushes',
+        initialDelay: const Duration(seconds: 30),
+        constraints: Constraints(networkType: NetworkType.connected),
+        existingWorkPolicy: ExistingWorkPolicy.replace,
       );
+    } catch (error, stack) {
+      debugPrint('Could not schedule push receipt retry: $error\n$stack');
     }
   }
 
@@ -481,7 +623,7 @@ class ChatService {
 
   static Stream<List<ChatMessage>> messages(
     String id, {
-    int limit = 100,
+    int limit = 200,
   }) => _ready(
     () =>
         refreshStream(
@@ -560,29 +702,58 @@ class ChatService {
     String text,
     DateTime? openAt, {
     String? replyTo,
+    String? messageId,
   }) async {
-    await CoupleService.ensureReady().timeout(const Duration(seconds: 12));
+    await CoupleService.ensureReady().timeout(const Duration(seconds: 10));
     if (openAt != null) {
       throw StateError('Sohbet mesajları ileri bir tarihe zamanlanamaz.');
     }
-    if (text.trim().isEmpty || text.length > 800000) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || text.length > 800000) {
       throw Exception('Mesaj çok uzun.');
     }
-    final ref = _db.collection('chats').doc(id);
-    final batch = _db.batch();
-    batch.set(ref.collection('messages').doc(), {
-      'sender': _uid,
-      'text': text.trim(),
-      'sentAt': FieldValue.serverTimestamp(),
-      'openAt': openAt == null
-          ? FieldValue.serverTimestamp()
-          : Timestamp.fromDate(openAt),
-      'scheduled': openAt != null,
-      'readBy': [_uid],
-      'replyTo': replyTo,
-    });
-    batch.update(ref, {'updatedAt': FieldValue.serverTimestamp()});
-    await batch.commit().timeout(const Duration(seconds: 20));
+    final stableMessageId = messageId ?? randomHex(16);
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(stableMessageId)) {
+      throw ArgumentError.value(
+        messageId,
+        'messageId',
+        'Geçersiz mesaj kimliği.',
+      );
+    }
+    final key = '$id/$stableMessageId';
+    final inflight = _inflightSends[key];
+    if (inflight != null) {
+      await inflight;
+      return;
+    }
+    final lastAt = _recentSendAt[key];
+    if (lastAt != null) return;
+    final future = () async {
+      final ref = _db.collection('chats').doc(id);
+      final batch = _db.batch();
+      batch.set(ref.collection('messages').doc(stableMessageId), {
+        'sender': _uid,
+        'text': trimmed,
+        'sentAt': FieldValue.serverTimestamp(),
+        'openAt': openAt == null
+            ? FieldValue.serverTimestamp()
+            : Timestamp.fromDate(openAt),
+        'scheduled': openAt != null,
+        'readBy': [_uid],
+        'replyTo': replyTo,
+      });
+      batch.update(ref, {'updatedAt': FieldValue.serverTimestamp()});
+      await batch.commit().timeout(const Duration(seconds: 12));
+      _recentSendAt[key] = DateTime.now();
+    }();
+    _inflightSends[key] = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_inflightSends[key], future)) {
+        _inflightSends.remove(key);
+      }
+    }
   }
 
   static Future<void> recordCallEvent(

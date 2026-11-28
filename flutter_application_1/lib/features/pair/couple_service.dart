@@ -82,6 +82,55 @@ Map<String, Uint8List?> decodePrivateImageBatch(Map<String, dynamic> payload) {
   return result;
 }
 
+final Map<String, Map<String, Object?>> _timelineImageDecodeCache = {};
+String? _timelineImageDecodeSecret;
+
+Future<Map<String, Uint8List?>> decodeTimelineImagesCached(
+  QuerySnapshot<Map<String, dynamic>> snapshot,
+  String coupleId,
+  String secret,
+) async {
+  final secretHash = sha256.convert(utf8.encode(secret)).toString();
+  if (_timelineImageDecodeSecret != secretHash) {
+    _timelineImageDecodeCache.clear();
+    _timelineImageDecodeSecret = secretHash;
+  }
+  final ciphers = <String, String>{
+    for (final doc in snapshot.docs)
+      if (doc.data()['img'] is String)
+        '$coupleId/${doc.id}': doc.data()['img'] as String,
+  };
+  final changed = <String, String>{};
+  for (final entry in ciphers.entries) {
+    if (_timelineImageDecodeCache[entry.key]?['cipher'] != entry.value) {
+      changed[entry.key] = entry.value;
+    }
+  }
+  if (changed.isNotEmpty) {
+    final decoded = await compute(decodePrivateImageBatch, {
+      'secret': secret,
+      'images': changed,
+    });
+    for (final entry in changed.entries) {
+      _timelineImageDecodeCache[entry.key] = {
+        'cipher': entry.value,
+        'bytes': decoded[entry.key],
+      };
+    }
+  }
+  for (final id in _timelineImageDecodeCache.keys.toList()) {
+    if (!ciphers.containsKey(id) && _timelineImageDecodeCache.length > 120) {
+      _timelineImageDecodeCache.remove(id);
+    }
+  }
+  return {
+    for (final doc in snapshot.docs)
+      doc.id:
+          _timelineImageDecodeCache['$coupleId/${doc.id}']?['bytes']
+              as Uint8List?,
+  };
+}
+
 /// İki telefonu eşleştiren, mektupları uçtan uca şifreleyip Firebase üzerinden
 /// senkronlayan servis.
 ///
@@ -655,12 +704,9 @@ class CoupleService {
                   data['from'] != uid &&
                   !readByRecipient &&
                   dts == null &&
-                  _deliveredLetters.add(d.id)) {
-                unawaited(
-                  d.reference
-                      .update({'deliveredAt': FieldValue.serverTimestamp()})
-                      .catchError((_) {}),
-                );
+                  !_deliveredLetters.contains(d.id) &&
+                  !_deliveredLetterWrites.containsKey(d.id)) {
+                _markLetterDelivered(d.reference, d.id);
               }
               String? metin;
               if (acildi) {
@@ -704,6 +750,24 @@ class CoupleService {
   }
 
   static final _deliveredLetters = <String>{};
+  static final Map<String, Future<void>> _deliveredLetterWrites = {};
+
+  static void _markLetterDelivered(
+    DocumentReference<Map<String, dynamic>> reference,
+    String id,
+  ) {
+    final write = () async {
+      try {
+        await reference.update({'deliveredAt': FieldValue.serverTimestamp()});
+        _deliveredLetters.add(id);
+      } catch (error, stack) {
+        debugPrint('Letter delivered receipt failed ($id): $error\n$stack');
+      } finally {
+        _deliveredLetterWrites.remove(id);
+      }
+    }();
+    _deliveredLetterWrites[id] = write;
+  }
 
   static Future<void> deleteLetter(String letterId) async {
     final ref = await _coupleRef();
@@ -795,7 +859,11 @@ class CoupleService {
           .limit(limit)
           .snapshots()
           .asyncMap((snap) async {
-            final decoded = await _decodeImages(snap, secret);
+            final decoded = await decodeTimelineImagesCached(
+              snap,
+              coupleId,
+              secret,
+            );
             return snap.docs.map((d) {
               final data = d.data();
               final bytes = decoded[d.id];
@@ -1154,6 +1222,50 @@ class CoupleService {
     );
   }
 
+  static Future<HiddenImagesPage> hiddenImagesPage(
+    String coupleId,
+    String secret, {
+    DocumentSnapshot<Map<String, dynamic>>? after,
+    int limit = 12,
+  }) async {
+    Query<Map<String, dynamic>> query = _db
+        .collection('couples')
+        .doc(coupleId)
+        .collection('hiddenimages')
+        .orderBy('createdAt', descending: true)
+        .limit(limit);
+    if (after != null) query = query.startAfterDocument(after);
+    final snap = await query.get();
+    final decoded = await _decodeImages(snap, secret);
+    final items = snap.docs.map((doc) {
+      final data = doc.data();
+      String? mine, theirs;
+      final reactions = data['reactions'];
+      if (reactions is Map) {
+        reactions.forEach((key, value) {
+          if (key == uid) {
+            mine = value.toString();
+          } else {
+            theirs = value.toString();
+          }
+        });
+      }
+      return HiddenImage(
+        id: doc.id,
+        fromMe: data['from'] == uid,
+        image: decoded[doc.id],
+        ownerUid: (data['from'] ?? '').toString(),
+        myReaction: mine,
+        partnerReaction: theirs,
+      );
+    }).toList();
+    return HiddenImagesPage(
+      items,
+      snap.docs.isEmpty ? after : snap.docs.last,
+      snap.docs.length == limit,
+    );
+  }
+
   static Future<void> deleteHiddenImage(String id) async {
     final ref = await _coupleRef();
     if (ref == null) return;
@@ -1488,6 +1600,13 @@ class HiddenImage {
     this.myReaction,
     this.partnerReaction,
   });
+}
+
+class HiddenImagesPage {
+  final List<HiddenImage> items;
+  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final bool hasMore;
+  const HiddenImagesPage(this.items, this.cursor, this.hasMore);
 }
 
 /// Fotoğraf indirme izni isteği (sahibi onaylayınca indirilebilir).

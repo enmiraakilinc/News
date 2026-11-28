@@ -47,7 +47,7 @@ class NotificationPreferenceSwitch extends StatefulWidget {
     super.key,
     required this.preference,
     required this.title,
-    required this.description,
+    this.description = '',
     this.fullScreen = false,
   });
   final String preference, title, description;
@@ -84,7 +84,7 @@ class _NotificationPreferenceSwitchState
   @override
   Widget build(BuildContext context) => SwitchListTile(
     title: Text(widget.title),
-    subtitle: Text(widget.description),
+    subtitle: widget.description.isEmpty ? null : Text(widget.description),
     value: _enabled ?? false,
     onChanged: _enabled == null || _busy
         ? null
@@ -160,19 +160,14 @@ class IncomingNotificationSettings extends StatelessWidget {
       ExpansionTile(
         leading: Icon(Icons.phone_outlined),
         title: Text('Aramalar'),
-        subtitle: Text(
-          'Sesli, görüntülü ve uygulama dışındayken gelen aramalar',
-        ),
         children: [
           NotificationPreferenceSwitch(
             preference: 'voice_call_notifications_enabled',
             title: 'Sesli arama bildirimleri',
-            description: 'Mesaj ve diğer içerik bildirimlerinden bağımsızdır.',
           ),
           NotificationPreferenceSwitch(
             preference: 'video_call_notifications_enabled',
             title: 'Görüntülü arama bildirimleri',
-            description: 'Sesli aramalardan bağımsız açılıp kapatılır.',
           ),
           BackgroundCallSwitch(),
           CallNotificationTextSetting(),
@@ -180,16 +175,11 @@ class IncomingNotificationSettings extends StatelessWidget {
           NotificationPreferenceSwitch(
             preference: 'call_fullscreen',
             title: 'Tam ekran gelen arama',
-            description:
-                'Android özel erişim izni gerekir. Sistem tam ekranı göstermiyorsa bildirime dokunarak açılır.',
             fullScreen: true,
           ),
           ListTile(
             leading: Icon(Icons.lock_outline),
             title: Text('Arama ekranı görüntü koruması'),
-            subtitle: Text(
-              'Sesli ve görüntülü aramalarda her zaman açık. Normal ekran görüntüsü ve ekran kaydı engellenir.',
-            ),
             trailing: Icon(Icons.check_circle_outline),
           ),
         ],
@@ -197,13 +187,10 @@ class IncomingNotificationSettings extends StatelessWidget {
       ExpansionTile(
         leading: Icon(Icons.alarm_outlined),
         title: Text('Alarm / uyandırma'),
-        subtitle: Text('Arama ve mesaj ayarlarından bağımsızdır.'),
         children: [
           NotificationPreferenceSwitch(
             preference: 'alarm_notifications_enabled',
             title: 'Uyandırma alarmları',
-            description:
-                'Yalnızca kişi ayrıntılarında izin verdiğin kişiler. Mesaj, anı ve soru bildirimlerini açmaz.',
           ),
         ],
       ),
@@ -247,9 +234,6 @@ class _CallNotificationTextSettingState
                 maxLength: 160,
                 decoration: const InputDecoration(labelText: 'Bildirim yazısı'),
               ),
-              const Text(
-                'Uygulama kapalıyken gelen sesli ve görüntülü arama bildirimlerinde kullanılır. Boş alanlar varsayılan yazıya döner.',
-              ),
             ],
           ),
         ),
@@ -285,9 +269,6 @@ class _CallNotificationTextSettingState
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.edit_notifications_outlined),
     title: const Text('Arama bildirimi yazısı'),
-    subtitle: const Text(
-      'Uygulama kapalıyken görünen başlığı ve yazıyı değiştir.',
-    ),
     trailing: const Icon(Icons.chevron_right),
     onTap: _edit,
   );
@@ -346,12 +327,6 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const ListTile(
-        title: Text('Bildirim tercihleri'),
-        subtitle: Text(
-          'Mesaj ve içerikler varsayılan olarak yalnızca uygulama içinde görünür. Telefon bildirimi istersen ilgili özelliği aç. Arama ve alarm ayarları ayrıdır.',
-        ),
-      ),
       TextButton.icon(
         onPressed: _busy ? null : _alarmOnly,
         icon: const Icon(Icons.alarm),

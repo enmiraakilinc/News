@@ -200,6 +200,7 @@ class _SharedConversationMediaScreenState
                           const SizedBox(height: 8),
                           MessageContent(
                             text: message.text,
+                            sentAt: message.sentAt,
                             photoMessages: photoMessages,
                           ),
                         ],

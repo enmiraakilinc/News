@@ -1,6 +1,6 @@
 // Yayınlanmış APK sürümlerini listeler ve seçilen sürüme geri alır.
 import {createReadStream} from 'node:fs';
-import {readFile,readdir,writeFile,stat} from 'node:fs/promises';
+import {readFile,readdir,writeFile,stat,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {ApiError} from './access.mjs';
 import {str,bool} from './service_store.mjs';
@@ -17,10 +17,16 @@ async function readJson(file){
 function releaseOf(item){
  const code=Number(item?.code);
  if(!versionName.test(item?.name??'')||!digest.test(item?.sha256??'')||!Number.isSafeInteger(code))return null;
- return {name:item.name,code,sha256:item.sha256,notes:typeof item.notes==='string'?item.notes:''};
+ return {name:item.name,code,sha256:item.sha256,notes:typeof item.notes==='string'?item.notes:'',
+  filename:typeof item.filename==='string'?item.filename:`Neural-Haber-${item.name}-arm64.apk`,
+  downloadUrl:typeof item.downloadUrl==='string'?item.downloadUrl:`/updates/apk?version=${item.name}`,
+  abi:Array.isArray(item.abi)?item.abi:['arm64-v8a']};
 }
 function fromConfig(config){
- return releaseOf({name:str(config,'name'),code:Number(config?.code?.integerValue),sha256:str(config,'sha256'),notes:str(config,'notes')??''});
+ const asset=config?.asset?.mapValue?.fields;
+ return releaseOf({name:str(config,'name'),code:Number(config?.code?.integerValue),sha256:str(config,'sha256'),notes:str(config,'notes')??'',
+  filename:str(config,'filename')??str(asset,'filename'),downloadUrl:str(config,'url')??str(config,'downloadUrl'),
+  abi:asset?.abi?.arrayValue?.values?.map(item=>item.stringValue)});
 }
 export async function listReleases(store,directory=releasesDirectory()){
  const items=new Map();
@@ -48,9 +54,18 @@ export async function activateRelease(store,name,directory=releasesDirectory()){
  try{const file=await stat(path.join(directory,name+'.apk'));if(!file.isFile())throw new Error('missing');}
  catch{throw new ApiError(404,'not-found','APK dosyası yok.');}
  const active={...chosen,rollback:true};
- await writeFile(path.join(directory,'active.json'),JSON.stringify(active));
+ const activePath=path.join(directory,'active.json');
+ const previous=await readJson(activePath);
+ await writeFile(activePath,JSON.stringify(active));
  await writeFile(path.join(directory,'catalog.json'),JSON.stringify(listed.releases));
  await writeFile(path.join(directory,name+'.json'),JSON.stringify(chosen));
+ try{
+  await store.setPrivateAppVersion({...chosen,downloadUrl:`/updates/apk?version=${name}`,filename:chosen.filename,abi:chosen.abi});
+ }catch(error){
+  if(previous)await writeFile(activePath,JSON.stringify(previous));
+  else await rm(activePath,{force:true});
+  throw error;
+ }
  return active;
 }
 export async function privateUpdate(store,auth,url,response,{directory=releasesDirectory()}={}){

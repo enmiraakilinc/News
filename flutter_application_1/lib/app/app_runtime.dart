@@ -15,6 +15,7 @@ import '../features/pair/badge_service.dart';
 import '../features/location/location_share.dart';
 import '../features/media/chat_media.dart';
 import '../features/chat/chat_notification_service.dart';
+import '../features/chat/chat_service.dart';
 import '../features/chat/chat_unread.dart';
 import '../features/wakeup/wakeup_service.dart';
 import '../features/storage/storage_monitor.dart';
@@ -103,7 +104,7 @@ Future<void> checkIncomingContent() async {
         await prefs.setInt(kind.seenKey, partnerCount);
         continue;
       }
-      final allowed = await contentNotificationEnabled(kind);
+      final allowed = kind.id == kNotifChats.id ? false : await contentNotificationEnabled(kind);
       if (allowed && partnerCount > seen) {
         if (await morseVibrationEnabled()) {
           await playMorseVibration();
@@ -255,6 +256,7 @@ void runBackgroundDispatcher() {
     // Uygulama kapalıyken bile yeni mektup + güncelleme kontrolü.
     try {
       await CoupleService.ensureReady();
+      await ChatService.flushPushDeliveryQueue();
       await LocationShares.cleanupExpired();
       await ChatMedia.cleanupExpired().catchError((Object _) {});
       await checkIncomingContent();
@@ -344,19 +346,64 @@ Future<void> handleFirebaseBackgroundMessage(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Firebase.apps.isEmpty) await Firebase.initializeApp();
   await initializeLocalNotifications();
-  if (message.data['type'] != 'chat' || !await chatNotificationsEnabled()) {
-    return;
-  }
+  if (message.data['type'] != 'chat') return;
   final recipient = message.data['recipientUid'];
-  if (recipient is! String) return;
+  final chatId = message.data['chatId'];
+  final messageId = message.data['messageId'];
+  if (recipient is! String || chatId is! String || messageId is! String) return;
+  final receivedAt = await _pushReceiptTime(message);
   final user = await FirebaseAuth.instance.authStateChanges().first.timeout(
     const Duration(seconds: 5),
     onTimeout: () => FirebaseAuth.instance.currentUser,
   );
   if (user?.uid != recipient) return;
+  await ChatService.recordPushDelivery(
+    recipientUid: recipient,
+    chatId: chatId,
+    messageId: messageId,
+    receivedAt: receivedAt,
+  );
+  await _clearPushReceiptTime(message);
+  if (!await chatNotificationsEnabled()) return;
   ActiveConversation.noteIncomingMessage();
   if (await _viewingChat(message)) return;
   await _showChatNotification();
+}
+
+Future<DateTime> _pushReceiptTime(RemoteMessage message) async {
+  final eventId = message.data['eventId'];
+  if (eventId is String && eventId.isNotEmpty) {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final normalized = eventId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final safeId = normalized.length > 128
+          ? normalized.substring(0, 128)
+          : normalized;
+      final key = 'chat_push_received_$safeId';
+      final millis = prefs.getInt(key);
+      if (millis != null) {
+        return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+      }
+    } catch (error, stack) {
+      debugPrint('Could not read native push receipt time: $error\n$stack');
+    }
+  }
+  return DateTime.now().toUtc();
+}
+
+Future<void> _clearPushReceiptTime(RemoteMessage message) async {
+  final eventId = message.data['eventId'];
+  if (eventId is! String || eventId.isEmpty) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final normalized = eventId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final safeId = normalized.length > 128
+        ? normalized.substring(0, 128)
+        : normalized;
+    await prefs.remove('chat_push_received_$safeId');
+  } catch (error, stack) {
+    debugPrint('Could not clear native push receipt time: $error\n$stack');
+  }
 }
 
 Future<bool> _viewingChat(RemoteMessage message) async {
@@ -377,17 +424,14 @@ Future<bool> _viewingChat(RemoteMessage message) async {
 Future<void> _initFcm() async {
   try {
     final messaging = FirebaseMessaging.instance;
+    unawaited(ChatService.flushPushDeliveryQueue());
     unawaited(WakeupService.restoreRegistration());
+    ChatNotificationService.watchSession();
     try {
-      await ChatNotificationService.sync(await chatNotificationsEnabled());
+      await ChatNotificationService.ensureRegistered();
     } catch (error) {
       debugPrint('Chat notification registration failed: $error');
     }
-    // Oturum geç açılsa veya ilk kayıt başarısız olsa da bildirim kaydı kendini onarır.
-    Timer.periodic(
-      const Duration(seconds: 20),
-      (_) => unawaited(ChatNotificationService.ensureRegistered()),
-    );
     if (await contentNotificationEnabled(kNotifUpdates)) {
       await messaging.subscribeToTopic('updates');
     } else {
@@ -396,6 +440,21 @@ Future<void> _initFcm() async {
     // Uygulama ön plandayken push gelirse Android otomatik göstermez → elle göster.
     FirebaseMessaging.onMessage.listen((RemoteMessage m) async {
       if (m.data['type'] == 'chat') {
+        final recipient = m.data['recipientUid'];
+        final chatId = m.data['chatId'];
+        final messageId = m.data['messageId'];
+        if (recipient is String &&
+            chatId is String &&
+            messageId is String &&
+            recipient == CoupleService.uid) {
+          await ChatService.recordPushDelivery(
+            recipientUid: recipient,
+            chatId: chatId,
+            messageId: messageId,
+            receivedAt: await _pushReceiptTime(m),
+          );
+          await _clearPushReceiptTime(m);
+        }
         if (m.data['recipientUid'] == CoupleService.uid) {
           ActiveConversation.noteIncomingMessage();
         }
@@ -430,8 +489,10 @@ Future<void> _initFcm() async {
         );
       }
     });
-  } catch (_) {
-    // İzin yok / hata — sessizce geç.
+  } catch (error, stack) {
+    // Bildirim kurulumu başarısız olsa da uygulama çalışmaya devam eder;
+    // hata tanı için loglanır.
+    debugPrint('FCM setup failed (app continues): $error\n$stack');
   }
 }
 

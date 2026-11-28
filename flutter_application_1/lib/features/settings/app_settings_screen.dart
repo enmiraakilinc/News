@@ -73,30 +73,30 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'İzinler yalnızca ilgili özelliği kullandığında istenir. Burada izin verilmesi kayıt veya paylaşım başlatmaz.',
+            'İzinler yalnızca ilgili özelliği kullandığında istenir.',
           ),
         ),
         for (final entry in const [
-          ('camera', 'Kamera', 'Fotoğraf ve video çekmek için.'),
+          ('camera', 'Kamera', ''),
           (
             'microphone',
             'Mikrofon',
-            'Sesli not kaydı ve kabul ettiğin sesli aramalar için.',
+            'Sesli not ve kabul ettiğin aramalar.',
           ),
           (
             'notifications',
             'Bildirimler',
-            'Açtığın sohbet bildirimleri ve izin verdiğin uyandırma isteği için.',
+            'Açık sohbetler ve izin verdiğin uyandırmalar.',
           ),
           (
             'location',
             'Konum',
-            'Sohbette sen konum paylaşmayı seçtiğinde; arka planda takip yapılmaz.',
+            'Yalnızca sen paylaşınca; arka planda takip yapılmaz.',
           ),
         ])
           ListTile(
             title: Text('Sistem izni: ${entry.$2}'),
-            subtitle: Text(entry.$3),
+            subtitle: entry.$3.isEmpty ? null : Text(entry.$3),
             trailing: Text(
               _status == null
                   ? '—'
@@ -108,7 +108,7 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
         const ListTile(
           title: Text('Fotoğraf seçimi'),
           subtitle: Text(
-            'Sistem seçicisinden yalnızca seçtiğin fotoğraflar alınır. Galerinin tümü taranmaz.',
+            'Yalnızca seçtiğin fotoğraflar kullanılır.',
           ),
         ),
         Padding(

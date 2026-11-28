@@ -62,7 +62,7 @@ Future<void> showMessageInfo(BuildContext context, MessageInfo info) =>
                       TableRow(
                         children: [
                           cell(row.name),
-                          cell(messageInfoTime(row.deliveredAt ?? row.readAt)),
+                          cell(messageInfoTime(row.deliveredAt)),
                           cell(messageInfoTime(row.readAt)),
                         ],
                       ),

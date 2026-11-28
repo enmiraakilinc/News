@@ -241,7 +241,7 @@ class _BackgroundCallSwitchState extends State<BackgroundCallSwitch> {
   Widget build(BuildContext context) => SwitchListTile(
     title: const Text('Uygulama kapalıyken arama al'),
     subtitle: const Text(
-      'Yalnızca bu telefon için. Arayanın adı yazmayan bir arama bildirimi gösterilir; mikrofon ancak Yanıtla’ya bastığında açılır. Telefonun bildirim ve pil izinleri gerekir.',
+      'Bu telefon için. Arayan adı gösterilmez; mikrofon Yanıtla’dan sonra açılır. Bildirim ve pil izinleri gerekir.',
     ),
     value: _enabled,
     onChanged: _busy

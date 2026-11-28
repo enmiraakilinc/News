@@ -6,6 +6,7 @@ import '../media/chat_media.dart';
 import 'message_selection.dart';
 import 'dart:async';
 import 'dart:io';
+import '../../core/utils/random_id.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -27,6 +28,7 @@ class MessageBubble extends StatelessWidget {
   final int copyOrder;
   final bool mine;
   final String text;
+  final DateTime? sentAt;
   final List<String> photoMessages;
   final String time;
   final String? author;
@@ -49,6 +51,7 @@ class MessageBubble extends StatelessWidget {
     this.copyOrder = 0,
     required this.mine,
     required this.text,
+    this.sentAt,
     this.photoMessages = const [],
     required this.time,
     this.author,
@@ -316,6 +319,7 @@ class MessageBubble extends StatelessWidget {
                     ),
                     child: MessageContent(
                       text: text,
+                      sentAt: sentAt,
                       photoMessages: photoMessages,
                     ),
                   ),
@@ -364,8 +368,12 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
+typedef ChatTextSender =
+    Future<void> Function(String text, DateTime? openDate, String messageId);
+
 class ChatComposer extends StatefulWidget {
   final Future<void> Function(String text, DateTime? openDate) onSend;
+  final ChatTextSender? onSendWithId;
   final String? replyPreview;
   final VoidCallback? onCancelReply;
   final Future<void> Function()? onShareLocation;
@@ -377,6 +385,7 @@ class ChatComposer extends StatefulWidget {
   const ChatComposer({
     super.key,
     required this.onSend,
+    this.onSendWithId,
     this.replyPreview,
     this.onCancelReply,
     this.onShareLocation,
@@ -393,9 +402,10 @@ class ChatComposer extends StatefulWidget {
 class _TextDelivery {
   final String text;
   final DateTime? scheduled;
-  final Future<void> Function(String, DateTime?) send;
+  final String messageId;
+  final ChatTextSender send;
   bool retrying = false;
-  _TextDelivery(this.text, this.scheduled, this.send);
+  _TextDelivery(this.text, this.scheduled, this.messageId, this.send);
 }
 
 class _ChatComposerState extends State<ChatComposer>
@@ -907,7 +917,12 @@ class _ChatComposerState extends State<ChatComposer>
       );
       return;
     }
-    final delivery = _TextDelivery(text, _scheduled, widget.onSend);
+    final messageId = randomHex(16);
+    final legacySend = widget.onSend;
+    final sendWithId = widget.onSendWithId;
+    final ChatTextSender send =
+        sendWithId ?? (text, date, _) => legacySend(text, date);
+    final delivery = _TextDelivery(text, _scheduled, messageId, send);
     _text.clear();
     setState(() => _scheduled = null);
     widget.onCancelReply?.call();
@@ -918,7 +933,11 @@ class _ChatComposerState extends State<ChatComposer>
     if (delivery.retrying) return;
     setState(() => delivery.retrying = true);
     try {
-      await delivery.send(delivery.text, delivery.scheduled);
+      await delivery.send(
+        delivery.text,
+        delivery.scheduled,
+        delivery.messageId,
+      );
       if (!mounted) return;
       setState(() => _failedTexts.remove(delivery));
     } catch (_) {

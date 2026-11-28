@@ -11,6 +11,11 @@ export class ServiceStore {
   catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
  }
  async get(path){return this.using(async c=>(await c.query('SELECT document FROM neural.documents WHERE path=$1',[path])).rows[0]?.document?.fields??null);}
+ async setPrivateAppVersion(release){
+  return this.using(c=>c.query('SELECT neural.set_private_app_version($1,$2,$3,$4,$5,$6,$7,$8)',[
+   release.name,release.code,release.sha256,release.notes,release.downloadUrl,
+   release.filename,release.abi.join(','),process.env.FIREBASE_PROJECT_ID]));
+ }
  async list(parent){return this.using(async c=>(await c.query('SELECT document FROM neural.documents WHERE parent_path=$1 ORDER BY path LIMIT 100',[parent])).rows.map(r=>r.document.fields));}
  async reserve(key,maximum,windowMs=600000){
   const digest=createHash('sha256').update(key).digest('hex');

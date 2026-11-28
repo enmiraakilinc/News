@@ -1,3 +1,5 @@
+// ignore_for_file: curly_braces_in_flow_control_structures
+
 // Sohbet fotoğraf, ses ve videosunu yükler ve siler.
 import '../../core/data/oracle_media_batch.dart';
 import 'dart:async';
@@ -12,6 +14,7 @@ import '../pair/couple_service.dart';
 import '../../core/utils/user_errors.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class MediaPreview {
   final Uint8List bytes;
@@ -126,6 +129,19 @@ Map<String, dynamic> transformMediaChunk(Map<String, dynamic> input) {
 }
 
 class ChatMedia {
+  static const _diskKeyPreference = 'chat_media_cache_key_v1';
+  static Future<enc.Key>? _diskKeyFuture;
+
+  static Future<enc.Key> _diskEncryptionKey() => _diskKeyFuture ??= () async {
+    final prefs = await SharedPreferences.getInstance();
+    var encoded = prefs.getString(_diskKeyPreference);
+    if (encoded == null) {
+      encoded = enc.Key.fromSecureRandom(32).base64;
+      await prefs.setString(_diskKeyPreference, encoded);
+    }
+    return enc.Key.fromBase64(encoded);
+  }();
+
   static Future<String> accessScope() async {
     await CoupleService.ensureReady();
     return '${CoupleService.uid}:${sha256.convert(utf8.encode(await CoupleService.secret() ?? ''))}';
@@ -288,11 +304,34 @@ class ChatMedia {
         throw Exception('Sohbet bağlantısı değişti. Yeniden aç.');
       }
       _cache.put(key, result);
-      if (result.diskCacheable) unawaited(_writeDisk(scope, id, result));
+      if (result.diskCacheable) await _writeDisk(scope, id, result);
       return result.bytes;
     } finally {
       if (identical(_pending[key], future)) _pending.remove(key);
     }
+  }
+
+  /// Returns a valid local copy without starting a network transfer.
+  static Future<Uint8List?> cachedDownload(String id) async {
+    await CoupleService.ensureReady();
+    final uid = CoupleService.uid;
+    final secret = await CoupleService.secret();
+    if (uid == null) return null;
+    final scope = '$uid:${sha256.convert(utf8.encode(secret ?? ''))}';
+    if (_cacheScope != scope) {
+      _cache.clear();
+      _cacheScope = scope;
+    }
+    final key = '$scope/$id';
+    final item = _cache.get(key) ?? await _readDisk(scope, id);
+    if (item == null || !item.expiresAt.isAfter(DateTime.now())) {
+      if (item != null) await _dropDisk(scope, id);
+      return null;
+    }
+    if (CoupleService.uid != uid || await CoupleService.secret() != secret)
+      return null;
+    _cache.put(key, item);
+    return item.bytes;
   }
 
   static Future<File> _diskFile(String scope, String id) async {
@@ -309,15 +348,42 @@ class ChatMedia {
       final file = await _diskFile(scope, id);
       final meta = File('${file.path}.exp');
       if (!await file.exists() || !await meta.exists()) return null;
+      final metadata = jsonDecode(await meta.readAsString());
+      if (metadata is! Map ||
+          metadata['version'] != 1 ||
+          metadata['expiresAt'] is! int ||
+          metadata['iv'] is! String) {
+        await _dropDisk(
+          scope,
+          id,
+        ); // Eski açık metin önbelleği de burada silinir.
+        return null;
+      }
       final expires = DateTime.fromMillisecondsSinceEpoch(
-        int.parse((await meta.readAsString()).trim()),
+        metadata['expiresAt'] as int,
       );
       if (!expires.isAfter(DateTime.now())) {
         await _dropDisk(scope, id);
         return null;
       }
-      return MediaPreview(await file.readAsBytes(), expires);
-    } catch (_) {
+      final key = await _diskEncryptionKey();
+      final cipher = enc.Encrypter(
+        enc.AES(key, mode: enc.AESMode.gcm, padding: null),
+      );
+      final bytes = cipher.decryptBytes(
+        enc.Encrypted(await file.readAsBytes()),
+        iv: enc.IV.fromBase64(metadata['iv'] as String),
+      );
+      return MediaPreview(
+        Uint8List.fromList(bytes),
+        expires,
+        diskCacheable: true,
+      );
+    } catch (error, stack) {
+      debugPrint(
+        'Encrypted media cache read failed; removing damaged entry: $error\n$stack',
+      );
+      await _dropDisk(scope, id);
       return null;
     }
   }
@@ -330,11 +396,27 @@ class ChatMedia {
     try {
       final file = await _diskFile(scope, id);
       await file.parent.create(recursive: true);
-      await file.writeAsBytes(item.bytes, flush: true);
-      await File(
-        '${file.path}.exp',
-      ).writeAsString('${item.expiresAt.millisecondsSinceEpoch}', flush: true);
-    } catch (_) {}
+      final iv = enc.IV.fromSecureRandom(12);
+      final cipher = enc.Encrypter(
+        enc.AES(
+          await _diskEncryptionKey(),
+          mode: enc.AESMode.gcm,
+          padding: null,
+        ),
+      );
+      final encrypted = cipher.encryptBytes(item.bytes, iv: iv);
+      await file.writeAsBytes(encrypted.bytes, flush: true);
+      await File('${file.path}.exp').writeAsString(
+        jsonEncode({
+          'version': 1,
+          'expiresAt': item.expiresAt.millisecondsSinceEpoch,
+          'iv': iv.base64,
+        }),
+        flush: true,
+      );
+    } catch (error, stack) {
+      debugPrint('Encrypted media cache write failed: $error\n$stack');
+    }
   }
 
   static Future<void> _dropDisk(String scope, String id) async {
@@ -346,7 +428,27 @@ class ChatMedia {
     } catch (_) {}
   }
 
+  static final _pendingAccessChecks = <String, Future<void>>{};
+
   static Future<void> _verifyCached(String scope, String id, String key) async {
+    final pending = _pendingAccessChecks.putIfAbsent(
+      key,
+      () => _verifyCachedOnce(scope, id, key),
+    );
+    try {
+      await pending;
+    } finally {
+      if (identical(_pendingAccessChecks[key], pending)) {
+        _pendingAccessChecks.remove(key);
+      }
+    }
+  }
+
+  static Future<void> _verifyCachedOnce(
+    String scope,
+    String id,
+    String key,
+  ) async {
     try {
       await checkAccess(id);
     } catch (error) {
@@ -358,6 +460,7 @@ class ChatMedia {
 
   static final _cache = MediaMemoryCache();
   static final _pending = <String, Future<MediaPreview>>{};
+  static final _pendingPreviews = <String, Future<MediaPreview?>>{};
   static String? _cacheScope;
   static void clearCache() {
     _cache.clear();
@@ -422,7 +525,9 @@ class ChatMedia {
     return MediaPreview(
       bytes,
       chatMediaExpiresAt(data),
-      diskCacheable: data['kind'] == 'photo' && data['instantCapture'] != true,
+      diskCacheable:
+          const ['photo', 'video', 'file'].contains(data['kind']) &&
+          data['instantCapture'] != true,
     );
   }
 
@@ -466,6 +571,23 @@ class ChatMedia {
 
   static Future<MediaPreview?> preview(String id) async {
     await CoupleService.ensureReady();
+    final uid = CoupleService.uid;
+    if (uid == null) return null;
+    final pendingKey = '$uid/$id';
+    final pending = _pendingPreviews.putIfAbsent(
+      pendingKey,
+      () => _loadPreview(id, uid),
+    );
+    try {
+      return await pending;
+    } finally {
+      if (identical(_pendingPreviews[pendingKey], pending)) {
+        _pendingPreviews.remove(pendingKey);
+      }
+    }
+  }
+
+  static Future<MediaPreview?> _loadPreview(String id, String uid) async {
     final ref = _collection.doc(id);
     final data = (await ref.get(
       const GetOptions(source: Source.server),
@@ -481,7 +603,7 @@ class ChatMedia {
         (await CoupleService.coupleId() != cid || secret == null)) {
       return null;
     }
-    final uid = CoupleService.uid;
+    if (uid != CoupleService.uid) return null;
     final key = '$uid:${sha256.convert(utf8.encode(secret ?? ''))}:preview/$id';
     final cached = _cache.get(key);
     if (cached != null) return cached;
@@ -609,6 +731,7 @@ class ChatMedia {
   }
 
   static Future<void> cleanupExpired() async {
+    await _cleanupExpiredDiskCache();
     await CoupleService.ensureReady();
     final db = FirebaseFirestore.instance;
     final conversations = await db
@@ -674,6 +797,48 @@ class ChatMedia {
           await entity.delete();
         }
       }
+    }
+  }
+
+  static Future<void> _cleanupExpiredDiskCache() async {
+    try {
+      final root = await getApplicationSupportDirectory();
+      final cache = Directory('${root.path}/media_cache');
+      if (!await cache.exists()) return;
+      await for (final entity in cache.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is! File || !entity.path.endsWith('.exp')) continue;
+        final media = File(entity.path.substring(0, entity.path.length - 4));
+        var expiredOrInvalid = false;
+        try {
+          final metadata = jsonDecode(await entity.readAsString());
+          expiredOrInvalid =
+              metadata is! Map ||
+              metadata['version'] != 1 ||
+              metadata['expiresAt'] is! int ||
+              (metadata['expiresAt'] as int) <=
+                  DateTime.now().millisecondsSinceEpoch;
+        } catch (_) {
+          expiredOrInvalid = true;
+        }
+        if (expiredOrInvalid) {
+          if (await media.exists()) await media.delete();
+          await entity.delete();
+        }
+      }
+      await for (final entity in cache.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File && entity.path.endsWith('.bin')) {
+          final metadata = File('${entity.path}.exp');
+          if (!await metadata.exists()) await entity.delete();
+        }
+      }
+    } catch (error, stack) {
+      debugPrint('Expired local media cleanup failed: $error\n$stack');
     }
   }
 }

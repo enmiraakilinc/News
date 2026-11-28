@@ -40,7 +40,7 @@ export async function commit(pool,body,auth){
    const prior=await db.query('SELECT request_hash,response FROM neural.commit_receipts WHERE uid=$1 AND request_id=$2',[auth.uid,body.requestId]);
    if(prior.rows.length){
     if(prior.rows[0].request_hash!==hash)throw new ApiError(409,'already-exists','İşlem kimliği başka bir kayıt için kullanılmış.');
-    await db.query('COMMIT');return prior.rows[0].response;
+    await db.query('COMMIT');return {...prior.rows[0].response,createdMessages:[]};
    }
    const mode=await db.query("SELECT value FROM neural.settings WHERE key='primary_writes'");
    if(mode.rows[0]?.value!==true)throw new ApiError(503,'failed-precondition','Sunucuya yazma geçişi henüz etkin değil.');
@@ -76,6 +76,15 @@ export async function commit(pool,body,auth){
     if((row?.version??null)!==condition.version)throw new ApiError(409,'aborted','Kayıt değişti; işlem yeniden denenmeli.');
    }
    for(const op of body.operations)after.set(op.path,applyWrite(await read(op.path),op,now));
+   const retryMessages=new Set();
+   for(const op of body.operations){
+    if(op.type!=='set'||!/^chats\/[^/]+\/messages\/[^/]+$/.test(op.path))continue;
+    const previous=await read(op.path),next=after.get(op.path);
+    if(previous&&previous.sender===auth.uid&&next?.sender===auth.uid
+      &&previous.text===next.text&&(previous.replyTo??null)===(next.replyTo??null)
+      &&(previous.scheduled??false)===false&&next.scheduled===false)
+     retryMessages.add(op.path);
+   }
    const readAfter=async path=>after.has(path)?after.get(path):read(path);
    for(const op of body.operations){
     await authorizeWrite({path:op.path,before:await read(op.path),after:after.get(op.path),
@@ -97,6 +106,17 @@ export async function commit(pool,body,auth){
    const versions={},documents=[],createdMessages=[];let responseBytes=0;
    for(const op of ordered){
     const data=after.get(op.path);
+    if(retryMessages.has(op.path)){
+     const previous=await load(op.path);
+     versions[op.path]=previous.version;
+     const bytes=Buffer.byteLength(JSON.stringify(previous.document));
+     if(op.path.split('/').at(-2)!=='chunks'&&op.path.split('/').at(-2)!=='preview'
+       &&bytes<=131072&&responseBytes+bytes<=524288){
+      documents.push({path:op.path,document:previous.document,version:previous.version});
+      responseBytes+=bytes;
+     }
+     continue;
+    }
     if(data===null){
      await db.query('DELETE FROM neural.documents WHERE path=$1',[op.path]);versions[op.path]=null;continue;
     }

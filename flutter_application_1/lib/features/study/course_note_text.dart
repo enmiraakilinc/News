@@ -1,7 +1,7 @@
 // Ders notu metnini düzenler.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../core/widgets/in_app_browser.dart';
 
 /// Selectable notes with explicit, user-initiated HTTP(S) links.
 class CourseNoteText extends StatefulWidget {
@@ -58,7 +58,7 @@ class _CourseNoteTextState extends State<CourseNoteText> {
             if (uri == null || uri.host.isEmpty) throw const FormatException();
             final opened =
                 await (widget.openLink?.call(uri) ??
-                    launchUrl(uri, mode: LaunchMode.externalApplication));
+                    openInAppBrowser(context, uri));
             if (!opened) throw const FormatException();
           } catch (_) {
             if (mounted) {

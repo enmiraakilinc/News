@@ -103,12 +103,18 @@ object CallRingtone {
             }
         }
         if (currentChannel == null || currentChannel.shouldVibrate()) try {
-            @Suppress("DEPRECATION")
-            val v = c.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
+                (c.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                c.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
             vibrator = v
-            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 700), 0),
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
-            else @Suppress("DEPRECATION") v.vibrate(longArrayOf(0, 400, 700), 0)
+            if (v != null) {
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 700), 0),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+                else @Suppress("DEPRECATION") v.vibrate(longArrayOf(0, 400, 700), 0)
+            }
         } catch (_: Exception) {}
         handler.postDelayed({ stop(id) }, if (preview) 5000 else 60000)
     }
