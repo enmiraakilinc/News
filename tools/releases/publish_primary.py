@@ -54,7 +54,6 @@ def publish(version):
         release=next(r for r in json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100')) if r['tag_name']=='v'+version)
     compatibility_asset=next(a for a in release['assets'] if a['name']==compatibility_apk.name)
     assert compatibility_asset['size']==report['bytes'] and compatibility_asset.get('digest')=='sha256:'+report['sha256']
-    assert compatibility_asset['browser_download_url']==f'https://github.com/{repo}/releases/download/v{version}/{compatibility_apk.name}'
     asset=next(a for a in release['assets'] if a['name']==apk.name)
     assert asset['size']==report['bytes'] and asset.get('digest')=='sha256:'+report['sha256']
     response=requests.get(f'https://api.github.com/repositories/{REPO_ID}/releases/assets/{asset["id"]}',
@@ -93,7 +92,13 @@ def publish(version):
         access[uid] = access[uid] is True
         r=session.patch(base+'/updateAccess/'+uid,params={'updateMask.fieldPaths':'enabled'},json={'fields':{'enabled':{'booleanValue':access[uid]}}},timeout=30)
         r.raise_for_status()
-    if release['draft']:gh('release','edit','v'+version,'--repo',repo,'--draft=false','--latest')
+    if release['draft']:
+        gh('release','edit','v'+version,'--repo',repo,'--draft=false','--latest')
+        release=json.loads(gh('api',f'repositories/{REPO_ID}/releases/tags/v{version}'))
+        compatibility_asset=next(a for a in release['assets'] if a['name']==compatibility_apk.name)
+        asset=next(a for a in release['assets'] if a['name']==apk.name)
+    assert compatibility_asset['browser_download_url']==f'https://github.com/{repo}/releases/download/v{version}/{compatibility_apk.name}'
+    assert asset['browser_download_url']==f'https://github.com/{repo}/releases/download/v{version}/{apk.name}'
     r=session.patch(endpoint,params=[('updateMask.fieldPaths',k) for k in fields]+[('currentDocument.updateTime',previous['updateTime'])],json={'fields':fields},timeout=30)
     r.raise_for_status()
     document=r.json()
