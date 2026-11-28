@@ -1,5 +1,4 @@
-• Kullanıcı adı ve şifreyle giriş daha kolay bulunur; kısa kod hataları gösterilir.
-• Hesap değiştirirken bu cihazdaki sohbetler için onay alınır.
-• Gizli resimler kasasında yenileme ve tekrar deneme iyileştirildi.
-• WebView tünel profilleri ve güncelleme kontrolü korunur.
-Build code: 2122
+• Block Blast puanları oyun bitince lig tablosuna gönderilir ve gerekirse yeniden denenebilir.
+• Uygulama içi tarayıcı telefonun sistem VPN bağlantısını kullanır; özel WebView proxy katmanı kaldırıldı.
+• WebView alan adı engeli kaldırıldı; sitelerin gerekli kaynakları açılabilir.
+Build code: 2123

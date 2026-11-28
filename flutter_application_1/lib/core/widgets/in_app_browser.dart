@@ -33,31 +33,6 @@ String _platformName(Uri uri) {
   return host;
 }
 
-const _blockedHosts = <String>{
-  'doubleclick.net',
-  'googlesyndication.com',
-  'googleadservices.com',
-  'adservice.google.com',
-  'ads.twitter.com',
-  'ads.facebook.com',
-  'connect.facebook.net',
-  'analytics.google.com',
-  'googletagmanager.com',
-  'google-analytics.com',
-  'segment.io',
-  'segment.com',
-  'hotjar.com',
-  'scorecardresearch.com',
-  'adnxs.com',
-  'taboola.com',
-  'outbrain.com',
-};
-
-bool _blocked(Uri uri) {
-  final host = uri.host.toLowerCase();
-  return _blockedHosts.any((item) => host == item || host.endsWith('.$item'));
-}
-
 class InAppBrowserPage extends StatefulWidget {
   final Uri uri;
   const InAppBrowserPage({super.key, required this.uri});
@@ -73,18 +48,9 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
   Uri _current = Uri();
   bool _canBack = false, _canForward = false, _busy = false;
   String? _error;
-  bool _proxyActive = false;
-  bool _connectionFailure = false;
   bool _installingDownloadListener = false;
   final Set<String> _activeDownloads = <String>{};
-  static const _proxyChannel = MethodChannel('app/browser_proxy');
   static const _browserFilesChannel = MethodChannel('app/browser_files');
-  final TextEditingController _proxyHost = TextEditingController();
-  final TextEditingController _proxyPort = TextEditingController();
-  String _proxyType = 'http';
-  String _proxyProfile = 'direct';
-  String _proxyProfileDraft = 'remote';
-  String? _activeProxyAddress;
   static const _downloadExtensions = <String>{
     'apk',
     'aab',
@@ -246,15 +212,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     'video/x-matroska': 'mkv',
   };
 
-  String get _activeProxyLabel {
-    if (_proxyProfile == 'direct' || !_proxyActive) {
-      return 'Kapalı (Doğrudan Bağlantı)';
-    }
-    final name = _proxyProfile == 'local' ? 'Yerel Proxy' : 'Özel Sunucu Proxy';
-    final address = _activeProxyAddress ?? 'adres bilinmiyor';
-    return '$name (${_proxyType.toUpperCase()} $address)';
-  }
-
   @override
   void initState() {
     super.initState();
@@ -275,8 +232,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
             final uri = Uri.tryParse(request.url);
             if (uri == null ||
                 uri.host.isEmpty ||
-                (uri.scheme != 'https' && uri.scheme != 'http') ||
-                _blocked(uri)) {
+                (uri.scheme != 'https' && uri.scheme != 'http')) {
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -292,7 +248,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
                 _address.text = uri.toString();
                 _busy = true;
                 _error = null;
-                _connectionFailure = false;
               });
             }
           },
@@ -314,19 +269,9 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && mounted) {
-              final description = error.description.toLowerCase();
-              final proxyError = description.contains(
-                'err_proxy_connection_failed',
-              );
-              final resetError = description.contains('err_connection_reset');
               setState(() {
-                _connectionFailure = proxyError || resetError;
-                final profile = _activeProxyLabel;
-                _error = proxyError
-                    ? 'WebView bağlantısı başarısız. Seçili profil: $profile. Bu proxy adresi:port üzerinde servis olmayabilir veya tünel kesilmiş olabilir.'
-                    : resetError
-                    ? 'Sunucu bağlantıyı sıfırladı. Seçili profil: $profile. Proxy/VPN tüneli kesilmiş olabilir.'
-                    : 'Sayfa yüklenemedi. Bağlantını kontrol edip yeniden dene.';
+                _error =
+                    'Sayfa yüklenemedi. İnternetini veya telefon VPN bağlantını kontrol edip yeniden dene.';
                 _busy = false;
               });
             }
@@ -344,9 +289,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
   }
 
   Future<void> _prepareAndLoadInitialPage() async {
-    try {
-      await _proxyChannel.invokeMethod<void>('clear');
-    } catch (_) {}
     if (!mounted) return;
     await _controller.loadRequest(widget.uri);
     unawaited(_installNativeDownloadListener());
@@ -374,8 +316,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     if (call.method != 'onDownloadStart' || call.arguments is! Map) return;
     final data = Map<Object?, Object?>.from(call.arguments as Map);
     final uri = Uri.tryParse(data['url']?.toString() ?? '');
-    if (uri == null || !{'http', 'https'}.contains(uri.scheme) || _blocked(uri))
-      return;
+    if (uri == null || !{'http', 'https'}.contains(uri.scheme)) return;
     await _downloadUri(
       uri,
       suggestedName:
@@ -392,13 +333,8 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     final extensions = _downloadExtensions.join('|');
     final script =
         r'''(() => {
-      const denied = ['doubleclick.net','googlesyndication.com','googleadservices.com','adservice.google.com','googletagmanager.com','google-analytics.com','connect.facebook.net','analytics.google.com','hotjar.com','taboola.com','outbrain.com','adnxs.com','scorecardresearch.com','segment.io','segment.com','criteo.com','adsrvr.org','adform.net','moatads.com'];
-      const blocked = u => { try { const h = new URL(u, location.href).hostname.toLowerCase(); return denied.some(x => h === x || h.endsWith('.' + x)); } catch (_) { return false; } };
       const fileLink = u => { try { return new RegExp('\\.(__EXTENSIONS__)(?:[?#]|$)', 'i').test(new URL(u, location.href).pathname); } catch (_) { return false; } };
       const notifyFile = (url, name) => window.NeuralDownload.postMessage(JSON.stringify({url:new URL(url, location.href).href,name:name || '',referer:location.href,cookie:document.cookie,userAgent:navigator.userAgent}));
-      const blockNode = node => { if (!node || !node.getAttribute) return; for (const key of ['src','href']) { const value = node.getAttribute(key); if (value && blocked(value)) node.removeAttribute(key); } };
-      const originalSetAttribute = Element.prototype.setAttribute; Element.prototype.setAttribute = function(key, value) { if ((key === 'src' || key === 'href') && blocked(value)) return; return originalSetAttribute.call(this, key, value); };
-      new MutationObserver(changes => changes.forEach(change => { if (change.type === 'attributes') blockNode(change.target); else change.addedNodes.forEach(blockNode); })).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['src','href']});
       document.addEventListener('click', e => { if (!e.isTrusted) return; const a = e.target && e.target.closest ? e.target.closest('a') : null; if (!a) return; const url = a.href || ''; if (a.hasAttribute('download') || fileLink(url)) { e.preventDefault(); notifyFile(url, a.download || ''); } }, true);
     })();'''
             .replaceAll('__EXTENSIONS__', extensions);
@@ -412,10 +348,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
       final data = jsonDecode(message.message);
       if (data is! Map || data['url'] is! String) return;
       final uri = Uri.tryParse(data['url'] as String);
-      if (uri == null ||
-          uri.scheme != 'https' && uri.scheme != 'http' ||
-          _blocked(uri))
-        return;
+      if (uri == null || uri.scheme != 'https' && uri.scheme != 'http') return;
       if (uri.host.toLowerCase().endsWith('instagram.com') &&
           RegExp(r'/reels?/').hasMatch(uri.path))
         return;
@@ -445,7 +378,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     String? userAgent,
     String? fallbackMime,
   }) async {
-    if (_blocked(uri) || !{'http', 'https'}.contains(uri.scheme)) return;
+    if (!{'http', 'https'}.contains(uri.scheme)) return;
     final key = uri.toString();
     if (!_activeDownloads.add(key)) return;
     if (mounted) setState(() => _busy = true);
@@ -601,331 +534,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     return cleaned.isEmpty || cleaned == '.' ? 'indirilen_dosya' : cleaned;
   }
 
-  Future<void> _showProxySheet() async {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    final rootMessenger = ScaffoldMessenger.of(context);
-    _proxyProfileDraft = _proxyProfile == 'direct' ? 'remote' : _proxyProfile;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              16,
-              20,
-              20 + MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'WebView tüneli',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'AmneziaVPN ile Tam Tünel (Önerilen)',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'AmneziaVPN cihazın VPN tünelini yönetir. Bu yolu seçince WebView proxy’si kapatılır; aynı anda iki tünel kullanmayın. Uygulama tünel durumunu okuyamaz, AmneziaVPN ekranından kontrol edin.',
-                          ),
-                          const SizedBox(height: 8),
-                          FilledButton.icon(
-                            onPressed: () async {
-                              await _useDirectConnection(reload: true);
-                              setSheetState(() {});
-                              try {
-                                final opened = await _proxyChannel
-                                    .invokeMethod<bool>('openAmnezia');
-                                if (!sheetContext.mounted) return;
-                                rootMessenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      opened == true
-                                          ? 'AmneziaVPN açıldı; tünel durumunu oradan kontrol edin.'
-                                          : 'AmneziaVPN bu cihazda bulunamadı.',
-                                    ),
-                                    duration: const Duration(seconds: 4),
-                                  ),
-                                );
-                              } on PlatformException catch (error) {
-                                if (sheetContext.mounted) {
-                                  rootMessenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        error.message ??
-                                            'VPN uygulaması açılamadı.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                            icon: const Icon(Icons.vpn_lock),
-                            label: const Text('AmneziaVPN’i Aç'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Divider(height: 28),
-                  Text(
-                    'Tünel / Proxy profili',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  RadioGroup<String>(
-                    groupValue: _proxyProfileDraft,
-                    onChanged: (value) async {
-                      if (value == null) return;
-                      setSheetState(() => _proxyProfileDraft = value);
-                      if (value == 'direct') {
-                        await _useDirectConnection(reload: true);
-                        if (sheetContext.mounted) setSheetState(() {});
-                      }
-                    },
-                    child: Column(
-                      children: const [
-                        RadioListTile<String>(
-                          contentPadding: EdgeInsets.zero,
-                          value: 'direct',
-                          title: Text('Kapalı (Doğrudan Bağlantı)'),
-                          subtitle: Text('Varsayılan ve en hızlı geri dönüş.'),
-                        ),
-                        RadioListTile<String>(
-                          contentPadding: EdgeInsets.zero,
-                          value: 'remote',
-                          title: Text('Özel Sunucu Proxy (SOCKS5 / HTTP)'),
-                          subtitle: Text(
-                            'Uzak sunucudaki çalışan proxy host:port.',
-                          ),
-                        ),
-                        RadioListTile<String>(
-                          contentPadding: EdgeInsets.zero,
-                          value: 'local',
-                          title: Text('Yerel Proxy (SOCKS5 / HTTP)'),
-                          subtitle: Text('Cihazda çalışan proxy host:port.'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Text(
-                    'Yerel veya uzak profil yalnızca gerçekten çalışan bir proxy servisine bağlanır. AmneziaVPN tam tüneli bu proxy profillerinden ayrıdır.',
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: _proxyType,
-                    decoration: const InputDecoration(labelText: 'Tünel türü'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'http',
-                        child: Text('HTTP / HTTPS proxy'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'socks',
-                        child: Text('SOCKS5 proxy'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null)
-                        setSheetState(() => _proxyType = value);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _proxyHost,
-                          keyboardType: TextInputType.url,
-                          decoration: const InputDecoration(
-                            labelText: 'Proxy adresi',
-                            hintText: 'host veya IP adresi',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: 100,
-                        child: TextField(
-                          controller: _proxyPort,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Port'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _proxyProfileDraft == 'direct'
-                        ? null
-                        : () async {
-                            await _applyProxy();
-                            setSheetState(() {});
-                          },
-                    icon: const Icon(Icons.shield_outlined),
-                    label: const Text('Seçili proxy profilini doğrula ve aç'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await _useDirectConnection(reload: true);
-                      if (sheetContext.mounted) {
-                        setSheetState(() => _proxyProfileDraft = 'direct');
-                      }
-                    },
-                    icon: const Icon(Icons.wifi),
-                    label: const Text('Proxy’yi Kapat ve Doğrudan Bağlan'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<bool> _applyProxy() async {
-    if (_proxyProfileDraft == 'direct') {
-      return _useDirectConnection(reload: true);
-    }
-    final host = _proxyHost.text.trim();
-    final port = int.tryParse(_proxyPort.text.trim());
-    if (host.isEmpty ||
-        host.contains(RegExp(r'[^a-zA-Z0-9.-]')) ||
-        host.startsWith('.') ||
-        host.endsWith('.') ||
-        port == null ||
-        port < 1 ||
-        port > 65535) {
-      _showBrowserNotice('Proxy adresi veya port numarası geçersiz.');
-      return false;
-    }
-    final hadActiveProxy = _proxyActive;
-    if (hadActiveProxy && !await _clearProxy()) return false;
-    Socket? socket;
-    try {
-      socket = await Socket.connect(
-        host,
-        port,
-        timeout: const Duration(seconds: 3),
-      );
-      socket.destroy();
-    } on SocketException {
-      socket?.destroy();
-      if (hadActiveProxy && mounted) await _controller.reload();
-      _showBrowserNotice(
-        '$host:$port adresinde çalışan bir proxy bulunamadı. Proxy hizmetini başlatıp yeniden deneyin.',
-      );
-      return false;
-    } on Exception catch (error) {
-      socket?.destroy();
-      if (hadActiveProxy && mounted) await _controller.reload();
-      _showBrowserNotice('Proxy adresine TCP bağlantısı kurulamadı: $error');
-      return false;
-    }
-    try {
-      final active = await _proxyChannel.invokeMethod<bool>('apply', {
-        'profile': _proxyProfileDraft,
-        'type': _proxyType,
-        'host': host,
-        'port': port,
-      });
-      if (active != true) throw PlatformException(code: 'proxy_unavailable');
-      if (mounted) {
-        setState(() {
-          _proxyActive = true;
-          _connectionFailure = false;
-          _proxyProfile = _proxyProfileDraft;
-          _activeProxyAddress = '$host:$port';
-        });
-      }
-      return true;
-    } on PlatformException catch (error) {
-      _showBrowserNotice(
-        error.message ?? 'Bu Android WebView proxy özelliğini desteklemiyor.',
-      );
-      return false;
-    } on MissingPluginException {
-      _showBrowserNotice('Bu cihazda WebView proxy köprüsü kullanılamıyor.');
-      return false;
-    }
-  }
-
-  Future<bool> _clearProxy() async {
-    try {
-      await _proxyChannel.invokeMethod<void>('clear');
-      if (mounted) {
-        setState(() {
-          _proxyActive = false;
-          _proxyProfile = 'direct';
-          _activeProxyAddress = null;
-          _connectionFailure = false;
-          _error = null;
-        });
-      }
-      return true;
-    } on PlatformException catch (error) {
-      _showBrowserNotice(error.message ?? 'Proxy kapatılamadı.');
-      return false;
-    } on MissingPluginException {
-      if (mounted) {
-        setState(() {
-          _proxyActive = false;
-          _proxyProfile = 'direct';
-          _activeProxyAddress = null;
-          _connectionFailure = false;
-          _error = null;
-        });
-      }
-      return true;
-    }
-  }
-
-  Future<bool> _useDirectConnection({required bool reload}) async {
-    final cleared = await _clearProxy();
-    if (!cleared) return false;
-    if (mounted) {
-      setState(() {
-        _proxyProfile = 'direct';
-        _proxyProfileDraft = 'direct';
-        _proxyActive = false;
-        _activeProxyAddress = null;
-        _connectionFailure = false;
-        _error = null;
-      });
-    }
-    if (reload && mounted) {
-      await SecureScreen.enable();
-      await _controller.reload();
-    }
-    return true;
-  }
-
-  void _showBrowserNotice(String message) {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 4),
-        dismissDirection: DismissDirection.horizontal,
-      ),
-    );
-  }
-
   Future<void> _refreshNav() async {
     try {
       final back = await _controller.canGoBack(),
@@ -946,9 +554,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
           ? 'https://$text'
           : 'https://www.google.com/search?q=${Uri.encodeQueryComponent(text)}';
     final uri = Uri.tryParse(text);
-    if (uri == null ||
-        !['http', 'https'].contains(uri.scheme) ||
-        _blocked(uri)) {
+    if (uri == null || !['http', 'https'].contains(uri.scheme)) {
       setState(() => _error = 'Bu adres açılamıyor.');
       return;
     }
@@ -967,10 +573,7 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _address.dispose();
-    _proxyHost.dispose();
-    _proxyPort.dispose();
     if (Platform.isAndroid) _browserFilesChannel.setMethodCallHandler(null);
-    if (_proxyActive) unawaited(_proxyChannel.invokeMethod<void>('clear'));
     super.dispose();
   }
 
@@ -983,23 +586,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
         overflow: TextOverflow.ellipsis,
       ),
       actions: [
-        if (Platform.isAndroid && _proxyActive)
-          IconButton(
-            tooltip: 'Proxy’yi kapat ve doğrudan bağlan',
-            onPressed: () => unawaited(_useDirectConnection(reload: true)),
-            icon: const Icon(Icons.signal_wifi_off),
-          ),
-        if (Platform.isAndroid)
-          IconButton(
-            tooltip: _proxyActive
-                ? 'WebView tüneli açık (ayarlar)'
-                : 'WebView proxy/VPN ayarları',
-            onPressed: _showProxySheet,
-            icon: Icon(
-              _proxyActive ? Icons.vpn_lock : Icons.vpn_key_outlined,
-              color: _proxyActive ? Colors.green : null,
-            ),
-          ),
         IconButton(
           tooltip: 'Geri',
           onPressed: _canBack
@@ -1085,16 +671,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
                     icon: const Icon(Icons.refresh),
                     label: const Text('Yeniden dene'),
                   ),
-                  if (_connectionFailure) ...[
-                    const SizedBox(height: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: () async {
-                        await _useDirectConnection(reload: true);
-                      },
-                      icon: const Icon(Icons.signal_wifi_4_bar),
-                      label: const Text('Proxy’yi Kapat ve Doğrudan Bağlan'),
-                    ),
-                  ],
                 ],
               ),
             ),

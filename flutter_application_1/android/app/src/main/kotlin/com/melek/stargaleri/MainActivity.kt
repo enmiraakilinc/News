@@ -265,7 +265,6 @@ class MainActivity : FlutterActivity() {
         CallRingtone.attach(this, flutterEngine)
         AudioFilesBridge.attach(this, flutterEngine)
         BrowserFilesBridge.attach(this, flutterEngine)
-        BrowserProxyBridge.attach(this, flutterEngine)
         MicrophoneSessionBridge.attach(this, flutterEngine)
         val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/voice_call")
         VoiceCallBridge.channel = voiceChannel
