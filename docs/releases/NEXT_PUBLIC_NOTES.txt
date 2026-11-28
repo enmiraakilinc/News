@@ -1,6 +1,5 @@
-• Ders klasörleri kitap gibi, temaya uyar.
-• Sudoku süre tutar; ligde süre yazar.
-• 15-taş ligde hamle sayısı yazar.
-• Sohbet fotoğrafı titremez.
-• Kullanıcı adı veya e-posta ile giriş. Eski kod geçerli.
-Build code: 2107
+• Kullanıcı adı ve şifreyle giriş daha kolay bulunur; kısa kod hataları gösterilir.
+• Hesap değiştirirken bu cihazdaki sohbetler için onay alınır.
+• Gizli resimler kasasında yenileme ve tekrar deneme iyileştirildi.
+• WebView tünel profilleri ve güncelleme kontrolü korunur.
+Build code: 2122

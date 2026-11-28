@@ -39,8 +39,10 @@ UpdateInfo? publicGithubUpdate(
   final assets = release['assets'];
   if (assets is! List) return null;
   for (final item in assets) {
+    final expectedArm64 = 'Neural-Haber-$name-arm64.apk';
+    final expectedUniversal = 'Neural-Haber-$name-universal.apk';
     if (item is! Map ||
-        item['name'] != 'Neural-Haber-$name-arm64.apk' && item['name'] != 'Neural-Haber-$name-universal.apk' ||
+        item['name'] != expectedArm64 && item['name'] != expectedUniversal ||
         item['browser_download_url'] is! String ||
         item['digest'] is! String ||
         !RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(item['digest'] as String)) {
@@ -52,7 +54,7 @@ UpdateInfo? publicGithubUpdate(
         uri.scheme != 'https' ||
         uri.host != 'github.com' ||
         uri.path !=
-            '/enmiraakilinc/News/releases/download/$tag/Neural-Haber-$name-arm64.apk') {
+            '/enmiraakilinc/News/releases/download/$tag/${item['name']}') {
       return null;
     }
     return UpdateInfo(

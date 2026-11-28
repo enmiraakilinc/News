@@ -192,9 +192,8 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
     &&(a.scheduled??false)===false&&b.scheduled===false
     &&a.sentAt instanceof Instant&&a.openAt instanceof Instant
     &&at(b.sentAt,now)&&at(b.openAt,now)
-    &&list(a.readBy)&&list(b.readBy)&&a.readBy.includes(uid)&&b.readBy.includes(uid)
-    &&b.readBy.every(u=>a.readBy.includes(u))
-    &&changes(a,b,['sender','text','sentAt','openAt','readBy','replyTo','scheduled','deliveredAt','readAt','reactions','hiddenFor']);
+    &&list(a.readBy)&&list(b.readBy)&&a.readBy.includes(uid)&&equal(a.readBy,b.readBy)
+    &&changes(a,b,['sender','text','sentAt','openAt','readBy','replyTo','scheduled']);
   if(sameMessageRetry)return allow();
   if(update){
    const deliveredAt=b.deliveredAt?.[uid];

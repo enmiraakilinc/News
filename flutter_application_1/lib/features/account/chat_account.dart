@@ -63,9 +63,7 @@ class ChatAccount {
 
   static String? emailKey(String value) {
     final text = value.trim().toLowerCase();
-    if (!RegExp(
-      r'^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$',
-    ).hasMatch(text)) {
+    if (!RegExp(r'^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$').hasMatch(text)) {
       return null;
     }
     if (text.endsWith('@$domain')) return null;
@@ -277,11 +275,13 @@ class ChatAccount {
     }
   }
 
-  static Future<void> signIn(String login, String password) async {
+  static Future<void> signIn(
+    String login,
+    String password, {
+    bool allowSwitchWithLocalChats = false,
+  }) async {
     final compact = login.replaceAll(RegExp(r'[\s-]'), '').toLowerCase();
-    final knownCode = RegExp(
-      r'^([a-f0-9]{32}|[0-9]{12})$',
-    ).hasMatch(compact);
+    final knownCode = RegExp(r'^([a-f0-9]{32}|[0-9]{12})$').hasMatch(compact);
     if (!knownCode && usernameKey(login) == null && emailKey(login) == null) {
       throw const FormatException(
         'Kullanıcı adını, e-postanı veya hesap kodunu yaz.',
@@ -309,11 +309,11 @@ class ChatAccount {
                     .timeout(const Duration(seconds: 8)))
                 .docs
                 .isNotEmpty;
-        if (hasChats) {
-          throw const FormatException(
-            'Bu cihazdaki sohbetlerini kaybetmemek için önce mevcut hesabını şifreyle bağla ve kodunu sakla.',
-          );
+        if (hasChats && !allowSwitchWithLocalChats) {
+          throw const LocalChatHistoryRequiresConfirmation();
         }
+      } on LocalChatHistoryRequiresConfirmation {
+        rethrow;
       } on FormatException {
         rethrow;
       } catch (_) {}
@@ -420,4 +420,10 @@ class ChatAccount {
     }
     return userError(error);
   }
+}
+
+/// Hesap değiştirirken mevcut anonim sohbetleri silmeden devam etmek için
+/// kullanıcıdan açık onay alınmasını sağlar.
+class LocalChatHistoryRequiresConfirmation implements Exception {
+  const LocalChatHistoryRequiresConfirmation();
 }

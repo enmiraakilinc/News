@@ -1,5 +1,5 @@
 """APK derleme, doğrulama ve yayınlama betiği. Dosya: publish_primary.py. Publish a release APK after primary cutover; never change migration state."""
-import argparse,hashlib,json,re,subprocess,sys,time
+import argparse,hashlib,json,os,re,subprocess,sys,time
 from pathlib import Path
 from urllib.parse import urlparse
 import requests
@@ -23,6 +23,15 @@ def publish(version):
     assert report['version']==version and report['postgresPrimary'] and report['signingVerified']
     assert 'arm64-v8a' in report['abi'] and not report['debuggable']
     assert hashlib.sha256(apk.read_bytes()).hexdigest()==report['sha256'] and apk.stat().st_size==report['bytes']
+    # Older installed clients accept only this arm64 asset name. A universal
+    # APK contains arm64-v8a too, so publish the same verified bytes under the
+    # legacy name as a compatibility alias.
+    compatibility_apk=directory/f'Neural-Haber-{version}-arm64.apk'
+    if compatibility_apk.resolve()!=apk.resolve():
+        if compatibility_apk.exists():
+            assert hashlib.sha256(compatibility_apk.read_bytes()).hexdigest()==report['sha256'],'Legacy asset alias differs from verified APK'
+        else:
+            os.link(apk,compatibility_apk)
     assert sql("SELECT value FROM neural.settings WHERE key='primary_writes'")=='true'
     health=requests.get(public_url()+'/health',timeout=20);health.raise_for_status()
     assert health.json()['mode']=='primary'
@@ -40,6 +49,12 @@ def publish(version):
     if release is None:
         gh('release','create','v'+version,str(apk),'--repo',repo,'--draft','--target',head,'--title',version,'--notes',PUBLIC_NOTES)
         release=next(r for r in json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100')) if r['tag_name']=='v'+version)
+    if not any(a['name']==compatibility_apk.name for a in release['assets']):
+        gh('release','upload','v'+version,str(compatibility_apk),'--repo',repo)
+        release=next(r for r in json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100')) if r['tag_name']=='v'+version)
+    compatibility_asset=next(a for a in release['assets'] if a['name']==compatibility_apk.name)
+    assert compatibility_asset['size']==report['bytes'] and compatibility_asset.get('digest')=='sha256:'+report['sha256']
+    assert compatibility_asset['browser_download_url']==f'https://github.com/{repo}/releases/download/v{version}/{compatibility_apk.name}'
     asset=next(a for a in release['assets'] if a['name']==apk.name)
     assert asset['size']==report['bytes'] and asset.get('digest')=='sha256:'+report['sha256']
     response=requests.get(f'https://api.github.com/repositories/{REPO_ID}/releases/assets/{asset["id"]}',

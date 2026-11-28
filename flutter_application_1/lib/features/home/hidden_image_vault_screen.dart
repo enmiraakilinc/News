@@ -2,6 +2,7 @@
 
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gal/gal.dart';
 import '../media/full_image_screen.dart';
 import '../pair/couple_service.dart';
@@ -20,8 +21,9 @@ class HiddenImageVaultScreen extends StatefulWidget {
 class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
   final _scroll = ScrollController();
   final List<HiddenImage> _images = [];
-  dynamic _cursor;
+  DocumentSnapshot<Map<String, dynamic>>? _cursor;
   bool _hasMore = true, _loading = false;
+  int _requestGeneration = 0;
   String? _error;
 
   @override
@@ -38,41 +40,45 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
   }
 
   void _nearEnd() {
+    if (!_scroll.hasClients) return;
     if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 500)
       _loadPage();
   }
 
   Future<void> _loadPage({bool reset = false}) async {
-    if (_loading || (!reset && !_hasMore)) return;
+    if ((_loading && !reset) || (!reset && !_hasMore)) return;
+    final generation = reset ? ++_requestGeneration : _requestGeneration;
     setState(() {
       _loading = true;
       _error = null;
-    });
-    try {
       if (reset) {
         _images.clear();
         _cursor = null;
         _hasMore = true;
       }
+    });
+    try {
       final page = await CoupleService.hiddenImagesPage(
         widget.coupleId,
         widget.secret,
         after: _cursor,
         limit: 12,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _requestGeneration) return;
       setState(() {
         _images.addAll(page.items);
         _cursor = page.cursor;
         _hasMore = page.hasMore;
       });
     } catch (_) {
-      if (mounted)
+      if (mounted && generation == _requestGeneration)
         setState(
           () => _error = 'Kasa yüklenemedi. Bağlantını kontrol edip yenile.',
         );
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _requestGeneration) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -95,9 +101,17 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
       ),
     );
     if (yes != true) return;
-    await CoupleService.deleteHiddenImage(image.id);
-    if (mounted)
-      setState(() => _images.removeWhere((item) => item.id == image.id));
+    try {
+      await CoupleService.deleteHiddenImage(image.id);
+      if (mounted)
+        setState(() => _images.removeWhere((item) => item.id == image.id));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Resim kasadan silinemedi.')),
+        );
+      }
+    }
   }
 
   Future<void> _react(HiddenImage image) async {
@@ -248,7 +262,9 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
                         bottom: 4,
                         right: 4,
                         child: IconButton.filledTonal(
-                          onPressed: () => _save(image),
+                          onPressed: image.fromMe && image.image == null
+                              ? null
+                              : () => _save(image),
                           icon: const Icon(Icons.download),
                         ),
                       ),

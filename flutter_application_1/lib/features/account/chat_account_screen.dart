@@ -18,6 +18,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   final _username = TextEditingController();
   final _email = TextEditingController();
   String? _linkedCode;
+  String? _shortCode;
+  String? _shortCodeError;
   String? _usernameShown;
   String? _error;
   bool _busy = true;
@@ -40,14 +42,23 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     if (mounted) {
       setState(() {
         _linkedCode = legacy;
+        _login = legacy == null;
         _busy = false;
       });
     }
     try {
       final code = await ChatAccount.shortCode();
-      if (mounted && code != null) setState(() => _linkedCode = code);
-    } catch (_) {
-      /* Eski kod geçerli kalır; kısa kod sunucuya ulaşınca görünür. */
+      if (mounted && code != null) {
+        setState(() {
+          _shortCode = code;
+          _linkedCode = code;
+          _shortCodeError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _shortCodeError = ChatAccount.errorMessage(error));
+      }
     }
     try {
       final name = await ChatAccount.attachIdentity();
@@ -82,8 +93,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     });
     try {
       if (_login) {
-        await ChatAccount.signIn(_code.text, _password.text);
-        if (mounted) Navigator.pop(context);
+        final signedIn = await _signIn();
+        if (signedIn && mounted) Navigator.pop(context);
       } else if (_change) {
         await ChatAccount.changePassword(_oldPassword.text, _password.text);
         if (mounted) {
@@ -94,7 +105,12 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
         }
       } else {
         final code = await ChatAccount.protect(_password.text);
-        if (mounted) setState(() => _linkedCode = code);
+        if (mounted) {
+          setState(() {
+            _linkedCode = code;
+            if (code.replaceAll('-', '').length == 12) _shortCode = code;
+          });
+        }
       }
       _password.clear();
       _confirmation.clear();
@@ -103,6 +119,58 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
       if (mounted) setState(() => _error = ChatAccount.errorMessage(e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _signIn() async {
+    try {
+      await ChatAccount.signIn(_code.text, _password.text);
+      return true;
+    } on LocalChatHistoryRequiresConfirmation {
+      if (!mounted) return false;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Bu cihazda sohbetler var'),
+          content: const Text(
+            'Başka hesaba geçersen bu cihazdaki anonim sohbetler silinmez, '
+            'ancak yeni hesaba taşınmaz. Yine de giriş yapmak istiyor musun?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Giriş yap'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return false;
+      await ChatAccount.signIn(
+        _code.text,
+        _password.text,
+        allowSwitchWithLocalChats: true,
+      );
+      return true;
+    }
+  }
+
+  Future<void> _retryShortCode() async {
+    setState(() => _shortCodeError = null);
+    try {
+      final code = await ChatAccount.shortCode();
+      if (!mounted || code == null) return;
+      setState(() {
+        _shortCode = code;
+        _linkedCode = code;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _shortCodeError = ChatAccount.errorMessage(error));
+      }
     }
   }
 
@@ -175,19 +243,43 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
             'Kişilerin ve mesajların telefonunda ve emülatörde aynı hesapla açılır. Ortak alanın gizli kelimesi ayrıdır.',
           ),
           const SizedBox(height: 20),
-          if (_linkedCode != null && !_login && !_change) ...[
-            const Text(
-              'Kişisel hesap kodun',
-              style: TextStyle(fontWeight: FontWeight.bold),
+          if (_linkedCode != null && !_login && !_change)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : () => setState(() => _login = true),
+                icon: const Icon(Icons.login),
+                label: const Text('Kullanıcı adı veya şifreyle giriş yap'),
+              ),
             ),
-            const SizedBox(height: 8),
-            SelectableText(_linkedCode!),
-            if (ChatAccount.currentCode != _linkedCode)
+          if (_linkedCode != null && !_login && !_change) ...[
+            if (_shortCode != null) ...[
+              const Text(
+                'Kısa giriş kodun',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(_shortCode!),
+            ] else ...[
+              const Text('Kısa kod henüz alınamadı.'),
+              if (_shortCodeError != null)
+                Text(
+                  _shortCodeError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              TextButton.icon(
+                onPressed: _busy ? null : _retryShortCode,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Kısa kodu yeniden al'),
+              ),
+            ],
+            if (ChatAccount.currentCode != null &&
+                ChatAccount.currentCode != _shortCode)
               const Text(
                 'Eski uzun kodun da geçerlidir. Şifren ve sohbetlerin değişmez.',
               ),
-            if (ChatAccount.currentCode != _linkedCode &&
-                ChatAccount.currentCode != null)
+            if (ChatAccount.currentCode != null &&
+                ChatAccount.currentCode != _shortCode)
               ExpansionTile(
                 title: const Text('Eski kod (yedek)'),
                 children: [
@@ -326,7 +418,9 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
               }),
               child: Text(
                 _login
-                    ? 'Bu cihazdaki hesabıma dön'
+                    ? _linkedCode == null
+                          ? 'Bu cihazdaki sohbetlerimi hesabıma bağla'
+                          : 'Bu cihazdaki hesaba dön'
                     : 'Mevcut hesabıma giriş yap',
               ),
             ),
