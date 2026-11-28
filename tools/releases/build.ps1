@@ -21,7 +21,7 @@ $previousWindowsFlag = [Environment]::GetEnvironmentVariable('FLUTTER_WINDOWS', 
 $env:FLUTTER_WINDOWS = 'false'
 Push-Location -LiteralPath $appPath
 try {
-    $buildArguments = @('build', 'apk', '--release', '--target-platform', 'android-arm64,android-x86_64', '--tree-shake-icons')
+    $buildArguments = @('build', 'apk', '--release', '--target-platform', 'android-arm64,android-x64', '--tree-shake-icons')
     if (!$FirebaseReads) { $buildArguments += '--dart-define=NEURAL_POSTGRES_READS=true' }
     if ($PostgresPrimary) { $buildArguments += '--dart-define=NEURAL_POSTGRES_PRIMARY=true' }
     if ($env:NEURAL_PUBLIC_URL) { $buildArguments += "--dart-define=NEURAL_PUBLIC_URL=$($env:NEURAL_PUBLIC_URL)" }
