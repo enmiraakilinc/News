@@ -80,6 +80,9 @@ class ChatNotificationService {
     final uid = CoupleService.uid;
     if (uid == null) return;
     final prefs = await SharedPreferences.getInstance();
+    // Native FCM display checks this UID before it shows a notification.
+    // Persist it before registering a token, especially during account switch.
+    await prefs.setString('my_uid', uid);
     final deviceId = prefs.getString(_deviceKey);
     if (!enabled) {
       if (deviceId != null) {

@@ -53,24 +53,31 @@ int unreadMessageCount(
   Iterable<ChatMessage> messages, {
   String? userId,
   String? chatId,
-}) => messages
-    .where(
-      (m) =>
-          m.sender != (userId ?? CoupleService.uid) &&
-          m.unlocked &&
-          !m.readBy.contains(userId ?? CoupleService.uid) &&
-          (chatId == null || !ChatReadMemory.contains(chatId, m.id)),
-    )
-    .length;
+}) {
+  final uid = userId ?? CoupleService.uid;
+  if (uid == null) return 0;
+  return messages
+      .where(
+        (message) =>
+            message.sender != uid &&
+            message.unlocked &&
+            !message.readBy.contains(uid) &&
+            message.readAt[uid] == null &&
+            (chatId == null || !ChatReadMemory.contains(chatId, message.id)),
+      )
+      .length;
+}
 
 int? unreadDividerIndex(List<ChatMessage> messages, {String? userId}) {
   final uid = userId ?? CoupleService.uid;
+  if (uid == null) return null;
   var oldestUnread = -1;
   for (var index = 0; index < messages.length; index++) {
     final message = messages[index];
     if (message.sender != uid &&
         message.unlocked &&
-        !message.readBy.contains(uid)) {
+        !message.readBy.contains(uid) &&
+        message.readAt[uid] == null) {
       oldestUnread = index;
     }
   }
@@ -150,6 +157,12 @@ class ChatUnreadBadge extends StatefulWidget {
 class _ChatUnreadBadgeState extends State<ChatUnreadBadge> {
   late Stream<List<ChatMessage>> _stream = ChatService.messages(widget.chatId);
   @override
+  void initState() {
+    super.initState();
+    unawaited(ChatReadMemory.ensure());
+  }
+
+  @override
   void didUpdateWidget(covariant ChatUnreadBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId != widget.chatId) {
@@ -158,9 +171,16 @@ class _ChatUnreadBadgeState extends State<ChatUnreadBadge> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<List<ChatMessage>>(
-    stream: _stream,
-    builder: (_, snapshot) =>
-        YeniRozet(unreadMessageCount(snapshot.data ?? [])),
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: ChatReadMemory.seen,
+    builder: (_, _, _) => StreamBuilder<List<ChatMessage>>(
+      stream: _stream,
+      builder: (_, snapshot) => YeniRozet(
+        unreadMessageCount(
+          snapshot.data ?? const <ChatMessage>[],
+          chatId: widget.chatId,
+        ),
+      ),
+    ),
   );
 }

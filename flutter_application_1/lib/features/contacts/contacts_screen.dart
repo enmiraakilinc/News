@@ -431,7 +431,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
       context,
       MaterialPageRoute(builder: (_) => ConversationScreen(conversation: chat)),
     );
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _stream = (widget.conversationsLoader ?? ChatService.conversations)();
+      });
+    }
   }
 
   @override

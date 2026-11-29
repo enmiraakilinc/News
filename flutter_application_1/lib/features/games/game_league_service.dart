@@ -166,7 +166,8 @@ class GameLeagueService {
     }
     if (name == null || name.trim().isEmpty) {
       name = (await ChatService.myName(cacheOnly: true))?.trim();
-      if (name != null && name.isNotEmpty) {
+      name ??= 'Oyuncu-${uid.substring(0, uid.length < 6 ? uid.length : 6)}';
+      if (name.isNotEmpty) {
         await ChatService.saveName(name);
         name =
             (await profile.get(
@@ -187,7 +188,7 @@ class GameLeagueService {
     final current = await reference.get(
       const GetOptions(source: Source.server),
     );
-    final best = current.data()?['score'] as int? ?? 0;
+    final best = (current.data()?['score'] as num?)?.toInt() ?? 0;
     final savedName = current.data()?['displayName'] as String?;
     if (best > score && savedName == name) return;
     await reference.set({
