@@ -54,35 +54,17 @@ class VoiceMessageReceiver : BroadcastReceiver() {
         val process = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(process)
         if (process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return
-        val pending = goAsync()
-        val finished = AtomicBoolean(false)
-        val handler = Handler(Looper.getMainLooper())
-        val timeout = Runnable { if (finished.compareAndSet(false, true)) pending.finish() }
-        handler.postDelayed(timeout, 8000)
-        val db = NativeDocuments
-        db.document("voiceCalls/$id").get().addOnCompleteListener { result ->
-            val call = if (result.isSuccessful) result.result?.data else null
-            val created = (call?.get("createdAt") as? com.google.firebase.Timestamp)?.toDate()?.time
-            if (finished.get()) return@addOnCompleteListener
-            if (call?.get("callee") != uid || call["state"] != "ringing" || created == null || System.currentTimeMillis()-created !in 0..60000) {
-                if (finished.compareAndSet(false,true)) { handler.removeCallbacks(timeout); pending.finish() }; return@addOnCompleteListener
-            }
-            if (call["sourceType"] == "couple" && (local.getString("flutter.couple_id",null) != call["sourceId"] || local.getString("flutter.couple_secret",null).isNullOrEmpty())) {
-                if (finished.compareAndSet(false,true)) { handler.removeCallbacks(timeout); pending.finish() }; return@addOnCompleteListener
-            }
-            val device = local.getString("flutter.wakeup_device_id",null)
-            if (device == null) { if(finished.compareAndSet(false,true)){handler.removeCallbacks(timeout);pending.finish()};return@addOnCompleteListener }
-            db.document("chatAccounts/$uid/callDevices/$device").get().addOnCompleteListener consent@ { settings ->
-                if (!finished.compareAndSet(false,true)) return@consent
-                handler.removeCallbacks(timeout)
-                try {
-                    if (settings.isSuccessful && settings.result?.getBoolean("enabled") == true && FirebaseAuth.getInstance().currentUser?.uid == uid && local.getBoolean("flutter.background_calls_$uid",false)) {
-                        showIncoming(context, manager, uid, id, created, call["video"]==true)
-                    }
-                } catch (_: Exception) { /* Notification permission can change while loading. */ }
-                finally { pending.finish() }
-            }
-        }
+        // The authenticated API validates the call and recipient device before
+        // sending this data message. Native Firestore reads do not see records
+        // when PostgreSQL is the primary document store.
+        val caller = intent.getStringExtra("callerUid") ?: return
+        val source = intent.getStringExtra("sourceKey") ?: return
+        val created = intent.getStringExtra("createdAt")?.toLongOrNull() ?: return
+        val video = intent.getStringExtra("video") == "true"
+        if (!Regex("^[A-Za-z0-9_-]{1,128}$").matches(caller) || caller == uid) return
+        if (!Regex("^(chat|couple)/[A-Za-z0-9_-]{1,200}$").matches(source)) return
+        if (System.currentTimeMillis() - created !in -5000..60000) return
+        showIncoming(context, manager, uid, id, created, video)
     }
     private fun showIncoming(context: Context, manager: NotificationManager, uid: String, id: String, created: Long, video: Boolean) {
         // A delayed push must not announce an already active call as incoming.

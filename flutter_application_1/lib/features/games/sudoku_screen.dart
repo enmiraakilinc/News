@@ -304,7 +304,7 @@ class _SudokuScreenState extends State<SudokuScreen>
       _pauseClock();
       if (!_leagueScoreSubmitted) {
         _leagueScoreSubmitted = true;
-        unawaited(_recordLeagueScore());
+        unawaited(_recordLeagueScore(1000000 - _shownSeconds.clamp(1, 999999)));
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCompletionPrompt();
@@ -361,17 +361,19 @@ class _SudokuScreenState extends State<SudokuScreen>
   String? get _selectedConflict =>
       _selected == null ? null : _conflictDescription(_selected!);
 
-  Future<void> _recordLeagueScore() async {
-    final seconds = _shownSeconds.clamp(1, 999999);
+  Future<void> _recordLeagueScore(int score) async {
     try {
-      await GameLeagueService.recordBestScore(
-        game: 'sudoku',
-        score: 1000000 - seconds,
-      );
+      await GameLeagueService.recordBestScore(game: 'sudoku', score: score);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lig puanı kaydedilemedi: $error')),
+          SnackBar(
+            content: Text('Lig puanı kaydedilemedi: $error'),
+            action: SnackBarAction(
+              label: 'Tekrar dene',
+              onPressed: () => unawaited(_recordLeagueScore(score)),
+            ),
+          ),
         );
       }
     }

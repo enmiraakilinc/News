@@ -33,25 +33,26 @@ class GameLeagueService {
   ];
 
   static String seasonId([DateTime? date]) {
-    final now = (date ?? DateTime.now()).toUtc();
+    final now = date ?? DateTime.now();
     final quarter = ((now.month - 1) ~/ 3) + 1;
     return '${now.year}-Q$quarter';
   }
 
   static DateTime seasonEnd([DateTime? date]) {
-    final now = (date ?? DateTime.now()).toUtc();
+    final now = date ?? DateTime.now();
     final quarter = ((now.month - 1) ~/ 3) + 1;
-    return DateTime.utc(now.year, quarter * 3 + 1);
+    return DateTime(now.year, quarter * 3 + 1);
   }
 
   static List<String> recentSeasons([DateTime? date]) {
-    final now = (date ?? DateTime.now()).toUtc();
+    final now = date ?? DateTime.now();
     final seasons = <String>[];
-    var cursor = DateTime.utc(now.year, ((now.month - 1) ~/ 3) * 3 + 1);
-    for (var i = 0; i < 4; i++) {
+    var cursor = DateTime(now.year, ((now.month - 1) ~/ 3) * 3 + 1);
+    // Keep last year's scores selectable while new seasons still start clean.
+    for (var i = 0; i < 12; i++) {
       final quarter = ((cursor.month - 1) ~/ 3) + 1;
       seasons.add('${cursor.year}-Q$quarter');
-      cursor = DateTime.utc(cursor.year, cursor.month - 3);
+      cursor = DateTime(cursor.year, cursor.month - 3);
     }
     return seasons;
   }

@@ -18,9 +18,8 @@ import android.os.IBinder
 import android.os.Looper
 import com.google.firebase.auth.FirebaseAuth
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
 
-/** Protected FCM receiver. Consent is rechecked online on the receiving phone. */
+/** The API validates the pair, consent and device before sending this data push. */
 class WakeMessageReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.getStringExtra("type") != "wake") return
@@ -44,38 +43,19 @@ class WakeMessageReceiver : BroadcastReceiver() {
             .joinToString("") { "%02x".format(it) }
         if (context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             .getBoolean("flutter.wakeup_disabled_${uid}_${hash}", false)) return
-        val pending = goAsync()
-        val finished = AtomicBoolean(false)
-        val handler = Handler(Looper.getMainLooper())
-        val timeout = Runnable { if (finished.compareAndSet(false, true)) pending.finish() }
-        handler.postDelayed(timeout, 8000)
-        val db = NativeDocuments
-        db.document("chatAccounts/$uid/wakePermissions/$hash").get().addOnCompleteListener { consent ->
-            if (finished.get()) return@addOnCompleteListener
-            val settings = if (consent.isSuccessful) consent.result?.data else null
-            if (!consent.isSuccessful || settings?.get("enabled") != true || settings?.get("sourceKey") != source || settings?.get("deviceId") != device) {
-                if (finished.compareAndSet(false, true)) { handler.removeCallbacks(timeout); pending.finish() }
-                return@addOnCompleteListener
-            }
-            val parts = source.split('/')
-            db.document("${if (parts[0] == "chat") "chats" else "couples"}/${parts[1]}").get().addOnCompleteListener chatResult@ { chat ->
-                if (!finished.compareAndSet(false, true)) return@chatResult
-                handler.removeCallbacks(timeout)
-                try {
-                    val members = if (chat.isSuccessful) chat.result?.get("members") as? List<*> else null
-                    val prefs = context.getSharedPreferences("wake_received", Context.MODE_PRIVATE)
-                    val events = prefs.getString("events_$uid", "")!!.split(',').filter { it.isNotEmpty() }
-                    if (members?.size == 2 && members.contains(uid) && members.contains(sender)
-                        && FirebaseAuth.getInstance().currentUser?.uid == uid && eventId !in events) {
-                        val volume = (settings?.get("volume") as? Number)?.toDouble()?.coerceIn(0.0, 1.0) ?: 0.3
-                        val alarm = Intent(context, WakeAlarmService::class.java).putExtra("uid", uid).putExtra("volume", volume)
-                        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(alarm) else context.startService(alarm)
-                        prefs.edit().putString("events_$uid", (events.takeLast(19) + eventId).joinToString(",")).apply()
-                    }
-                } catch (_: Exception) { /* OS background restrictions win; never bypass them. */ }
-                finally { pending.finish() }
-            }
-        }
+        if (FirebaseAuth.getInstance().currentUser?.uid != uid) return
+        if (!Regex("^[A-Za-z0-9_-]{1,128}$").matches(sender)) return
+        if (intent.getStringExtra("deviceId") != device) return
+        val prefs = context.getSharedPreferences("wake_received", Context.MODE_PRIVATE)
+        val events = prefs.getString("events_$uid", "")!!.split(',').filter { it.isNotEmpty() }
+        if (eventId in events) return
+        val volume = (intent.getStringExtra("volume")?.toDoubleOrNull() ?: 0.3).coerceIn(0.0, 1.0)
+        val alarm = Intent(context, WakeAlarmService::class.java)
+            .putExtra("uid", uid).putExtra("volume", volume)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(alarm) else context.startService(alarm)
+            prefs.edit().putString("events_$uid", (events.takeLast(19) + eventId).joinToString(",")).apply()
+        } catch (_: Exception) { /* OS background restrictions win; never bypass them. */ }
     }
 }
 

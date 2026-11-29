@@ -171,7 +171,7 @@ Bu bölümdeki yollar `flutter_application_1/lib/features/` içindedir. Aynı kl
 | `media/image_util.dart` | Görsel boyutlandırma/sıkıştırma yardımcıları. Her görselin aynı kalitede saklandığı varsayılmamalı. |
 | `media/video_parts.dart` | Video parçalara ayırma işleminin Dart–Android bağlantısı. Güncel 100 MiB tek mesaj gönderimiyle aynı işlem değildir. |
 | `media/chat_audio_player.dart` | Sohbette ses oynatma ve oynatıcı kontrolleri. |
-| `voice_notes/voice_notes_screen.dart` | Sohbet için sesli mesaj kaydı ve kişisel notlara ses ekleme akışı. Gizli alandaki eski paylaşımlı sesli notlar menüden kaldırıldı; bu dosya hâlâ bu kayıt akışlarında kullanılır. |
+| `media/audio_recorder_screen.dart` | Sohbet için sesli mesaj kaydı ve kişisel notlara ses ekleme akışı. Eski ortak sesli not arşivi bu ekrandan ayrılmıştır. |
 | `location/location_share.dart` | Konum paylaşımı ve ilgili veri/izin işlemleri. |
 | `location/offline_location_map.dart` | Dış harita servisine konum göndermeden konumun uygulama içindeki gösterimi. |
 | `media/media_expiry_dialog.dart` | Medyanın ne kadar duracağını sorar. |
@@ -395,7 +395,7 @@ Hepsi `flutter_application_1/test/` altında. Adı ilgili özelliğe göre seçi
 | `startup_gate_test.dart` | Açılış/yükleme geçidi. |
 | `sudoku_and_settings_test.dart` | Sudoku ve ilgili ayar davranışları. |
 | `update_dialog_test.dart` | Güncelleme penceresi. |
-| `voice_notes_test.dart` | Sohbet sesli mesajı ve kişisel sesli not kaydının mikrofon, ön dinleme ve onay akışları. |
+| `audio_recorder_screen_test.dart` | Sohbet sesli mesajı ve kişisel not sesi kaydının mikrofon, ön dinleme ve onay akışları. |
 | `daily_questions_test.dart` | Seçilen sorudan başlayan takvim sırası, günlük ilerleme ve soru havuzu sonu. |
 | `wakeup_settings_test.dart` | Uyandırma tercihleri ve cihaz/kişi ayrımı. |
 | `call_state_test.dart` | Arama durumu ve bitiş nedeni. |

@@ -43,7 +43,7 @@
   "flutter_application_1\\lib\\news_notes.dart": "flutter_application_1\\lib\\features\\news\\news_notes.dart",
   "flutter_application_1\\lib\\question_screen.dart": "flutter_application_1\\lib\\features\\questions\\question_screen.dart",
   "flutter_application_1\\lib\\timeline_screen.dart": "flutter_application_1\\lib\\features\\timeline\\timeline_screen.dart",
-  "flutter_application_1\\lib\\voice_notes_screen.dart": "flutter_application_1\\lib\\features\\voice_notes\\voice_notes_screen.dart",
+  "flutter_application_1\\lib\\voice_notes_screen.dart": "flutter_application_1\\lib\\features\\media\\audio_recorder_screen.dart",
   "flutter_application_1\\lib\\wishes_screen.dart": "flutter_application_1\\lib\\features\\wishes\\wishes_screen.dart",
   "flutter_application_1\\lib\\counter_page.dart": "flutter_application_1\\lib\\features\\counter\\counter_page.dart",
   "flutter_application_1\\lib\\location_share.dart": "flutter_application_1\\lib\\features\\location\\location_share.dart",

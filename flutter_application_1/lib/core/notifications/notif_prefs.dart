@@ -10,7 +10,19 @@ import '../../features/chat/chat_notification_service.dart';
 
 const kChatNotificationsKey = 'chat_notifications_enabled';
 const kMorseVibrationKey = 'morse_vibration_notifications';
-const kMorsePattern = <int>[0, 350, 150, 350, 350, 120, 120, 120, 120];
+const kMorsePattern = <int>[
+  0,
+  120,
+  120,
+  120,
+  120,
+  120,
+  120,
+  350,
+  350,
+  150,
+  350,
+];
 const _morseChannel = MethodChannel('app/morse');
 
 Future<bool> morseVibrationEnabled() async {
@@ -36,9 +48,9 @@ Future<void> playMorseVibration() async {
 
 AndroidNotificationDetails morseNotificationDetails() =>
     AndroidNotificationDetails(
-      'morse_mh_v2',
+      'morse_hm_v3',
       'Titreşim bildirimi',
-      channelDescription: 'Mors M H titreşimi',
+      channelDescription: 'Mors H M titreşimi',
       importance: Importance.defaultImportance,
       priority: Priority.high,
       playSound: false,
@@ -377,15 +389,6 @@ const ContentNotif kNotifLetters = ContentNotif(
   defaultText: 'Mektuplar',
 );
 
-const ContentNotif kNotifVoice = ContentNotif(
-  collection: 'voicenotes',
-  id: 892,
-  seenKey: 'seen_voicenotes',
-  templateKey: 'tmpl_voicenotes',
-  label: 'Sesli Notlar',
-  defaultText: 'Sesli Notlar',
-);
-
 const ContentNotif kNotifTimeline = ContentNotif(
   collection: 'timeline',
   id: 893,
@@ -443,7 +446,6 @@ const ContentNotif kNotifChats = ContentNotif(
 /// Kontrol edilen tüm türler.
 const List<ContentNotif> kAllContentNotifs = [
   kNotifLetters,
-  kNotifVoice,
   kNotifTimeline,
   kNotifWishes,
   kNotifHidden,

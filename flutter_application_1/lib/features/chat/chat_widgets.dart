@@ -20,7 +20,7 @@ import '../starred/starred_messages.dart';
 import '../media/media_names_screen.dart';
 import '../../core/utils/user_errors.dart';
 import 'message_info.dart';
-import '../voice_notes/voice_notes_screen.dart';
+import '../media/audio_recorder_screen.dart';
 
 class MessageBubble extends StatelessWidget {
   final String? messageId;
@@ -812,7 +812,7 @@ class _ChatComposerState extends State<ChatComposer>
       final sent = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
-          builder: (_) => VoiceNotesScreen(
+          builder: (_) => AudioRecorderScreen(
             sendMessage: (path, title) async {
               final content = await ChatMedia.upload(
                 await File(path).readAsBytes(),

@@ -12,7 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../media/media_viewer.dart';
-import '../voice_notes/voice_notes_screen.dart';
+import '../media/audio_recorder_screen.dart';
 import '../../core/utils/user_errors.dart';
 import 'package:flutter/services.dart';
 import '../location/offline_location_map.dart';
@@ -347,7 +347,7 @@ class _NewsNotesState extends State<NewsNotes> {
       await Navigator.push<bool>(
         context,
         MaterialPageRoute(
-          builder: (_) => VoiceNotesScreen(
+          builder: (_) => AudioRecorderScreen(
             sendMessage: (path, title) => _save(path, 'audio', title),
             screenTitle: 'Kendime sesli not',
             confirmLabel: 'Notu kaydet',

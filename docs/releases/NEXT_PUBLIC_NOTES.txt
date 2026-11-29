@@ -1,4 +1,4 @@
 • Block Blast puanları oyun bitince lig tablosuna gönderilir ve gerekirse yeniden denenebilir.
 • Uygulama içi tarayıcı telefonun sistem VPN bağlantısını kullanır; özel WebView proxy katmanı kaldırıldı.
 • WebView alan adı engeli kaldırıldı; sitelerin gerekli kaynakları açılabilir.
-Build code: 2123
+Build code: 2124

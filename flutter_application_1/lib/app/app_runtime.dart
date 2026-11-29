@@ -205,7 +205,12 @@ Future<void> showCounterNotification() async {
     return;
   }
 
-  final start = DateTime.tryParse(prefs.getString('counter_start') ?? '');
+  // WorkManager background isolates may not have FirebaseAuth initialized;
+  // the application stores the active UID in preferences at sign-in.
+  final uid = prefs.getString('my_uid');
+  final start = uid == null
+      ? null
+      : DateTime.tryParse(prefs.getString('counter_start_$uid') ?? '');
   if (start == null) {
     await flutterLocalNotificationsPlugin.cancel(kNotifId);
     return;

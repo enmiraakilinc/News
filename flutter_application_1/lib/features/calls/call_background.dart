@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
+import '../reminders/reminder_service.dart';
 import '../wakeup/wakeup_service.dart';
 import '../../core/utils/user_errors.dart';
 import '../../core/notifications/notification_permission.dart';
@@ -148,9 +149,22 @@ class CallBackground {
           body: jsonEncode({'id': id, 'action': action}),
         )
         .timeout(const Duration(seconds: 10));
-    if (response.statusCode != 200 && action == 'ring') {
+    if ((response.statusCode < 200 || response.statusCode >= 300) &&
+        action == 'ring') {
+      String? message;
+      try {
+        final body = jsonDecode(response.body);
+        if (body is Map) {
+          final error = body['error'];
+          final value =
+              body['message'] ?? (error is Map ? error['message'] : null);
+          if (value is String && value.trim().isNotEmpty)
+            message = value.trim();
+        }
+      } catch (_) {}
       throw Exception(
-        'Arama bildirimi iletilemedi. Karşı taraf uygulamayı açarak yanıtlayabilir.',
+        message ??
+            'Arama sunucuya iletilemedi. Bağlantıyı ve izinleri kontrol edin.',
       );
     }
   }
@@ -249,7 +263,12 @@ class _BackgroundCallSwitchState extends State<BackgroundCallSwitch> {
         : (value) async {
             setState(() => _busy = true);
             try {
-              if (value && !await ensureNotificationPermission(context)) return;
+              if (value &&
+                  (!await ensureNotificationPermission(context) ||
+                      !context.mounted ||
+                      !await ReminderService.fullScreenAccess(context))) {
+                return;
+              }
               await CallBackground.register(
                 value,
                 requestPermission: false,

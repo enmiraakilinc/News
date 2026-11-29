@@ -9,13 +9,14 @@ import android.os.Vibrator
 import android.os.VibratorManager
 
 object MorseVibration {
-    private val pattern = longArrayOf(0, 350, 150, 350, 350, 120, 120, 120, 120, 120, 120, 120)
+    // Reverse of the previous M-H pattern: H-M (four short, then two long).
+    private val pattern = longArrayOf(0, 120, 120, 120, 120, 120, 120, 350, 350, 150, 350)
 
     fun play(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
-                "morse_mh_v2",
+                "morse_hm_v3",
                 "Titreşim bildirimi",
                 NotificationManager.IMPORTANCE_DEFAULT,
             )

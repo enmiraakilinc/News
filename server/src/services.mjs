@@ -50,10 +50,21 @@ export class Services {
   if(!await this.store.reserve('call:'+body.id+':'+body.action+':'+auth.uid,3,60000))throw new ApiError(429,'resource-exhausted','Arama isteği zaten iletildi.');
   const recipient=ringing?callee:(auth.uid===caller?callee:caller);
   const devices=await this.store.list('chatAccounts/'+recipient+'/callDevices');
-  let count=0;
+  const sourceKey=str(call,'sourceType')+'/'+str(call,'sourceId');
+  const createdAt=Date.parse(call?.createdAt?.timestampValue);
+  let count=0,failed=false;
   const sends=devices.filter(d=>bool(d,'enabled')&&str(d,'token')).slice(0,5)
-   .map(device=>this.push({token:str(device,'token'),data:{type:ringing?'voice_call':'voice_call_end',callId:body.id,recipientUid:recipient},android:{priority:'HIGH',ttl:'60s',collapse_key:'call_'+body.id}}));
-  count=(await Promise.all(sends)).filter(Boolean).length;
+   .map(device=>this.push({token:str(device,'token'),data:{
+    type:ringing?'voice_call':'voice_call_end',callId:body.id,recipientUid:recipient,
+    ...(ringing?{callerUid:caller,sourceKey,createdAt:String(createdAt),video:String(bool(call,'video'))}:{}),
+   },android:{priority:'HIGH',ttl:'60s',collapse_key:'call_'+body.id}}));
+  for(const result of await Promise.allSettled(sends)){
+   if(result.status==='fulfilled'&&result.value)count++;
+   else failed=true;
+  }
+  if(ringing&&!count)throw new ApiError(503,'unavailable',failed
+   ?'Arama bildirimi gönderilemedi. Telefonun internetini ve bildirim iznini kontrol edin.'
+   :'Karşı telefonda uygulama kapalıyken arama alma izni açık değil.');
   return {message:count?'Arama iletildi.':'Uygulama dışında arama alma ayarı açık değil; uygulama içinde arama bekleniyor.'};
  }
  async notifyChatMessages(paths,auth,requestId){
@@ -108,12 +119,21 @@ export class Services {
    return {message:'Uyandırma zamanlandı. Telefonun interneti ve gerekli izinleri açık olmalı.'};
   }
   const eventId=scheduled?body.eventId:randomUUID();let count=0;
+  let failed=false;
   for(const permission of permissions.slice(0,5)){
    const device=await this.store.get('chatAccounts/'+recipientUid+'/wakeDevices/'+str(permission,'deviceId'));
    if(!str(device,'token'))continue;
-   if(await this.push({token:str(device,'token'),data:{type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:String(Date.now())},android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}))count++;
+   try{
+    if(await this.push({token:str(device,'token'),data:{
+     type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:String(Date.now()),
+     deviceId:str(permission,'deviceId'),volume:String(Math.max(0,Math.min(1,Number(permission.volume?.doubleValue??permission.volume?.integerValue??0.3)))),
+    },android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}))count++;
+    else failed=true;
+   }catch(error){failed=true;console.error(JSON.stringify({event:'wakeup_push_failed',code:String(error.code??'unknown').slice(0,50)}));}
   }
-  if(!count)throw new ApiError(503,'unavailable','İstek iletilemedi. Karşı telefonun uyandırma ayarını kontrol edin.');
+  if(!count)throw new ApiError(503,'unavailable',failed
+   ?'Bildirim sunucusuna ulaşılamadı. Biraz sonra yeniden dene.'
+   :'İstek iletilemedi. Karşı telefonun uyandırma iznini ve bildirim bağlantısını kontrol edin.');
   return {message:'Uyandırma isteği iletildi.'};
  }
  async scheduled(){

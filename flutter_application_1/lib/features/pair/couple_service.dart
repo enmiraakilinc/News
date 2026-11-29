@@ -1078,88 +1078,6 @@ class CoupleService {
     await ref.collection('wishes').doc(id).delete();
   }
 
-  // ── Sesli Notlar (paylaşımlı) ──────────────────────────────
-  /// Sesli notu ekler. Ses de mektuplar gibi UÇTAN UCA şifrelenir. Kayıt
-  /// çağıran tarafça küçük tutulmalı (Firestore belge sınırı ~1MB).
-  static Future<void> addVoiceNote({
-    required Uint8List audioBytes,
-    required String title,
-  }) async {
-    final ref = await _coupleRef();
-    final sec = await secret();
-    if (ref == null || sec == null) throw Exception('Önce eşleşmelisin');
-    final cipher = _encrypt(base64Encode(audioBytes), sec);
-    if (cipher.length > 1000000) {
-      throw Exception('Kayıt çok uzun. Daha kısa bir kayıt bırak.');
-    }
-    await ref.collection('voicenotes').add({
-      'from': uid,
-      'audio': cipher,
-      'title': _encrypt(title, sec),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  /// Sesli notları canlı dinler (yeni gelince iki telefonda da belirir).
-  static Stream<List<VoiceNote>> voiceNotesStream(
-    String coupleId,
-    String secret,
-  ) {
-    // Önbelleğe ALINMAZ — çözülmüş ses baytları taşır.
-    return _gated(
-      null,
-      () => _db
-          .collection('couples')
-          .doc(coupleId)
-          .collection('voicenotes')
-          .orderBy('createdAt', descending: true)
-          .snapshots()
-          .map(
-            (snap) => snap.docs.map((d) {
-              final data = d.data();
-              Uint8List? bytes;
-              try {
-                bytes = base64Decode(_decrypt(data['audio'] as String, secret));
-              } catch (_) {
-                bytes = null;
-              }
-              String title;
-              try {
-                title = _decrypt(data['title'] as String, secret);
-              } catch (_) {
-                title = 'Sesli not';
-              }
-              final ts = data['createdAt'];
-              return VoiceNote(
-                id: d.id,
-                fromMe: data['from'] == uid,
-                title: title,
-                createdAt: ts is Timestamp ? ts.toDate() : null,
-                audio: bytes,
-                readByRecipient: data['readByRecipient'] == true,
-              );
-            }).toList(),
-          ),
-    );
-  }
-
-  static Future<void> deleteVoiceNote(String id) async {
-    final ref = await _coupleRef();
-    if (ref == null) return;
-    await ref.collection('voicenotes').doc(id).delete();
-  }
-
-  /// Sesli notu dinleyen (gönderen olmayan) taraf çağırır.
-  static Future<void> markVoiceNoteRead(String id) async {
-    try {
-      final ref = await _coupleRef();
-      if (ref == null) return;
-      await ref.collection('voicenotes').doc(id).update({
-        'readByRecipient': true,
-      });
-    } catch (_) {}
-  }
-
   // ── Gizli Resimler (paylaşımlı) ────────────────────────────
   /// Gizli resmi ekler. Resim UÇTAN UCA şifrelenir; çağıran taraf önceden
   /// küçültmelidir (Firestore belge sınırı ~1MB).
@@ -1559,26 +1477,6 @@ class Wish {
 }
 
 /// Paylaşımlı bir sesli not. [audio] çözülemezse null.
-class VoiceNote {
-  final String id;
-  final bool fromMe;
-  final String title;
-  final DateTime? createdAt;
-  final Uint8List? audio;
-
-  /// Alıcı bu sesli notu dinledi mi (mektuplardaki okundu bilgisi gibi).
-  final bool readByRecipient;
-
-  VoiceNote({
-    required this.id,
-    required this.fromMe,
-    required this.title,
-    required this.createdAt,
-    required this.audio,
-    required this.readByRecipient,
-  });
-}
-
 /// Paylaşımlı gizli resim. [image] çözülemezse null.
 class HiddenImage {
   final String id;

@@ -75,22 +75,28 @@ class _SlidingPuzzleScreenState extends State<SlidingPuzzleScreen> {
     )) {
       if (!_leagueScoreSubmitted) {
         _leagueScoreSubmitted = true;
-        unawaited(_recordLeagueScore());
+        unawaited(_recordLeagueScore((10000 - _moves).clamp(1, 10000)));
       }
       _showCompletion();
     }
   }
 
-  Future<void> _recordLeagueScore() async {
+  Future<void> _recordLeagueScore(int score) async {
     try {
       await GameLeagueService.recordBestScore(
         game: 'sliding_puzzle',
-        score: (10000 - _moves).clamp(1, 10000),
+        score: score,
       );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lig puanı kaydedilemedi: $error')),
+          SnackBar(
+            content: Text('Lig puanı kaydedilemedi: $error'),
+            action: SnackBarAction(
+              label: 'Tekrar dene',
+              onPressed: () => unawaited(_recordLeagueScore(score)),
+            ),
+          ),
         );
       }
     }

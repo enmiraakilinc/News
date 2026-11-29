@@ -3,6 +3,8 @@ import 'dart:async';
 import '../../core/widgets/date_input.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../account/chat_account.dart';
+import '../pair/couple_service.dart';
 
 class CounterPage extends StatefulWidget {
   final Future<void> Function() onChanged;
@@ -16,6 +18,7 @@ class _CounterPageState extends State<CounterPage> {
   String _title = 'Gün sayacım';
   bool _ready = false;
   Timer? _timer;
+  String? _accountUid;
   @override
   void initState() {
     super.initState();
@@ -32,21 +35,59 @@ class _CounterPageState extends State<CounterPage> {
   }
 
   Future<void> _load() async {
+    String? uid;
+    try {
+      await CoupleService.ensureReady();
+      uid = CoupleService.uid;
+    } catch (_) {}
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
+    uid ??= p.getString('my_uid');
+    if (uid != null) await p.setString('my_uid', uid);
+    String? username;
+    try {
+      username = (await ChatAccount.savedUsername())?.trim().toLowerCase();
+    } catch (_) {}
+    final startKey = uid == null ? null : 'counter_start_$uid';
+    final titleKey = uid == null ? null : 'counter_title_$uid';
+    var migrated = false;
+    if (uid != null &&
+        username == 'melek_daisy' &&
+        !p.containsKey('counter_start_$uid') &&
+        !p.containsKey('counter_title_$uid') &&
+        p.getBool('counter_legacy_migrated_$uid') != true) {
+      final oldStart = p.getString('counter_start');
+      final oldTitle = p.getString('counter_title');
+      if (oldStart != null) await p.setString('counter_start_$uid', oldStart);
+      if (oldTitle != null) await p.setString('counter_title_$uid', oldTitle);
+      await p.setBool('counter_legacy_migrated_$uid', true);
+      await p.remove('counter_start');
+      await p.remove('counter_title');
+      migrated = true;
+    }
+    if (!mounted) return;
     setState(() {
-      _start = DateTime.tryParse(p.getString('counter_start') ?? '');
-      _title = p.getString('counter_title') ?? 'Gün sayacım';
+      _accountUid = uid;
+      _start = DateTime.tryParse(
+        startKey == null ? '' : (p.getString(startKey) ?? ''),
+      );
+      _title = titleKey == null
+          ? 'Gün sayacım'
+          : (p.getString(titleKey) ?? 'Gün sayacım');
       _ready = true;
     });
+    if (migrated) await widget.onChanged();
   }
 
   Future<void> _save() async {
+    final uid = _accountUid;
+    final activeUid = CoupleService.uid;
+    if (uid == null || (activeUid != null && activeUid != uid)) return;
     final p = await SharedPreferences.getInstance();
     if (_start != null) {
-      await p.setString('counter_start', _start!.toIso8601String());
+      await p.setString('counter_start_$uid', _start!.toIso8601String());
     }
-    await p.setString('counter_title', _title);
+    await p.setString('counter_title_$uid', _title);
     await widget.onChanged();
   }
 

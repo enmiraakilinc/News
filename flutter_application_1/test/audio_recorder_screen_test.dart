@@ -10,9 +10,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:record_platform_interface/record_platform_interface.dart';
 import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
-import 'package:flutter_application_1/features/voice_notes/voice_notes_screen.dart';
+import 'package:flutter_application_1/features/media/audio_recorder_screen.dart';
 import 'package:flutter_application_1/features/media/chat_media.dart';
 import 'package:flutter_application_1/features/news/news_notes.dart';
+
+Future<void> _ignoreRecordedAudio(String path, String title) async {}
 
 class FakeRecorder extends RecordPlatform {
   final calls = <String>[];
@@ -177,7 +179,7 @@ void main() {
     'Voice recording continues across screen lock and stays a draft until confirmed',
     (tester) async {
       await tester.pumpWidget(
-        MaterialApp(home: VoiceNotesScreen(sendMessage: (_, _) async {})),
+        MaterialApp(home: AudioRecorderScreen(sendMessage: (_, _) async {})),
       );
       await tester.pumpAndSettle();
       await tap(tester, find.text('Kaydet'));
@@ -204,7 +206,18 @@ void main() {
   testWidgets(
     'Record pauses/resumes; preview and seek happen before explicit save',
     (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: VoiceNotesScreen()));
+      var sentTitle = '';
+      String? sentPath;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AudioRecorderScreen(
+            sendMessage: (path, title) async {
+              sentPath = path;
+              sentTitle = title;
+            },
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tap(tester, find.text('Kaydet'));
       await tap(tester, find.text('Kaydı duraklat'));
@@ -214,8 +227,6 @@ void main() {
       await tap(tester, find.text('Kayda devam et'));
       expect(recorder.calls.last, 'resume');
       await tap(tester, find.textContaining('Bitir'));
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('voice_notes_v1'), isNull);
       expect(find.text('Ön dinleme'), findsOneWidget);
       await tap(tester, find.text('Ön dinleme'));
       expect(audio.calls, contains('source'));
@@ -225,10 +236,12 @@ void main() {
       expect(audio.position, 15000);
       await tap(tester, find.text('Dinlemeyi duraklat'));
       expect(audio.calls.last, contains('pause'));
-      await tap(tester, find.text('Onayla ve kaydet'));
+      await tap(tester, find.text('Onayla ve gönder'));
       await tester.enterText(find.byType(TextField), 'Test notu');
       await tap(tester, find.text('Kaydet'));
-      expect(prefs.getString('voice_notes_v1'), contains('Test notu'));
+      expect(sentTitle, 'Test notu');
+      expect(sentPath, isNotNull);
+      expect(File(sentPath!).existsSync(), isFalse);
       expect(find.text('Ön dinleme'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       for (var i = 0; i < 8; i++) {
@@ -242,7 +255,11 @@ void main() {
   testWidgets(
     'Restart discards draft and starts a new recording without saving',
     (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: VoiceNotesScreen()));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AudioRecorderScreen(sendMessage: _ignoreRecordedAudio),
+        ),
+      );
       await tester.pumpAndSettle();
       await tap(tester, find.text('Kaydet'));
       await tap(tester, find.textContaining('Bitir'));
@@ -253,10 +270,6 @@ void main() {
       await tap(tester, find.textContaining('Bitir'));
       await tap(tester, find.text('Vazgeç'));
       expect(find.text('Ön dinleme'), findsNothing);
-      expect(
-        (await SharedPreferences.getInstance()).getString('voice_notes_v1'),
-        isNull,
-      );
       await tester.pumpWidget(const SizedBox());
       for (var i = 0; i < 8; i++) {
         await tester.pump();
@@ -302,7 +315,7 @@ void main() {
     );
   });
   testWidgets(
-    'News voice note persists privately after explicit confirmation and can be deleted',
+    'News note audio persists after confirmation and can be deleted',
     (tester) async {
       final cancelled = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -343,7 +356,6 @@ void main() {
       final noteId =
           (jsonDecode(prefs.getStringList('personal_media_notes')!.single)
               as Map)['id'];
-      expect(prefs.getString('voice_notes_v1'), isNull);
       expect(Directory('${dir.path}/news_notes').listSync(), hasLength(1));
       await tap(tester, find.byTooltip('Notu sil'));
       expect(prefs.getStringList('personal_media_notes'), isEmpty);
@@ -373,7 +385,7 @@ void main() {
                   sent = await Navigator.push<bool>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => VoiceNotesScreen(
+                      builder: (_) => AudioRecorderScreen(
                         sendMessage: (path, title) async {
                           expect(File(path).existsSync(), isTrue);
                           attempts++;
@@ -412,10 +424,6 @@ void main() {
       await tap(tester, find.text('Kaydet'));
       expect(attempts, 2);
       expect(sent, isTrue);
-      expect(
-        (await SharedPreferences.getInstance()).getString('voice_notes_v1'),
-        isNull,
-      );
       await tester.pumpWidget(const SizedBox());
       for (var i = 0; i < 8; i++) {
         await tester.pump();

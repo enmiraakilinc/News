@@ -96,12 +96,15 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel("updates", "Güncellemeler", NotificationManager.IMPORTANCE_DEFAULT).apply { enableVibration(true); vibrationPattern = longArrayOf(0, 250, 150, 250) }
+                NotificationChannel("chat_messages_v2", "Mesajlar", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 250, 150, 250)
+                }
             )
         }
 
         val customText = preferences.getString("flutter.tmpl_chat_messages", null)?.trim()
-        val body = customText?.takeIf { it.isNotEmpty() } ?: "Yeni bir güncelleme mevcut."
+        val body = customText?.takeIf { it.isNotEmpty() } ?: "Yeni mesajın var."
         val openApp = PendingIntent.getActivity(
             this,
             898,
@@ -110,9 +113,9 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, "updates")
+        val notification = NotificationCompat.Builder(this, "chat_messages_v2")
             .setSmallIcon(R.mipmap.ic_neural)
-            .setContentTitle("Güncelleme")
+            .setContentTitle("Yeni mesaj")
             .setContentText(body)
             .setContentIntent(openApp)
             .setAutoCancel(true)
