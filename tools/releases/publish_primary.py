@@ -18,6 +18,8 @@ def publish(version):
     assert re.fullmatch(r'\d+\.\d+\.\d+',version)
     directory=ROOT/'artifacts/releases'/version
     report=json.loads((directory/'build-report.json').read_text(encoding='utf-8-sig'))
+    notes=re.sub(r'(?im)^Build code:\s*\d+\s*$', '', PUBLIC_NOTES).strip()+f"\nBuild code: {report['code']}"
+    if not notes or len(notes)>1000:raise ValueError('Public release notes must contain 1–1000 characters.')
     apk=directory/report['filename']
     assert apk.resolve().parent==directory.resolve()
     assert report['version']==version and report['postgresPrimary'] and report['signingVerified']
@@ -47,8 +49,9 @@ def publish(version):
     releases=json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100'))
     release=next((r for r in releases if r['tag_name']=='v'+version),None)
     if release is None:
-        gh('release','create','v'+version,str(apk),'--repo',repo,'--draft','--target',head,'--title',version,'--notes',PUBLIC_NOTES)
+        gh('release','create','v'+version,str(apk),'--repo',repo,'--draft','--target',head,'--title',version,'--notes',notes)
         release=next(r for r in json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100')) if r['tag_name']=='v'+version)
+    gh('release','edit','v'+version,'--repo',repo,'--notes',notes)
     if not any(a['name']==compatibility_apk.name for a in release['assets']):
         gh('release','upload','v'+version,str(compatibility_apk),'--repo',repo)
         release=next(r for r in json.loads(gh('api',f'repositories/{REPO_ID}/releases?per_page=100')) if r['tag_name']=='v'+version)
@@ -73,7 +76,7 @@ def publish(version):
     assert proof['sha256']==report['sha256'] and proof['bytes']==report['bytes']
     print('GitHub release and staged VPS APK hashes verified.',flush=True)
     fields={'code':{'integerValue':str(report['code'])},'name':{'stringValue':version},
-        'notes':{'stringValue':PUBLIC_NOTES},
+        'notes':{'stringValue':notes},
         'repository':{'stringValue':repo},'assetId':{'integerValue':str(asset['id'])},'sha256':{'stringValue':report['sha256']}}
     session=admin_session()
     base=f'https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents'
@@ -108,7 +111,7 @@ def publish(version):
         path='updateAccess/'+uid;doc=json.dumps({'fields':{'enabled':{'booleanValue':access[uid]}}})
         statements.append("INSERT INTO neural.documents(path,parent_path,collection_id,document_id,document,origin) VALUES ("+','.join(quote(v) for v in [path,'updateAccess','updateAccess',uid,doc])+"::jsonb,'postgres') ON CONFLICT(path) DO UPDATE SET document=EXCLUDED.document,origin='postgres',revision=DEFAULT,changed_at=now();")
     sql('BEGIN;'+''.join(statements)+'COMMIT;')
-    active={'name':version,'code':report['code'],'sha256':report['sha256'],'notes':PUBLIC_NOTES,
+    active={'name':version,'code':report['code'],'sha256':report['sha256'],'notes':notes,
         'filename':apk.name,'url':public_url()+'/updates/apk?version='+version,
         'downloadUrl':public_url()+'/updates/apk?version='+version,'abi':report['abi'],'rollback':False}
     active_json=json.dumps(active,ensure_ascii=False)
