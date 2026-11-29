@@ -1,7 +1,5 @@
 // Çiftin ana sayfası ve özellik kısayollarıdır.
 import 'package:flutter/material.dart';
-import '../account/mobile_admin_screen.dart';
-import '../account/chat_account.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
@@ -20,7 +18,6 @@ import '../counter/counter_page.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/security/secure_screen.dart';
 import '../questions/question_screen.dart';
-import '../timeline/timeline_screen.dart';
 import '../../core/theme/app_theme.dart';
 import '../wishes/wishes_screen.dart';
 import '../pair/badge_service.dart';
@@ -80,7 +77,6 @@ class _CounterScreenState extends State<CounterScreen> {
 
   /// Son sayım. "Görüldü" işaretlerken tekrar ağa çıkmamak için saklanır.
   Map<String, int> _sayimlar = {};
-  bool _showMobileAdmin = false;
 
   @override
   void initState() {
@@ -90,20 +86,6 @@ class _CounterScreenState extends State<CounterScreen> {
     SecureScreen.enable(); // gizli bölümde ekran görüntüsü engellensin
     _load();
     _rozetleriYenile();
-    _loadMobileAdminVisibility();
-  }
-
-  Future<void> _loadMobileAdminVisibility() async {
-    try {
-      final username = await ChatAccount.savedUsername();
-      if (!mounted) return;
-      setState(
-        () =>
-            _showMobileAdmin = username?.trim().toLowerCase() == 'melek_daisy',
-      );
-    } catch (_) {
-      if (mounted) setState(() => _showMobileAdmin = false);
-    }
   }
 
   /// Rozet sayaçlarını tazeler. Bildirim çubuğuna hiçbir şey göndermez.
@@ -140,6 +122,27 @@ class _CounterScreenState extends State<CounterScreen> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    var localHiddenImages = prefs.getStringList('hidden_images') ?? [];
+    if (prefs.getBool('timeline_local_photos_migrated_v1') != true) {
+      try {
+        final legacy = jsonDecode(prefs.getString('timeline_v1') ?? '[]');
+        if (legacy is List) {
+          for (final item in legacy) {
+            if (item is! Map || item['path'] is! String) continue;
+            final path = (item['path'] as String).trim();
+            if (path.isNotEmpty &&
+                !localHiddenImages.contains(path) &&
+                await File(path).exists()) {
+              localHiddenImages.add(path);
+            }
+          }
+          await prefs.setStringList('hidden_images', localHiddenImages);
+          await prefs.setBool('timeline_local_photos_migrated_v1', true);
+        }
+      } catch (_) {
+        // Keep malformed legacy data intact and retry on the next launch.
+      }
+    }
     final String? raw = prefs.getString('my_notes_v2');
 
     List<Map<String, dynamic>> notes = [];
@@ -174,7 +177,7 @@ class _CounterScreenState extends State<CounterScreen> {
 
     setState(() {
       _notes = notes;
-      _hiddenImages = prefs.getStringList('hidden_images') ?? [];
+      _hiddenImages = localHiddenImages;
       if (_coupleId != cid || _secret != sec) {
         _notesStream = cid == null || sec == null
             ? null
@@ -192,6 +195,13 @@ class _CounterScreenState extends State<CounterScreen> {
     if (_paired) {
       unawaited(_prepareSecretLogin());
       unawaited(_autoShareLegacy());
+      unawaited(
+        CoupleService.migrateTimelinePhotosToVault(
+          cid!,
+        ).then<void>((_) {}).catchError((Object error) {
+          debugPrint('Legacy photo migration will retry in the vault: $error');
+        }),
+      );
       _startDownloadWatchers();
     }
   }
@@ -518,7 +528,7 @@ class _CounterScreenState extends State<CounterScreen> {
           : await CoupleService.fetchTimelineImageBytes(r.itemId);
       final String nereden = r.kind == 'hiddenimage'
           ? 'Gizli Resimler'
-          : 'Anılar';
+          : 'Eski fotoğraf kaydı';
       if (!mounted) {
         _askingDownload = false;
         return;
@@ -994,49 +1004,28 @@ class _CounterScreenState extends State<CounterScreen> {
                     const QuestionScreen(),
                     kNotifQuestions,
                   ),
-                  _ozellikKart(
-                    "🕰️",
-                    "Anılar",
-                    const TimelineScreen(),
-                    kNotifTimeline,
-                  ),
                   _ozellikKart("🏆", "Oyun Ligleri", const GameLeagueScreen()),
-                  _ozellikKart(
-                    "🌠",
-                    "Ortak Dilekler",
-                    const WishesScreen(),
-                    kNotifWishes,
-                  ),
                 ],
               ),
               const SizedBox(height: 10),
-              LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 72,
-                        child: _ozellikKart(
-                          '📚',
-                          'Ders Notları',
-                          const SharedCoursesScreen(),
-                        ),
-                      ),
-                    ),
-                    if (_showMobileAdmin) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: SizedBox(
-                          height: 72,
-                          child: _ozellikKart(
-                            '🛡️',
-                            'Admin Paneli',
-                            const MobileAdminScreen(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+              SizedBox(
+                width: double.infinity,
+                height: 72,
+                child: _ozellikKart(
+                  '🌠',
+                  'Ortak Dilekler',
+                  const WishesScreen(),
+                  kNotifWishes,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 72,
+                child: _ozellikKart(
+                  '📚',
+                  'Ders Notları',
+                  const SharedCoursesScreen(),
                 ),
               ),
               const SizedBox(height: 10),

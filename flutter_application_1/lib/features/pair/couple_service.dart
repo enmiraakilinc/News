@@ -1096,6 +1096,57 @@ class CoupleService {
     });
   }
 
+  /// Copies legacy shared-memory photos to the vault without deleting or
+  /// changing their source records. Deterministic IDs make retries idempotent.
+  static Future<int> migrateTimelinePhotosToVault(String coupleId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final marker = 'timeline_vault_migrated_$coupleId';
+    if (prefs.getBool(marker) == true) return 0;
+    Query<Map<String, dynamic>> query = _db
+        .collection('couples')
+        .doc(coupleId)
+        .collection('timeline')
+        .orderBy(FieldPath.documentId)
+        .limit(200);
+    final target = _db
+        .collection('couples')
+        .doc(coupleId)
+        .collection('hiddenimages');
+    var copied = 0;
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (true) {
+      final source = await query.get();
+      if (source.docs.isEmpty) break;
+      final batch = _db.batch();
+      var writes = 0;
+      for (final doc in source.docs) {
+        final data = doc.data();
+        final cipher = data['img'];
+        if (cipher is! String || cipher.isEmpty) continue;
+        final destination = target.doc('legacy_timeline_${doc.id}');
+        if ((await destination.get()).exists) continue;
+        final date = DateTime.tryParse((data['date'] ?? '').toString());
+        batch.set(destination, {
+          'from': data['from'] is String ? data['from'] : uid,
+          'img': cipher,
+          'createdAt': data['createdAt'] is Timestamp
+              ? data['createdAt']
+              : Timestamp.fromDate(date ?? DateTime.now()),
+        });
+        writes++;
+      }
+      if (writes > 0) {
+        await batch.commit();
+        copied += writes;
+      }
+      cursor = source.docs.last;
+      if (source.docs.length < 200) break;
+      query = query.startAfterDocument(cursor);
+    }
+    await prefs.setBool(marker, true);
+    return copied;
+  }
+
   static Stream<List<HiddenImage>> hiddenImagesStream(
     String coupleId,
     String secret,

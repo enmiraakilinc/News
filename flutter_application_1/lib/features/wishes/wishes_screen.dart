@@ -23,7 +23,7 @@ String _tarih(DateTime d) => '${d.day} ${_aylar[d.month - 1]} ${d.year}';
 
 /// Çiftin ortak dilek / yapılacaklar listesi. Maddeler mektuplar gibi uçtan
 /// uca şifrelenip Firestore üzerinden iki telefonda da senkronlanır.
-/// Bir dilek gerçekleşince fotoğrafı doğrudan Anılar'ne eklenebilir.
+/// Bir dilek gerçekleşince fotoğrafı doğrudan gizli resimlere eklenebilir.
 class WishesScreen extends StatefulWidget {
   const WishesScreen({super.key});
 
@@ -150,12 +150,12 @@ class _WishesScreenState extends State<WishesScreen> {
           ],
         ),
       );
-      if (foto == true) await _addPhotoToTimeline(w);
+      if (foto == true) await _addPhotoToVault(w);
     }
   }
 
-  /// Gerçekleşen dileğin fotoğrafını, notu hazır şekilde tünele ekler.
-  Future<void> _addPhotoToTimeline(Wish w) async {
+  /// Gerçekleşen dileğin fotoğrafını not eklemeden kasaya koyar.
+  Future<void> _addPhotoToVault(Wish w) async {
     final messenger = ScaffoldMessenger.of(context);
     final picker = ImagePicker();
     final img = await picker.pickImage(
@@ -167,16 +167,9 @@ class _WishesScreenState extends State<WishesScreen> {
     if (img == null) return;
     try {
       final bytes = await img.readAsBytes();
-      await CoupleService.addTimelineMemory(
-        imageBytes: bytes,
-        date: DateTime.now(),
-        place: '',
-        note: 'Dileğimiz gerçek oldu 🌟 ${w.text}',
-      );
+      await CoupleService.addHiddenImage(bytes);
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Anılara eklendi 🌟 İkinizde de görünecek.'),
-        ),
+        const SnackBar(content: Text('Fotoğraf gizli resimlere eklendi.')),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
@@ -375,9 +368,9 @@ class _WishesScreenState extends State<WishesScreen> {
             if (done)
               IconButton(
                 icon: const Icon(Icons.add_a_photo, size: 20),
-                tooltip: "Anılara fotoğraf ekle",
+                tooltip: "Fotoğrafı gizli resimlere ekle",
                 color: Theme.of(context).colorScheme.primary,
-                onPressed: () => _addPhotoToTimeline(w),
+                onPressed: () => _addPhotoToVault(w),
               ),
             IconButton(
               icon: const Icon(Icons.delete_outline, size: 20),

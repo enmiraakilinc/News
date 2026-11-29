@@ -83,11 +83,29 @@ async function loadPasswordResets() {
   empty.style.display = rows.length ? 'none' : 'block';
   for (const row of rows) {
     const tr = document.createElement('tr');
-    for (const value of [row.requested_at, row.email, row.status, row.detail]) {
+    for (const value of [row.requested_at, row.username || row.display_name || row.uid, row.email, row.status, row.detail]) {
       const td = document.createElement('td');
       td.textContent = value == null ? '' : String(value);
       tr.append(td);
     }
+    const action = document.createElement('td');
+    if (row.status === 'pending' && row.uid) {
+      const approve = document.createElement('button');
+      approve.type = 'button';
+      approve.textContent = '000000 ver ve tamamla';
+      approve.addEventListener('click', async () => {
+        if (!confirm(`${row.username || row.uid} hesabının şifresi 000000 yapılsın mı? Kullanıcı girişte yeni şifre belirleyecek.`)) return;
+        approve.disabled = true;
+        const result = await fetch('/admin/api/password-reset-approve', {
+          method: 'POST', headers: {'content-type': 'application/json'},
+          body: JSON.stringify({id: row.id}),
+        });
+        if (result.ok) loadPasswordResets();
+        else { approve.disabled = false; alert('Şifre sıfırlanamadı. Hesap veya sunucu durumunu kontrol et.'); }
+      });
+      action.append(approve);
+    }
+    tr.append(action);
     body.append(tr);
   }
 }

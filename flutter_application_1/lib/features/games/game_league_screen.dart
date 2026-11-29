@@ -17,6 +17,7 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
   String _game = GameLeagueService.games.first.id;
   String? _season;
   String? _continuation;
+  List<String> _seasons = [GameLeagueService.seasonId()];
   late Stream<List<GameLeagueEntry>> _leaderboard;
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _mine;
   Timer? _clock;
@@ -41,9 +42,16 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
     } catch (_) {
       season = GameLeagueService.seasonId();
     }
+    List<String> available;
+    try {
+      available = await GameLeagueService.availableSeasons();
+    } catch (_) {
+      available = [season];
+    }
     if (!mounted) return;
     setState(() {
       _continuation = season;
+      _seasons = available;
       _selectSeason(season);
     });
   }
@@ -73,7 +81,7 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
     if (season == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final seasons = GameLeagueService.recentSeasons();
+    final seasons = List<String>.from(_seasons);
     if (!seasons.contains(season)) seasons.insert(0, season);
     final game = GameLeagueService.games.firstWhere((item) => item.id == _game);
     return Scaffold(

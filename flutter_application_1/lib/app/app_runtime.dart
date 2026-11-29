@@ -104,7 +104,9 @@ Future<void> checkIncomingContent() async {
         await prefs.setInt(kind.seenKey, partnerCount);
         continue;
       }
-      final allowed = kind.id == kNotifChats.id ? false : await contentNotificationEnabled(kind);
+      final allowed = kind.id == kNotifChats.id
+          ? false
+          : await contentNotificationEnabled(kind);
       if (allowed && partnerCount > seen) {
         if (await morseVibrationEnabled()) {
           await playMorseVibration();
@@ -369,10 +371,8 @@ Future<void> handleFirebaseBackgroundMessage(RemoteMessage message) async {
     receivedAt: receivedAt,
   );
   await _clearPushReceiptTime(message);
-  if (!await chatNotificationsEnabled()) return;
-  ActiveConversation.noteIncomingMessage();
-  if (await _viewingChat(message)) return;
-  await _showChatNotification();
+  // AppMessagingService displays chat notices for both foreground and
+  // background delivery; this isolate only records delivery to avoid doubles.
 }
 
 Future<DateTime> _pushReceiptTime(RemoteMessage message) async {
@@ -409,20 +409,6 @@ Future<void> _clearPushReceiptTime(RemoteMessage message) async {
   } catch (error, stack) {
     debugPrint('Could not clear native push receipt time: $error\n$stack');
   }
-}
-
-Future<bool> _viewingChat(RemoteMessage message) async {
-  final chatId = message.data['chatId'];
-  if (chatId is! String || chatId.isEmpty) return false;
-  if (ActiveConversation.matches(chatId)) return true;
-  final prefs = await SharedPreferences.getInstance();
-  final active = prefs.getString('active_chat_source');
-  final at = prefs.getInt('active_chat_at') ?? 0;
-  final fresh = DateTime.now().millisecondsSinceEpoch - at < 20000;
-  return fresh &&
-      (active == chatId ||
-          active == 'chat/$chatId' ||
-          active == 'couple/$chatId');
 }
 
 /// Firebase Cloud Messaging kurulumu — anlık güncelleme bildirimleri için.
@@ -463,12 +449,8 @@ Future<void> _initFcm() async {
         if (m.data['recipientUid'] == CoupleService.uid) {
           ActiveConversation.noteIncomingMessage();
         }
-        if (m.data['recipientUid'] != CoupleService.uid ||
-            !await chatNotificationsEnabled() ||
-            await _viewingChat(m)) {
-          return;
-        }
-        await _showChatNotification();
+        // The native FCM service owns chat notification display, preventing a
+        // second local notification for the same data push.
         return;
       }
       final n = m.notification;
@@ -499,25 +481,4 @@ Future<void> _initFcm() async {
     // hata tanı için loglanır.
     debugPrint('FCM setup failed (app continues): $error\n$stack');
   }
-}
-
-Future<void> _showChatNotification() async {
-  if (await morseVibrationEnabled()) {
-    await playMorseVibration();
-    return;
-  }
-  await flutterLocalNotificationsPlugin.show(
-    kNotifChats.id,
-    'Güncelleme',
-    await notifText(kNotifChats),
-    const NotificationDetails(
-      android: AndroidNotificationDetails(
-        'updates',
-        'Güncellemeler',
-        importance: Importance.defaultImportance,
-        priority: Priority.defaultPriority,
-        autoCancel: true,
-      ),
-    ),
-  );
 }

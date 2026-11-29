@@ -30,7 +30,23 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(_nearEnd);
-    _loadPage(reset: true);
+    _prepareVault();
+  }
+
+  Future<void> _prepareVault() async {
+    try {
+      final count = await CoupleService.migrateTimelinePhotosToVault(
+        widget.coupleId,
+      );
+      if (count > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count eski fotoğraf kasaya aktarıldı.')),
+        );
+      }
+    } catch (_) {
+      // Migration is retryable and never removes the original timeline data.
+    }
+    if (mounted) await _loadPage(reset: true);
   }
 
   @override

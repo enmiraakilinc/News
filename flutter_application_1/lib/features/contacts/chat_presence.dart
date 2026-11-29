@@ -1,6 +1,7 @@
 // Son görülme zamanını yazar ve okur.
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../pair/couple_service.dart';
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
@@ -141,6 +142,7 @@ class ChatPresenceSession extends StatefulWidget {
 class _ChatPresenceSessionState extends State<ChatPresenceSession>
     with WidgetsBindingObserver {
   Timer? _timer;
+  StreamSubscription<User?>? _authChanges;
   bool _foreground = true;
   @override
   void initState() {
@@ -152,11 +154,15 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     ChatPresence.changes.addListener(_refresh);
     ChatPresence.activity.addListener(_refresh);
+    _authChanges = FirebaseAuth.instance.authStateChanges().listen((_) {
+      if (_foreground) unawaited(_record(online: true));
+    });
     _refresh();
   }
 
   void _refresh() {
     _timer?.cancel();
+    _authChanges?.cancel();
     if (!_foreground) return;
     unawaited(_record(online: true));
     _timer = Timer.periodic(
@@ -269,7 +275,11 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
   }
 
   void _apply(Map<String, dynamic>? data) {
-    if (data == null || data['enabled'] != true) return;
+    if (data == null || data['enabled'] != true) {
+      _seenAt = null;
+      _online = false;
+      return;
+    }
     final next = presenceInstant(data['lastSeenAt']);
     if (next != null && (_seenAt == null || !next.isBefore(_seenAt!))) {
       _seenAt = next;

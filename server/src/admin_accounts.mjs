@@ -1,4 +1,6 @@
 import {ApiError} from './access.mjs';
+import {loginNameKey,loginEmailKey} from './services.mjs';
+import {str} from './service_store.mjs';
 
 export const DEFNE_UID = 'bTEddQwFEFO5nTmg5Mfs4EqXx1j2';
 
@@ -34,11 +36,57 @@ export async function listAccounts(pool) {
 }
 
 export async function listPasswordResetLogs(pool) {
+ await ensurePasswordResetSchema(pool);
+ const logs=await pool.query(`SELECT l.id,l.uid,l.email,l.requested_at,l.status,l.detail,
+   n.document #>> '{fields,name,stringValue}' AS username,
+   p.document #>> '{fields,name,stringValue}' AS display_name
+  FROM neural.password_reset_logs l
+  LEFT JOIN neural.documents n ON n.path='accountLoginNames/'||l.uid
+  LEFT JOIN neural.documents p ON p.path='chatProfiles/'||l.uid
+  ORDER BY (l.status='pending') DESC,l.requested_at DESC LIMIT 100`);
+ return {rows:logs.rows};
+}
+
+async function ensurePasswordResetSchema(pool) {
  await pool.query(`CREATE TABLE IF NOT EXISTS neural.password_reset_logs(
   id bigserial PRIMARY KEY,email text NOT NULL,requested_at timestamptz NOT NULL DEFAULT now(),
-  status text NOT NULL,detail text NOT NULL DEFAULT '')`);
- const logs=await pool.query('SELECT email,requested_at,status,detail FROM neural.password_reset_logs ORDER BY requested_at DESC LIMIT 100');
- return {rows:logs.rows};
+  status text NOT NULL,detail text NOT NULL DEFAULT '',uid text)`);
+}
+
+export async function requestPasswordReset(pool,store,login,ip) {
+ await ensurePasswordResetSchema(pool);
+ const value=typeof login==='string'?login.trim().slice(0,200):'';
+ if(!value)throw new ApiError(400,'invalid-argument','Kullanıcı adını veya kayıtlı e-postanı yaz.');
+ if(!await store.reserve('password-reset-ip:'+ip,5)||!await store.reserve('password-reset-login:'+value.toLowerCase(),5))
+  throw new ApiError(429,'resource-exhausted','Çok fazla talep gönderildi. Daha sonra yeniden dene.');
+ const key=value.includes('@')?loginEmailKey(value):loginNameKey(value);
+ const path=key?(value.includes('@')?'accountEmailAliases/':'accountUsernames/')+key:null;
+ const fields=path?await store.get(path):null;
+ const uid=str(fields,'owner');
+ if(uid&&/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
+  const pending=await pool.query("SELECT 1 FROM neural.password_reset_logs WHERE uid=$1 AND status='pending' LIMIT 1",[uid]);
+  if(!pending.rowCount)await pool.query(
+   "INSERT INTO neural.password_reset_logs(email,uid,status,detail) VALUES($1,$2,'pending','')",
+   [value,uid]);
+ } else await pool.query(
+  "INSERT INTO neural.password_reset_logs(email,status,detail) VALUES($1,'pending','Hesap eşleşmedi; yönetici kimliği doğrulasın.')",
+  [value]);
+ // Do not reveal whether an account exists.
+ return {ok:true};
+}
+
+export async function completePasswordReset(pool,authAdmin,id) {
+ await ensurePasswordResetSchema(pool);
+ if(!/^\d{1,18}$/.test(String(id)))throw new ApiError(400,'invalid-argument','İstek numarası geçersiz.');
+ const result=await pool.query("SELECT uid FROM neural.password_reset_logs WHERE id=$1 AND status='pending'",[id]);
+ const uid=result.rows[0]?.uid;
+ if(!uid)throw new ApiError(404,'not-found','Bekleyen istek bulunamadı.');
+ let user;
+ try {user=await authAdmin.getUser(uid);} catch {throw new ApiError(404,'not-found','İstek hesabı bulunamadı.');}
+ await authAdmin.updateUser(uid,{password:'000000'});
+ await authAdmin.setCustomUserClaims(uid,{...user.customClaims,passwordResetRequired:true});
+ await pool.query("UPDATE neural.password_reset_logs SET status='completed',detail='temporary password issued' WHERE id=$1 AND status='pending'",[id]);
+ return {completed:true,uid};
 }
 
 export async function purgeAccount(pool, firestore, auth, uid) {

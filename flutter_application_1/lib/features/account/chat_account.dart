@@ -150,6 +150,12 @@ class ChatAccount {
     }
   }
 
+  static void _validateLoginPassword(String password) {
+    if (password.length < 6 || password.length > 128) {
+      throw const FormatException('Şifre veya geçici şifre geçersiz.');
+    }
+  }
+
   static String? get currentCode {
     final email = FirebaseAuth.instance.currentUser?.email;
     if (email == null || !email.endsWith('@$domain')) return null;
@@ -287,7 +293,7 @@ class ChatAccount {
         'Kullanıcı adını, e-postanı veya hesap kodunu yaz.',
       );
     }
-    validatePassword(password);
+    _validateLoginPassword(password);
     await CoupleService.ensureReady().timeout(const Duration(seconds: 20));
     final previous = CoupleService.uid;
     final user = FirebaseAuth.instance.currentUser;
@@ -339,6 +345,22 @@ class ChatAccount {
     }
   }
 
+  static Future<bool> passwordChangeRequired() async =>
+      (await FirebaseAuth.instance.currentUser?.getIdTokenResult(
+        true,
+      ))?.claims?['passwordResetRequired'] ==
+      true;
+
+  /// Ends the authenticated account session without deleting account data.
+  static Future<void> signOut() async {
+    await FirebaseAuth.instance.signOut();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('my_uid');
+    ContactNames.reset();
+    CoupleService.resetConnection();
+    revision.value++;
+  }
+
   static Future<void> sendPasswordReset(String code) async {
     var email = '';
     var status = 'sent';
@@ -354,6 +376,33 @@ class ChatAccount {
       rethrow;
     }
     await _logPasswordReset(email, status, detail);
+  }
+
+  static Future<void> requestPasswordReset(String login) async {
+    final value = login.trim();
+    if (value.isEmpty || value.length > 200) {
+      throw const FormatException(
+        'Kullanıcı adını veya kayıtlı e-postanı yaz.',
+      );
+    }
+    final endpoint = await WakeupService.endpoint();
+    if (endpoint == null) {
+      throw const FormatException(
+        'Sunucuya bağlanılamadı. Daha sonra yeniden dene.',
+      );
+    }
+    final response = await http
+        .post(
+          Uri.parse('$endpoint/account/password-reset-request'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'login': value}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw const FormatException(
+        'Talep iletilemedi. Biraz sonra yeniden dene.',
+      );
+    }
   }
 
   static Future<void> _logPasswordReset(
@@ -398,6 +447,30 @@ class ChatAccount {
       ),
     );
     await user.updatePassword(password);
+    final claims = await user.getIdTokenResult(true);
+    if (claims.claims?['passwordResetRequired'] == true) {
+      final endpoint = await WakeupService.endpoint();
+      if (endpoint == null) {
+        throw const FormatException(
+          'Şifre değişti; son adım için sunucuya bağlan.',
+        );
+      }
+      final response = await http
+          .post(
+            Uri.parse('$endpoint/account/password-reset-complete'),
+            headers: {
+              'Authorization': 'Bearer ${await user.getIdToken(true)}',
+              'Content-Type': 'application/json',
+            },
+            body: '{}',
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) {
+        throw const FormatException(
+          'Şifre değişti. Geçici şifre durumunu tamamlamak için tekrar giriş yapıp yeniden dene.',
+        );
+      }
+    }
   }
 
   static String errorMessage(Object error) {

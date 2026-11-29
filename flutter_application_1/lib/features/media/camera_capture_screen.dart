@@ -28,6 +28,8 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   bool _flashOn = false;
   bool _screenPulse = false;
   bool _lightEnabled = false;
+  Offset? _focusPoint;
+  Timer? _focusPointTimer;
   bool get _front =>
       _cameras.isNotEmpty &&
       _cameras[_lens].lensDirection == CameraLensDirection.front;
@@ -139,13 +141,28 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     if (!mounted || !_active || _finished) return;
     final controller = CameraController(
       _cameras[_lens],
-      widget.video ? ResolutionPreset.high : ResolutionPreset.veryHigh,
+      // The plugin selects the best profile the active camera supports.
+      ResolutionPreset.max,
       enableAudio: widget.video,
     );
     _controller = controller;
     controller.addListener(_cameraError);
     try {
       await controller.initialize();
+      try {
+        await controller.setFocusMode(FocusMode.auto);
+      } on CameraException {
+        // Focus controls are optional on some front/virtual cameras.
+      } on UnsupportedError {
+        // Keep capture available when the platform has no focus API.
+      }
+      try {
+        await controller.setExposureMode(ExposureMode.auto);
+      } on CameraException {
+        // Exposure controls are optional on some cameras.
+      } on UnsupportedError {
+        // Keep capture available when the platform has no exposure API.
+      }
       // Start safely without a torch, including after a lens/lifecycle change.
       try {
         await controller.setFlashMode(FlashMode.off);
@@ -239,6 +256,34 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     });
   }
 
+  Future<void> _focusAt(TapDownDetails details, Size size) async {
+    final controller = _controller;
+    if (_busy || controller?.value.isInitialized != true ||
+        size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    final local = details.localPosition;
+    final point = Offset(
+      (local.dx / size.width).clamp(0.0, 1.0),
+      (local.dy / size.height).clamp(0.0, 1.0),
+    );
+    setState(() => _focusPoint = point);
+    _focusPointTimer?.cancel();
+    _focusPointTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _focusPoint = null);
+    });
+    try {
+      await controller!.setFocusMode(FocusMode.auto);
+      await controller.setExposureMode(ExposureMode.auto);
+      await controller.setFocusPoint(point);
+      await controller.setExposurePoint(point);
+    } on CameraException {
+      // A camera may support tap focus but not metering, or neither.
+    } on UnsupportedError {
+      // Platform-specific focus/exposure support is optional.
+    }
+  }
+
   void _toggleFlash() {
     if (_busy || _finished || _controller?.value.isInitialized != true) return;
     setState(() => _busy = true);
@@ -318,6 +363,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
   @override
   void dispose() {
+    _focusPointTimer?.cancel();
     _finished = true;
     _active = false;
     WidgetsBinding.instance.removeObserver(this);
@@ -414,7 +460,40 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                             return SizedBox(
                               width: width * scale,
                               height: width / ratio * scale,
-                              child: CameraPreview(controller),
+                              child: LayoutBuilder(
+                                builder: (context, previewConstraints) =>
+                                    GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTapDown: (details) => _focusAt(
+                                        details,
+                                        Size(
+                                          previewConstraints.maxWidth,
+                                          previewConstraints.maxHeight,
+                                        ),
+                                      ),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          CameraPreview(controller),
+                                          if (_focusPoint case final point?)
+                                            Positioned(
+                                              left: point.dx * previewConstraints.maxWidth - 22,
+                                              top: point.dy * previewConstraints.maxHeight - 22,
+                                              child: IgnorePointer(
+                                                child: Container(
+                                                  width: 44,
+                                                  height: 44,
+                                                  decoration: BoxDecoration(
+                                                    border: Border.all(color: Colors.amber, width: 2),
+                                                    borderRadius: BorderRadius.circular(5),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                              ),
                             );
                           },
                         ),

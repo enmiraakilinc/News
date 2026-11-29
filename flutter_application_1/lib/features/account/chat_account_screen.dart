@@ -1,6 +1,5 @@
 // Giriş ekranı ve şifremi unuttum düğmesidir.
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'chat_account.dart';
 import '../pair/couple_service.dart';
 
@@ -17,9 +16,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   final _oldPassword = TextEditingController();
   final _username = TextEditingController();
   final _email = TextEditingController();
-  String? _linkedCode;
-  String? _shortCode;
-  String? _shortCodeError;
+  final _resetLogin = TextEditingController();
   String? _usernameShown;
   String? _error;
   bool _busy = true;
@@ -41,24 +38,9 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     final legacy = ChatAccount.currentCode;
     if (mounted) {
       setState(() {
-        _linkedCode = legacy;
         _login = legacy == null;
         _busy = false;
       });
-    }
-    try {
-      final code = await ChatAccount.shortCode();
-      if (mounted && code != null) {
-        setState(() {
-          _shortCode = code;
-          _linkedCode = code;
-          _shortCodeError = null;
-        });
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => _shortCodeError = ChatAccount.errorMessage(error));
-      }
     }
     try {
       final name = await ChatAccount.attachIdentity();
@@ -75,6 +57,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
       _oldPassword,
       _username,
       _email,
+      _resetLogin,
     ]) {
       controller.dispose();
     }
@@ -83,8 +66,14 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (!_login && _password.text != _confirmation.text) {
+    if (!_login && !_change && _password.text != _confirmation.text) {
       setState(() => _error = 'Şifreler aynı olmalı.');
+      return;
+    }
+    if (!_login &&
+        !_change &&
+        ChatAccount.usernameKey(_username.text) == null) {
+      setState(() => _error = 'Kullanıcı adını kontrol et.');
       return;
     }
     setState(() {
@@ -104,17 +93,26 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
           ).showSnackBar(const SnackBar(content: Text('Şifren değiştirildi.')));
         }
       } else {
-        final code = await ChatAccount.protect(_password.text);
+        await ChatAccount.protect(_password.text);
+        final requestedName = _username.text.trim();
+        if (requestedName.isNotEmpty) {
+          await ChatAccount.claimUsername(requestedName);
+        }
+        final requestedEmail = _email.text.trim();
+        if (requestedEmail.isNotEmpty) {
+          await ChatAccount.claimEmail(requestedEmail);
+        }
+        final name = await ChatAccount.savedUsername();
         if (mounted) {
           setState(() {
-            _linkedCode = code;
-            if (code.replaceAll('-', '').length == 12) _shortCode = code;
+            _usernameShown = name;
+            _login = false;
           });
         }
       }
       _password.clear();
       _confirmation.clear();
-      _oldPassword.clear();
+      if (!_change) _oldPassword.clear();
     } catch (e) {
       if (mounted) setState(() => _error = ChatAccount.errorMessage(e));
     } finally {
@@ -125,7 +123,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   Future<bool> _signIn() async {
     try {
       await ChatAccount.signIn(_code.text, _password.text);
-      return true;
+      return await _checkTemporaryPassword();
     } on LocalChatHistoryRequiresConfirmation {
       if (!mounted) return false;
       final confirmed = await showDialog<bool>(
@@ -154,66 +152,60 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
         _password.text,
         allowSwitchWithLocalChats: true,
       );
-      return true;
+      return await _checkTemporaryPassword();
     }
   }
 
-  Future<void> _retryShortCode() async {
-    setState(() => _shortCodeError = null);
-    try {
-      final code = await ChatAccount.shortCode();
-      if (!mounted || code == null) return;
+  Future<bool> _checkTemporaryPassword() async {
+    if (!await ChatAccount.passwordChangeRequired()) return true;
+    if (mounted) {
       setState(() {
-        _shortCode = code;
-        _linkedCode = code;
+        _change = true;
+        _login = false;
+        _oldPassword.text = _password.text;
+        _error =
+            'Yönetici geçici şifre verdi. Devam etmek için yeni şifre belirle.';
       });
-    } catch (error) {
-      if (mounted) {
-        setState(() => _shortCodeError = ChatAccount.errorMessage(error));
-      }
     }
+    return false;
   }
 
-  Future<void> _forgot() async {
-    final code = _code.text.trim();
-    if (code.isEmpty) {
-      setState(
-        () => _error = 'Önce kullanıcı adını, e-postanı veya hesap kodunu yaz.',
-      );
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+  Future<void> _forgotPassword() async {
+    final login = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Şifremi unuttum'),
+        content: TextField(
+          controller: _resetLogin,
+          autofocus: true,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Kullanıcı adı veya kayıtlı e-posta',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, _resetLogin.text),
+            child: const Text('Talep gönder'),
+          ),
+        ],
+      ),
+    );
+    if (login == null || !mounted) return;
+    setState(() => _busy = true);
     try {
-      await ChatAccount.sendPasswordReset(code);
+      await ChatAccount.requestPasswordReset(login);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Şifre sıfırlama bağlantısı gönderildi.'),
+            content: Text(
+              'Talebin yöneticiye iletildi. Onaylanınca tekrar giriş yapabilirsin.',
+            ),
           ),
-        );
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = ChatAccount.errorMessage(error));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _saveLogin(Future<Object?> Function() save) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await save();
-      final name = await ChatAccount.savedUsername();
-      if (mounted) {
-        setState(() => _usernameShown = name ?? _usernameShown);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Giriş bilgin kaydedildi.')),
         );
       }
     } catch (error) {
@@ -233,199 +225,138 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Kişisel sohbet hesabı')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Text(
-            'Kişilerin ve mesajların telefonunda ve emülatörde aynı hesapla açılır. Ortak alanın gizli kelimesi ayrıdır.',
-          ),
-          const SizedBox(height: 20),
-          if (_linkedCode != null && !_login && !_change)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _busy ? null : () => setState(() => _login = true),
-                icon: const Icon(Icons.login),
-                label: const Text('Kullanıcı adı veya şifreyle giriş yap'),
+  Widget build(BuildContext context) {
+    final active = ChatAccount.currentCode != null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Hesap')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            if (active) ...[
+              Text(
+                _usernameShown == null
+                    ? 'Hesabın açık'
+                    : 'Açık hesap: $_usernameShown',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-            ),
-          if (_linkedCode != null && !_login && !_change) ...[
-            if (_shortCode != null) ...[
-              const Text(
-                'Kısa giriş kodun',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        try {
+                          await ChatAccount.signOut();
+                          if (mounted) {
+                            setState(() {
+                              _usernameShown = null;
+                              _login = true;
+                              _error = null;
+                            });
+                          }
+                        } catch (error) {
+                          if (mounted) {
+                            setState(
+                              () => _error = ChatAccount.errorMessage(error),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _busy = false);
+                        }
+                      },
+                icon: const Icon(Icons.logout),
+                label: const Text('Çıkış Yap'),
               ),
-              const SizedBox(height: 8),
-              SelectableText(_shortCode!),
-            ] else ...[
-              const Text('Kısa kod henüz alınamadı.'),
-              if (_shortCodeError != null)
-                Text(
-                  _shortCodeError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              TextButton.icon(
-                onPressed: _busy ? null : _retryShortCode,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Kısa kodu yeniden al'),
-              ),
+              const Divider(height: 32),
             ],
-            if (ChatAccount.currentCode != null &&
-                ChatAccount.currentCode != _shortCode)
-              const Text(
-                'Eski uzun kodun da geçerlidir. Şifren ve sohbetlerin değişmez.',
+            if (!active || _login)
+              TextField(
+                controller: _code,
+                enabled: !_busy,
+                autocorrect: false,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Kullanıcı adı veya e-posta',
+                ),
               ),
-            if (ChatAccount.currentCode != null &&
-                ChatAccount.currentCode != _shortCode)
-              ExpansionTile(
-                title: const Text('Eski kod (yedek)'),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SelectableText(ChatAccount.currentCode!),
-                  ),
-                ],
-              ),
-            if (_usernameShown != null)
-              SelectableText('Kullanıcı adın: $_usernameShown'),
-            if (_usernameShown?.trim().toLowerCase() != 'melek_daisy') ...[
+            if (_change) _secret(_oldPassword, 'Mevcut şifre'),
+            if (!active || _login || _change)
+              _secret(_password, _change ? 'Yeni şifre' : 'Şifre'),
+            if (!_login && !_change && !active) ...[
               TextField(
                 controller: _username,
                 enabled: !_busy,
                 autocorrect: false,
                 decoration: const InputDecoration(labelText: 'Kullanıcı adı'),
               ),
+              TextField(
+                controller: _email,
+                enabled: !_busy,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'E-posta (isteğe bağlı)',
+                ),
+              ),
+              _secret(_confirmation, 'Şifreyi tekrar yaz'),
+            ],
+            if (!active && _login)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _saveLogin(
-                          () => ChatAccount.claimUsername(_username.text),
-                        ),
-                  child: const Text('Kullanıcı adını kaydet'),
+                  onPressed: _busy ? null : _forgotPassword,
+                  child: const Text('Şifremi unuttum'),
                 ),
               ),
-            ],
-            TextField(
-              controller: _email,
-              enabled: !_busy,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Giriş e-postası (isteğe bağlı)',
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: _busy
-                    ? null
-                    : () =>
-                          _saveLogin(() => ChatAccount.claimEmail(_email.text)),
-                child: const Text('E-postayı kaydet'),
-              ),
-            ),
-            const Text(
-              'Girişte kullanıcı adın, bu e-posta veya eski kodun geçerlidir. Şifren değişmez.',
-            ),
-            TextButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: _linkedCode!));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Hesap kodu kopyalandı.')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.copy),
-              label: const Text('Kodu kopyala'),
-            ),
-            const Text(
-              'Diğer cihazda “Mevcut hesabıma giriş yap” seçeneğine bu kodu ve şifreni gir. Kodunu sakla; e-posta ile şifre kurtarma yok.',
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: _busy ? null : () => setState(() => _change = true),
-              child: const Text('Şifremi değiştir'),
-            ),
-          ] else ...[
-            if (_login) ...[
-              TextField(
-                controller: _code,
-                enabled: !_busy,
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Kullanıcı adı, e-posta veya hesap kodu',
+            const SizedBox(height: 12),
+            if (!active || _login || _change)
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(
+                  _login
+                      ? 'Giriş Yap'
+                      : _change
+                      ? 'Şifreyi Değiştir'
+                      : 'Hesap Oluştur',
                 ),
               ),
-              const Text(
-                'Bu cihazdaki sohbetler diğer hesapla birleştirilmez. Ortak alanı açmak için gizli kelimeni yeniden girmen gerekebilir.',
-              ),
-            ] else if (_change)
-              _secret(_oldPassword, 'Mevcut şifre')
-            else
-              const Text(
-                'Bunu önce kişilerinin bulunduğu telefonda yap. Mevcut sohbetlerin korunur. Kodunu ve şifreni sakla; e-posta ile şifre kurtarma yok.',
-              ),
-            _secret(
-              _password,
-              _login ? 'Şifre' : 'Yeni şifre (en az 8 karakter)',
-            ),
-            if (!_login) _secret(_confirmation, 'Şifreyi tekrar yaz'),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: Text(
-                _login
-                    ? 'Giriş yap'
-                    : _change
-                    ? 'Şifreyi değiştir'
-                    : 'Mevcut sohbetlerimi hesabıma bağla',
-              ),
-            ),
-            if (_login)
+            if (active && !_change)
               TextButton(
-                onPressed: _busy ? null : _forgot,
-                child: const Text('Şifremi unuttum'),
+                onPressed: _busy ? null : () => setState(() => _change = true),
+                child: const Text('Şifreyi Değiştir'),
+              ),
+            if (active && !_login)
+              TextButton(
+                onPressed: _busy ? null : () => setState(() => _login = true),
+                child: const Text('Başka hesaba giriş yap'),
+              ),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (!_busy && !active)
+              TextButton(
+                onPressed: () => setState(() {
+                  _login = !_login;
+                  _error = null;
+                  _password.clear();
+                  _confirmation.clear();
+                }),
+                child: Text(_login ? 'Hesap Oluştur' : 'Giriş ekranına dön'),
               ),
           ],
-          if (_busy)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          if (!_busy)
-            TextButton(
-              onPressed: () => setState(() {
-                _login = !_login;
-                _change = false;
-                _error = null;
-                _password.clear();
-                _confirmation.clear();
-                _oldPassword.clear();
-              }),
-              child: Text(
-                _login
-                    ? _linkedCode == null
-                          ? 'Bu cihazdaki sohbetlerimi hesabıma bağla'
-                          : 'Bu cihazdaki hesaba dön'
-                    : 'Mevcut hesabıma giriş yap',
-              ),
-            ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

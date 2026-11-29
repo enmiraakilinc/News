@@ -20,7 +20,7 @@ import pg from 'pg';
 import {ApiError,docPath,mediaPaths} from './access.mjs';
 import {authenticate} from './auth.mjs';
 import {compileQuery} from './query.mjs';
-import {listAccounts,listPasswordResetLogs,purgeAccount,purgeDefne,validatePurgeTarget} from './admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,purgeAccount,purgeDefne,validatePurgeTarget} from './admin_accounts.mjs';
 function loadEnv(){
  try{
   const file=readFileSync(new URL('../../.env',import.meta.url),'utf8');
@@ -235,6 +235,10 @@ const server=http.createServer(async(request,response)=>{
    if(request.method==='GET'&&url.pathname==='/admin/api/password-reset-logs'){
     send(response,200,await listPasswordResetLogs(pool));return;
    }
+   if(request.method==='POST'&&url.pathname==='/admin/api/password-reset-approve'){
+    const body=await bodyOf(request,1024);
+    send(response,200,await completePasswordReset(pool,getAuth(),body?.id));return;
+   }
    if(request.method==='POST'&&url.pathname==='/admin/api/accounts/delete'){
     const body=await bodyOf(request,1024);
     if(body?.uid===process.env.NEURAL_ADMIN_UID)throw new ApiError(400,'invalid-argument','Yönetici hesabı bu panelden silinemez.');
@@ -282,6 +286,21 @@ const server=http.createServer(async(request,response)=>{
      detail text NOT NULL DEFAULT ''
    )`);
    await pool.query('INSERT INTO neural.password_reset_logs(email,status,detail) VALUES($1,$2,$3)',[email,status,detail]);
+   send(response,200,{ok:true});return;
+  }
+  if(request.method==='POST'&&url.pathname==='/account/password-reset-request'){
+   const body=await bodyOf(request,1024);
+   rateLimit(request.socket.remoteAddress,request.socket.remoteAddress);
+   send(response,200,await requestPasswordReset(pool,services.store,body?.login,request.socket.remoteAddress||'unknown'));return;
+  }
+  if(request.method==='POST'&&url.pathname==='/account/password-reset-complete'){
+   const auth=await authenticateActive(request);
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   const user=await getAuth().getUser(auth.uid);
+   if(user.customClaims?.passwordResetRequired!==true)throw new ApiError(409,'failed-precondition','Bu hesapta geçici şifre yok.');
+   const claims={...user.customClaims};delete claims.passwordResetRequired;
+   await getAuth().setCustomUserClaims(auth.uid,claims);
    send(response,200,{ok:true});return;
   }
   if(request.method==='POST'&&['/call','/account/resolve','/nudge','/nudge/schedule','/nudge/cancel'].includes(url.pathname)){

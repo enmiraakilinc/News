@@ -389,6 +389,7 @@ const ContentNotif kNotifLetters = ContentNotif(
   defaultText: 'Mektuplar',
 );
 
+/// Legacy preference kept so upgrades can read old settings; no screen uses it.
 const ContentNotif kNotifTimeline = ContentNotif(
   collection: 'timeline',
   id: 893,
@@ -446,7 +447,6 @@ const ContentNotif kNotifChats = ContentNotif(
 /// Kontrol edilen tüm türler.
 const List<ContentNotif> kAllContentNotifs = [
   kNotifLetters,
-  kNotifTimeline,
   kNotifWishes,
   kNotifHidden,
   kNotifNotes,

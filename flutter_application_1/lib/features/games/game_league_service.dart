@@ -33,28 +33,60 @@ class GameLeagueService {
   ];
 
   static String seasonId([DateTime? date]) {
-    final now = date ?? DateTime.now();
+    final now = (date ?? DateTime.now()).toUtc();
     final quarter = ((now.month - 1) ~/ 3) + 1;
     return '${now.year}-Q$quarter';
   }
 
   static DateTime seasonEnd([DateTime? date]) {
-    final now = date ?? DateTime.now();
+    final now = (date ?? DateTime.now()).toUtc();
     final quarter = ((now.month - 1) ~/ 3) + 1;
-    return DateTime(now.year, quarter * 3 + 1);
+    return DateTime.utc(now.year, quarter * 3 + 1);
   }
 
   static List<String> recentSeasons([DateTime? date]) {
-    final now = date ?? DateTime.now();
+    final now = (date ?? DateTime.now()).toUtc();
     final seasons = <String>[];
-    var cursor = DateTime(now.year, ((now.month - 1) ~/ 3) * 3 + 1);
+    var cursor = DateTime.utc(now.year, ((now.month - 1) ~/ 3) * 3 + 1);
     // Keep last year's scores selectable while new seasons still start clean.
     for (var i = 0; i < 12; i++) {
       final quarter = ((cursor.month - 1) ~/ 3) + 1;
       seasons.add('${cursor.year}-Q$quarter');
-      cursor = DateTime(cursor.year, cursor.month - 3);
+      cursor = DateTime.utc(cursor.year, cursor.month - 3);
     }
     return seasons;
+  }
+
+  /// Offers only seasons that actually contain at least one recorded score.
+  static Future<List<String>> availableSeasons([DateTime? date]) async {
+    final candidates = recentSeasons(date);
+    final db = FirebaseFirestore.instance;
+    final populated = <String>[];
+    for (final season in candidates) {
+      var found = false;
+      for (final game in games) {
+        try {
+          final result = await db
+              .collection('gameLeagues')
+              .doc(season)
+              .collection('games')
+              .doc(game.id)
+              .collection('entries')
+              .limit(1)
+              .get(const GetOptions(source: Source.server));
+          if (result.docs.isNotEmpty) {
+            found = true;
+            break;
+          }
+        } catch (_) {
+          // A temporarily unavailable old season is not shown as an empty one.
+        }
+      }
+      if (found) populated.add(season);
+    }
+    final current = seasonId(date);
+    if (!populated.contains(current)) populated.insert(0, current);
+    return populated;
   }
 
   /// Skorlar ve varsayılan görünüm her zaman içinde bulunulan sezondur
@@ -115,10 +147,37 @@ class GameLeagueService {
     await CoupleService.ensureReady();
     final uid = CoupleService.uid;
     if (uid == null) throw StateError('Hesabına giriş yap.');
-    final name = (await ChatService.myName())?.trim();
+    final profile = FirebaseFirestore.instance
+        .collection('chatProfiles')
+        .doc(uid);
+    var name =
+        (await profile.get(
+              const GetOptions(source: Source.server),
+            )).data()?['name']
+            as String?;
+    if (name != null && name.trim().isNotEmpty && name != name.trim()) {
+      await ChatService.saveName(name.trim());
+      name =
+          (await profile.get(
+                const GetOptions(source: Source.server),
+              )).data()?['name']
+              as String?;
+    }
+    if (name == null || name.trim().isEmpty) {
+      name = (await ChatService.myName(cacheOnly: true))?.trim();
+      if (name != null && name.isNotEmpty) {
+        await ChatService.saveName(name);
+        name =
+            (await profile.get(
+                  const GetOptions(source: Source.server),
+                )).data()?['name']
+                as String?;
+      }
+    }
+    name = name?.trim();
     if (name == null || name.isEmpty) {
       throw StateError(
-        'Lig tablosunda görünmek için önce sohbet adını belirle.',
+        'Puan kaydedilemedi. Önce sohbet profil adını kaydet ve yeniden dene.',
       );
     }
 

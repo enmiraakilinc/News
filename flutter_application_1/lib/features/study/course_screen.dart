@@ -441,6 +441,7 @@ class CourseNotesScreen extends StatefulWidget {
 
 class _CourseNotesScreenState extends State<CourseNotesScreen> {
   final _text = TextEditingController();
+  final _link = TextEditingController();
   late final _query = TextEditingController(text: widget.initialQuery);
   late Stream<List<LessonNote>> _stream = widget.repository.notes(
     widget.folder.id,
@@ -531,10 +532,14 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         throw Exception('Ses dosyası boş veya Drive üzerinden indirilemedi.');
       }
       final ext = AudioFileTypes.extension(selected.name);
+      final noteText = _textWithLink(
+        _text.text.trim().isEmpty ? selected.name : _text.text.trim(),
+        _link.text,
+      );
       pending = LessonNote(
         id: const Uuid().v4(),
         kind: 'audio',
-        text: _text.text.trim().isEmpty ? selected.name : _text.text.trim(),
+        text: noteText,
         audioExtension: ext,
         created: DateTime.now(),
       );
@@ -554,6 +559,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       if (mounted) {
         setState(() {
           _text.clear();
+          _link.clear();
           _stream = widget.repository.notes(widget.folder.id);
         });
       }
@@ -627,10 +633,14 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
       if (picked == null || !mounted) return;
       final id = const Uuid().v4();
+      final noteText = _textWithLink(
+        _text.text.trim().isEmpty ? picked.name : _text.text,
+        _link.text,
+      );
       pending = LessonNote(
         id: id,
         kind: 'video',
-        text: _text.text.trim().isEmpty ? picked.name : _text.text,
+        text: noteText,
         created: DateTime.now(),
       );
       final chunks = await CourseVideo.save(
@@ -653,6 +663,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       if (mounted) {
         setState(() {
           _text.clear();
+          _link.clear();
           _stream = widget.repository.notes(widget.folder.id);
         });
       }
@@ -709,15 +720,39 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
   void dispose() {
     _pages.dispose();
     _text.dispose();
+    _link.dispose();
     _query.dispose();
     super.dispose();
   }
 
+  String _textWithLink(String text, String link) {
+    final value = link.trim();
+    if (value.isEmpty) return text;
+    final normalized = value.toLowerCase().startsWith('www.')
+        ? 'https://$value'
+        : value;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null ||
+        !const {'http', 'https'}.contains(uri.scheme.toLowerCase()) ||
+        uri.host.isEmpty) {
+      throw const FormatException('http:// veya https:// bağlantısı yaz.');
+    }
+    final body = text.trimRight();
+    final result = body.isEmpty ? normalized : '$body\n$normalized';
+    if (result.length > 50000) {
+      throw Exception('Not en fazla 50.000 karakter olabilir.');
+    }
+    return result;
+  }
+
   Future<void> _send({bool image = false}) async {
-    if (_busy || (!image && _text.text.trim().isEmpty)) return;
+    if (_busy ||
+        (!image && _text.text.trim().isEmpty && _link.text.trim().isEmpty)) {
+      return;
+    }
     setState(() => _busy = true);
     try {
-      final body = _text.text;
+      final body = _textWithLink(_text.text, _link.text);
       if (body.length > 50000) {
         throw Exception('Bir not en fazla 50.000 karakter olabilir.');
       }
@@ -778,6 +813,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       } finally {
         if (mounted && saved > 0) {
           _text.clear();
+          _link.clear();
           setState(() => _stream = widget.repository.notes(widget.folder.id));
         }
       }
@@ -792,20 +828,36 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
 
   Future<void> _edit(LessonNote note) async {
     final controller = TextEditingController(text: note.text);
+    final linkController = TextEditingController();
     final text = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Notu düzenle'),
         content: SizedBox(
           width: 480,
-          child: TextField(
-            controller: controller,
-            minLines: 4,
-            maxLines: 12,
-            maxLength: 50000,
-            style: note.kind == 'code'
-                ? const TextStyle(fontFamily: 'monospace')
-                : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                minLines: 4,
+                maxLines: 12,
+                maxLength: 50000,
+                style: note.kind == 'code'
+                    ? const TextStyle(fontFamily: 'monospace')
+                    : null,
+              ),
+              TextField(
+                controller: linkController,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.link),
+                  labelText: 'Bağlantı ekle (isteğe bağlı)',
+                  hintText: 'https://…',
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
@@ -814,13 +866,28 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
             child: const Text('Vazgeç'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
+            onPressed: () {
+              try {
+                Navigator.pop(
+                  ctx,
+                  _textWithLink(controller.text, linkController.text),
+                );
+              } on FormatException catch (error) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(error.message)),
+                );
+              }
+            },
             child: const Text('Kaydet'),
           ),
         ],
       ),
     );
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
+    Future<void>.delayed(
+      const Duration(milliseconds: 350),
+      linkController.dispose,
+    );
     if (text == null || text == note.text || !mounted) return;
     setState(() => _busy = true);
     try {
@@ -1341,6 +1408,17 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                           : const Icon(Icons.send),
                     ),
                   ],
+                ),
+                TextField(
+                  enabled: !_busy,
+                  controller: _link,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.link),
+                    hintText: 'Bağlantı ekle (isteğe bağlı)',
+                    counterText: '',
+                  ),
                 ),
               ],
             ),
