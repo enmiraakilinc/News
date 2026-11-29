@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../pair/couple_service.dart';
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
@@ -154,15 +155,24 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     ChatPresence.changes.addListener(_refresh);
     ChatPresence.activity.addListener(_refresh);
-    _authChanges = FirebaseAuth.instance.authStateChanges().listen((_) {
-      if (_foreground) unawaited(_record(online: true));
-    });
+    unawaited(_watchAuth());
     _refresh();
+  }
+
+  Future<void> _watchAuth() async {
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      if (!mounted) return;
+      _authChanges = FirebaseAuth.instance.authStateChanges().listen((_) {
+        if (_foreground) unawaited(_record(online: true));
+      });
+    } catch (error) {
+      debugPrint('Chat presence auth listener unavailable: $error');
+    }
   }
 
   void _refresh() {
     _timer?.cancel();
-    _authChanges?.cancel();
     if (!_foreground) return;
     unawaited(_record(online: true));
     _timer = Timer.periodic(
@@ -192,6 +202,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
   @override
   void dispose() {
     _timer?.cancel();
+    _authChanges?.cancel();
     ChatPresence.changes.removeListener(_refresh);
     ChatPresence.activity.removeListener(_refresh);
     WidgetsBinding.instance.removeObserver(this);
