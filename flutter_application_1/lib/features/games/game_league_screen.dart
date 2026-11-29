@@ -146,9 +146,10 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
                         ),
                       ),
                   ],
-                  onChanged: (season) {
-                    if (season != null) {
-                      setState(() => _selectSeason(season));
+                  onChanged: (selectedSeason) {
+                    if (selectedSeason != null) {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _selectSeason(selectedSeason));
                     }
                   },
                 ),
@@ -196,7 +197,7 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
                   );
                 }
                 final myData = mineSnapshot.data?.data();
-                final myScore = myData?['score'] as int?;
+                final storedScore = (myData?['score'] as num?)?.toInt();
                 final myUid = mineSnapshot.data?.id;
                 return StreamBuilder<List<GameLeagueEntry>>(
                   stream: _leaderboard,
@@ -208,6 +209,10 @@ class _GameLeagueScreenState extends State<GameLeagueScreen> {
                       );
                     }
                     final entries = boardSnapshot.data;
+                    final ownEntry = entries
+                        ?.where((entry) => entry.uid == myUid)
+                        .firstOrNull;
+                    final myScore = storedScore ?? ownEntry?.score;
                     final index = entries?.indexWhere(
                       (entry) => entry.uid == myUid,
                     );

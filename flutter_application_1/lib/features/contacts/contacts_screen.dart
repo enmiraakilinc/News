@@ -319,7 +319,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
     await _run(() async {
       final id = await ChatService.acceptInvite(code);
       await ContactNames.save(id, alias);
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          _removed.remove(id);
+          _stream = (widget.conversationsLoader ?? ChatService.conversations)();
+        });
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -402,6 +407,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
     if (ok != true) return;
     await _run(() async {
       await ChatService.createGroup(name, selected);
+      if (mounted) {
+        setState(
+          () => _stream =
+              (widget.conversationsLoader ?? ChatService.conversations)(),
+        );
+      }
     });
   }
 
@@ -632,11 +643,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                 vertical: 8,
                               ),
                               leading: chat.group
-                                  ? const CircleAvatar(
-                                      child: Text(
-                                        '👥',
-                                        style: TextStyle(fontSize: 24),
-                                      ),
+                                  ? ContactAvatar(
+                                      contactId: chat.id,
+                                      key: ValueKey(chat.id),
                                     )
                                   : ContactAvatar(
                                       contactId: chat.id,

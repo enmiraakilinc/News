@@ -1008,25 +1008,31 @@ class _CounterScreenState extends State<CounterScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 72,
-                child: _ozellikKart(
-                  '🌠',
-                  'Ortak Dilekler',
-                  const WishesScreen(),
-                  kNotifWishes,
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 72,
-                child: _ozellikKart(
-                  '📚',
-                  'Ders Notları',
-                  const SharedCoursesScreen(),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 72,
+                      child: _ozellikKart(
+                        '🌠',
+                        'Ortak Dilekler',
+                        const WishesScreen(),
+                        kNotifWishes,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 72,
+                      child: _ozellikKart(
+                        '📚',
+                        'Ders Notları',
+                        const SharedCoursesScreen(),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               SizedBox(

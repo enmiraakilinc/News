@@ -95,7 +95,7 @@ class ChatThemes {
     final seed = value == 'love'
         ? const Color(0xff420303)
         : value == 'orange'
-        ? const Color(0xFFF77737)
+        ? const Color(0xffc8754d)
         : accent != null
         ? Color(accent!)
         : value == 'pastel'
@@ -117,25 +117,31 @@ class ChatThemes {
     );
     if (value == 'love') {
       scheme = scheme.copyWith(
-        primary: const Color(0xffff7979),
-        onPrimary: const Color(0xff3b0905),
-        primaryContainer: const Color(0xff420303),
-        onPrimaryContainer: const Color(0xffffe4df),
-        surface: const Color(0xff201817),
-        onSurface: const Color(0xfff7e5e1),
-        surfaceContainer: const Color(0xff420303),
+        primary: const Color(0xfff26b75),
+        onPrimary: const Color(0xff26090c),
+        primaryContainer: const Color(0xff55242a),
+        onPrimaryContainer: const Color(0xffffe2e4),
+        surface: const Color(0xff171516),
+        onSurface: const Color(0xfff3e9ea),
+        surfaceContainerLowest: const Color(0xff100f10),
+        surfaceContainerLow: const Color(0xff1d1a1b),
+        surfaceContainer: const Color(0xff252122),
+        surfaceContainerHigh: const Color(0xff302a2b),
       );
     }
     if (value == 'orange') {
       // Instagram turuncusu, geniş zeminde değil yalnızca vurguda.
       scheme = scheme.copyWith(
-        primary: const Color(0xFFF77737),
+        primary: const Color(0xffd9855d),
         onPrimary: Colors.white,
-        primaryContainer: const Color(0xFF5A2E18),
+        primaryContainer: const Color(0xff593522),
         onPrimaryContainer: const Color(0xffffe6d5),
-        surface: const Color(0xff161311),
+        surface: const Color(0xff171513),
         onSurface: const Color(0xfff4efe9),
-        surfaceContainer: const Color(0xff241c17),
+        surfaceContainerLowest: const Color(0xff100f0e),
+        surfaceContainerLow: const Color(0xff1d1a18),
+        surfaceContainer: const Color(0xff26211e),
+        surfaceContainerHigh: const Color(0xff322a26),
       );
     }
     return ThemeData(
@@ -158,7 +164,9 @@ class ChatThemes {
         ),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: scheme.surfaceContainer,
+        backgroundColor: value == 'love'
+            ? Colors.black
+            : scheme.surfaceContainer,
         foregroundColor: scheme.onSurface,
       ),
     );

@@ -440,7 +440,7 @@ class ChatService {
     await CoupleService.ensureReady().timeout(const Duration(seconds: 12));
     final name = await myName().timeout(const Duration(seconds: 12));
     if (name == null) throw Exception('Önce sohbet adını kaydet.');
-    return _db
+    final accepted = await _db
         .runTransaction((tx) async {
           final ref = _db.collection('chatInvites').doc(code.trim());
           final invite = await tx.get(ref);
@@ -471,9 +471,20 @@ class ChatService {
             });
           }
           if (data['usedBy'] == null) tx.update(ref, {'usedBy': _uid});
-          return id;
+          return (id: id, owner: owner, ownerName: data['name'] as String);
         })
         .timeout(const Duration(seconds: 20));
+    await ChatOfflineCache.restoreConversation(
+      Conversation(
+        id: accepted.id,
+        group: false,
+        title: '',
+        members: [accepted.owner, _uid],
+        names: {accepted.owner: accepted.ownerName, _uid: name},
+        updatedAt: DateTime.now(),
+      ),
+    );
+    return accepted.id;
   }
 
   static Future<void> deleteDirect(String chatId) async {
@@ -481,7 +492,10 @@ class ChatService {
     final ref = _db.collection('chats').doc(chatId);
     final doc = await ref.get();
     final data = doc.data();
-    if (data == null) return;
+    if (data == null) {
+      await ChatOfflineCache.removeConversation(chatId);
+      return;
+    }
     final members = List<String>.from(data['members'] ?? const []);
     if (data['group'] == true ||
         members.length != 2 ||
@@ -527,6 +541,7 @@ class ChatService {
     } on OracleApiException catch (error) {
       if (error.status != 404 && error.code != 'not-found') rethrow;
     }
+    await ChatOfflineCache.removeConversation(chatId);
   }
 
   static Stream<List<Conversation>> conversations() => _ready(
@@ -534,10 +549,12 @@ class ChatService {
         .collection('chats')
         .where('members', arrayContains: _uid)
         .snapshots()
-        .map((snapshot) {
+        .asyncMap((snapshot) async {
+          final removed = await ChatOfflineCache.removedConversationIds();
           final result = snapshot.docs
               .map(_conversation)
               .whereType<Conversation>()
+              .where((conversation) => !removed.contains(conversation.id))
               .toList();
           result.sort(
             (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
@@ -560,9 +577,11 @@ class ChatService {
           .limit(50)
           .get()
           .timeout(const Duration(seconds: 12));
+      final removed = await ChatOfflineCache.removedConversationIds();
       final result = snap.docs
           .map(_conversation)
           .whereType<Conversation>()
+          .where((conversation) => !removed.contains(conversation.id))
           .toList();
       result.sort(
         (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
@@ -618,6 +637,16 @@ class ChatService {
       'createdBy': _uid,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await ChatOfflineCache.restoreConversation(
+      Conversation(
+        id: ref.id,
+        group: true,
+        title: title.trim(),
+        members: [_uid, ...selected.keys],
+        names: {_uid: name, ...selected},
+        updatedAt: DateTime.now(),
+      ),
+    );
     return ref.id;
   }
 

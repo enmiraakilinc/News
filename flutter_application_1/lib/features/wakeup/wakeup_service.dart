@@ -222,6 +222,7 @@ class _WakeupSettingsState extends State<WakeupSettings> {
           .set({
             'sourceKey': widget.sourceKey,
             'deviceId': _device,
+            'enabled': _enabled,
             'volume': value,
           }, SetOptions(merge: true))
           .timeout(const Duration(seconds: 20));

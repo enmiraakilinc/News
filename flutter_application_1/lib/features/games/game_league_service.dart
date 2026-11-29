@@ -19,9 +19,9 @@ class GameLeagueEntry {
   factory GameLeagueEntry.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
   ) => GameLeagueEntry(
-    uid: document.id,
+    uid: document.data()['uid'] as String? ?? document.id,
     displayName: document.data()['displayName'] as String? ?? 'Oyuncu',
-    score: document.data()['score'] as int? ?? 0,
+    score: (document.data()['score'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -59,6 +59,7 @@ class GameLeagueService {
 
   /// Offers only seasons that actually contain at least one recorded score.
   static Future<List<String>> availableSeasons([DateTime? date]) async {
+    await CoupleService.ensureReady();
     final candidates = recentSeasons(date);
     final db = FirebaseFirestore.instance;
     final populated = <String>[];

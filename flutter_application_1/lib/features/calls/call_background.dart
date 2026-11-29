@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
-import '../reminders/reminder_service.dart';
 import '../wakeup/wakeup_service.dart';
 import '../../core/utils/user_errors.dart';
 import '../../core/notifications/notification_permission.dart';
@@ -158,8 +157,9 @@ class CallBackground {
           final error = body['error'];
           final value =
               body['message'] ?? (error is Map ? error['message'] : null);
-          if (value is String && value.trim().isNotEmpty)
+          if (value is String && value.trim().isNotEmpty) {
             message = value.trim();
+          }
         }
       } catch (_) {}
       throw Exception(
@@ -265,8 +265,7 @@ class _BackgroundCallSwitchState extends State<BackgroundCallSwitch> {
             try {
               if (value &&
                   (!await ensureNotificationPermission(context) ||
-                      !context.mounted ||
-                      !await ReminderService.fullScreenAccess(context))) {
+                      !context.mounted)) {
                 return;
               }
               await CallBackground.register(

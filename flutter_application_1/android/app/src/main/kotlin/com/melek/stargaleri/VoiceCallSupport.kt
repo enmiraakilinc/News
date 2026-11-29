@@ -90,7 +90,6 @@ class VoiceMessageReceiver : BroadcastReceiver() {
             .setContentIntent(screen).setAutoCancel(true).setDeleteIntent(decline)
             .addAction(Notification.Action.Builder(null,"Arama ekranını aç",screen).build())
             .addAction(Notification.Action.Builder(null,"Reddet",decline).build())
-        if(local.getBoolean("flutter.call_fullscreen",true)&&(Build.VERSION.SDK_INT<34||manager.canUseFullScreenIntent()))builder.setFullScreenIntent(screen,true)
         if(Build.VERSION.SDK_INT>=26)builder.setTimeoutAfter((60000-(System.currentTimeMillis()-created)).coerceAtLeast(1))
         CallRingtone.legacySound(context, builder)
         val notification=builder.build()

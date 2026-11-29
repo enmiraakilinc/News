@@ -1,5 +1,6 @@
 // ignore_for_file: curly_braces_in_flow_control_structures
 
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -34,6 +35,11 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
   }
 
   Future<void> _prepareVault() async {
+    unawaited(_migrateOldPhotos());
+    await _loadPage(reset: true);
+  }
+
+  Future<void> _migrateOldPhotos() async {
     try {
       final count = await CoupleService.migrateTimelinePhotosToVault(
         widget.coupleId,
@@ -42,11 +48,13 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('$count eski fotoğraf kasaya aktarıldı.')),
         );
+        if (_scroll.hasClients && _scroll.position.pixels <= 0) {
+          await _loadPage(reset: true);
+        }
       }
     } catch (_) {
       // Migration is retryable and never removes the original timeline data.
     }
-    if (mounted) await _loadPage(reset: true);
   }
 
   @override

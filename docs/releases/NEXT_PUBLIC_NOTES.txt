@@ -1,3 +1,3 @@
-• Block Blast puanları oyun bitince lig tablosuna gönderilir ve gerekirse yeniden denenebilir.
-• Uygulama içi tarayıcı telefonun sistem VPN bağlantısını kullanır; özel WebView proxy katmanı kaldırıldı.
-• WebView alan adı engeli kaldırıldı; sitelerin gerekli kaynakları açılabilir.
+• Sohbet ve grup listesi senkronizasyonu, silinen sohbetlerin önbellekten geri görünmesini önleyecek şekilde iyileştirildi.
+• Grup profil fotoğrafları sohbet listesinde gösterilir; Love tema üst çubuğu siyah, kırmızı ise vurgu rengidir.
+• Liglerin sezon verisi Oracle kaynağından yüklenir; eski UID alanı taşıyan puanlar da görüntülenir.

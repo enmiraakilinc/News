@@ -98,18 +98,22 @@ class ContactNames {
       throw Exception('1–60 karakterlik bir kayıt adı yaz.');
     }
     final uid = CoupleService.uid;
-    if (uid != null) {
-      await _contacts(
-        uid,
-      ).doc(id).set({'alias': clean}, SetOptions(merge: true));
-    }
     _names[id] = clean;
-    await SharedContactLabel.updateIfShared(id, clean).catchError((_) {});
     await (await SharedPreferences.getInstance()).setString(
       '${_prefix(uid)}$id',
       clean,
     );
     changes.value++;
+    if (uid != null) {
+      try {
+        await _contacts(
+          uid,
+        ).doc(id).set({'alias': clean}, SetOptions(merge: true));
+      } catch (_) {
+        // Keep the local contact name; load() retries its server sync later.
+      }
+    }
+    await SharedContactLabel.updateIfShared(id, clean).catchError((_) {});
   }
 
   static Future<void> saveAvatar(

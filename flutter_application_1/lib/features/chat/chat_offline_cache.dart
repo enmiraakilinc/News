@@ -117,23 +117,56 @@ class ChatOfflineCache {
   static Future<List<Conversation>?> conversations() async {
     final raw = await _read('conversations');
     if (raw is! List) return null;
+    final removed = await removedConversationIds();
     try {
       return [
         for (final item in raw.whereType<Map>())
-          Conversation(
-            id: item['id'] as String,
-            group: item['group'] == true,
-            title: item['title'] as String,
-            members: List<String>.from(item['members'] as List),
-            names: Map<String, String>.from(item['names'] as Map),
-            updatedAt: item['updatedAt'] is int
-                ? DateTime.fromMillisecondsSinceEpoch(item['updatedAt'] as int)
-                : null,
-          ),
+          if (!removed.contains(item['id']))
+            Conversation(
+              id: item['id'] as String,
+              group: item['group'] == true,
+              title: item['title'] as String,
+              members: List<String>.from(item['members'] as List),
+              names: Map<String, String>.from(item['names'] as Map),
+              updatedAt: item['updatedAt'] is int
+                  ? DateTime.fromMillisecondsSinceEpoch(
+                      item['updatedAt'] as int,
+                    )
+                  : null,
+            ),
       ];
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<Set<String>> removedConversationIds() async {
+    final raw = await _read('removed_conversations');
+    return raw is List ? raw.whereType<String>().toSet() : <String>{};
+  }
+
+  static Future<void> restoreConversation(Conversation conversation) async {
+    final removed = await removedConversationIds()
+      ..remove(conversation.id);
+    await _write('removed_conversations', removed.toList());
+    final list = await conversations() ?? <Conversation>[];
+    list.removeWhere((item) => item.id == conversation.id);
+    list.add(conversation);
+    list.sort(
+      (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
+        a.updatedAt ?? DateTime(2000),
+      ),
+    );
+    saveConversations(list);
+  }
+
+  static Future<void> removeConversation(String id) async {
+    final removed = await removedConversationIds()
+      ..add(id);
+    await _write('removed_conversations', removed.toList());
+    final list = await conversations() ?? <Conversation>[];
+    list.removeWhere((item) => item.id == id);
+    saveConversations(list);
   }
 
   static void saveConversations(List<Conversation> list) {

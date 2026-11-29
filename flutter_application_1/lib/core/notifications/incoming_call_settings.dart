@@ -48,10 +48,8 @@ class NotificationPreferenceSwitch extends StatefulWidget {
     required this.preference,
     required this.title,
     this.description = '',
-    this.fullScreen = false,
   });
   final String preference, title, description;
-  final bool fullScreen;
   @override
   State<NotificationPreferenceSwitch> createState() =>
       _NotificationPreferenceSwitchState();
@@ -91,7 +89,7 @@ class _NotificationPreferenceSwitchState
         : (value) async {
             setState(() => _busy = true);
             try {
-              if (value && !widget.fullScreen) {
+              if (value) {
                 if (!await ensureNotificationPermission(context)) return;
               }
               await (await SharedPreferences.getInstance()).setBool(
@@ -105,35 +103,6 @@ class _NotificationPreferenceSwitchState
               }
               if (!value && widget.preference == 'call_notifications_enabled') {
                 await CallBackground.channel.invokeMethod('disableIncoming');
-              }
-              if (value && widget.fullScreen) {
-                const channel = MethodChannel('app/wakeup');
-                if (await channel.invokeMethod<bool>('fullScreenAllowed') !=
-                    true) {
-                  if (!context.mounted) return;
-                  final open = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Tam ekran arama izni'),
-                      content: const Text(
-                        'Android tam ekran arama için özel izin istiyor. İlgili izin ekranını açalım mı?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Şimdi değil'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('İzni aç'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (open == true) {
-                    await channel.invokeMethod('fullScreenSettings');
-                  }
-                }
               }
             } catch (_) {
               if (context.mounted) {
@@ -172,11 +141,6 @@ class IncomingNotificationSettings extends StatelessWidget {
           BackgroundCallSwitch(),
           CallNotificationTextSetting(),
           CallRingtoneSettings(),
-          NotificationPreferenceSwitch(
-            preference: 'call_fullscreen',
-            title: 'Tam ekran gelen arama',
-            fullScreen: true,
-          ),
           ListTile(
             leading: Icon(Icons.lock_outline),
             title: Text('Arama ekranı görüntü koruması'),
