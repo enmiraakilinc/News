@@ -1,3 +1,3 @@
-• Sohbet listesi ekrana dönüşte yenilenir; okunmamış mesaj rozeti okundu bilgileriyle eşleşir.
-• Lig puanı, profil adı bulunmayan hesaplarda da güvenli oyuncu adıyla kaydedilir.
-• Mesaj bildirimi hesap değişiminde doğru UID ve cihaz token’ıyla eşleşir.
+• Kayıtlı oturum açılışta korunur; uyandırma kaydı UID ve güncel oturumla eşleşir.
+• Sohbet eşitlemesi eski yanıtların yeni kayıtları ezmesini önler ve arka planda gereksiz sorgu yapmaz.
+• Mesaj bildirimleri arama bildirimi ayarından ayrı çalışır.

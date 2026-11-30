@@ -78,7 +78,7 @@ String voiceCallFailureMessage(Object error, {required bool video}) {
         raw.contains('permission-denied') ||
         raw.contains('permission_denied') ||
         raw.contains('erişim iznin yok')) {
-      return 'Bu işlem için erişim iznin yok. Hesabınla giriş yaptığını kontrol et.';
+      return 'Arama için sohbet üyeliği veya arama kaydı doğrulanamadı. Sohbeti yenileyip tekrar dene.';
     }
     if (error is FirebaseException) {
       return switch (error.code) {
@@ -123,7 +123,7 @@ String voiceCallFailureMessage(Object error, {required bool video}) {
     }
   }
   if (raw.contains('erişim iznin yok') || raw.contains('permission-denied')) {
-    return 'Bu işlem için erişim iznin yok. Hesabınla giriş yaptığını kontrol et.';
+    return 'Arama için sohbet üyeliği veya arama kaydı doğrulanamadı. Sohbeti yenileyip tekrar dene.';
   }
   if (raw.contains('sona ermiş')) {
     return 'Karşı taraf aramayı yanıtladıktan sonra kayıt kapanmış.';

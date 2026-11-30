@@ -33,11 +33,20 @@ class WakeupService {
   static DocumentReference<Map<String, dynamic>> permission(
     String sourceKey,
     String device,
-  ) => FirebaseFirestore.instance
-      .collection('chatAccounts')
-      .doc(CoupleService.uid!)
-      .collection('wakePermissions')
-      .doc(permissionId(sourceKey, device));
+  ) {
+    final uid = CoupleService.uid;
+    if (uid == null) {
+      throw StateError(
+        'Uyandırma için hesap oturumu hazır değil. Tekrar dene.',
+      );
+    }
+    return FirebaseFirestore.instance
+        .collection('chatAccounts')
+        .doc(uid)
+        .collection('wakePermissions')
+        .doc(permissionId(sourceKey, device));
+  }
+
   static Future<String?> endpoint() async {
     final defined = neuralPublicUrl();
     if (const bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY') &&
@@ -89,6 +98,11 @@ class WakeupService {
   }
 
   static Future<void> restoreRegistration() async {
+    try {
+      await CoupleService.ensureReady();
+    } catch (_) {
+      return;
+    }
     final uid = CoupleService.uid;
     if (uid == null) return;
     if ((await SharedPreferences.getInstance()).getBool('wakeup_used_$uid') !=
@@ -121,7 +135,14 @@ class WakeupService {
       throw Exception('Uyandırma yalnızca birebir sohbetlerde kullanılabilir.');
     }
     final recipient = members.firstWhere((id) => id != uid);
-    final token = await FirebaseAuth.instance.currentUser!.getIdToken();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid != uid) {
+      throw StateError('Hesap oturumu değişti. Yeniden deneyin.');
+    }
+    final token = await user.getIdToken(true);
+    if (token == null || token.isEmpty) {
+      throw StateError('Oturum doğrulanamadı. Yeniden giriş yapıp dene.');
+    }
     final response = await http
         .post(
           Uri.parse(

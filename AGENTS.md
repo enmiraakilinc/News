@@ -1,0 +1,5 @@
+- Only edit the requested topic and directly related lines; do not change out-of-scope files, areas, or features.
+- Keep file inspection and explanations concise.
+- Use Fish shell commands; do not use heredocs.
+- After changes, run flutter analyze; if server files changed, run node --check on them.
+- Finish with a short summary of changes.

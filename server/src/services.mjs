@@ -83,8 +83,9 @@ export class Services {
     const recipients=members(chat).filter(uid=>uid!==auth.uid);
     const recipientDevices=await Promise.all(recipients.map(async recipientUid=>{
      const chats=await this.store.list('chatAccounts/'+recipientUid+'/chatDevices');
-     const devices=chats.length?chats:await this.store.list('chatAccounts/'+recipientUid+'/callDevices');
-     return {recipientUid,devices};
+     // Call opt-in is separate from message notifications. Do not use call
+     // tokens as a fallback when the recipient disabled chat notifications.
+     return {recipientUid,devices:chats};
     }));
     for(const {recipientUid,devices} of recipientDevices){
      for(const device of devices.filter(d=>str(d,'token')).slice(0,5)){
@@ -121,7 +122,11 @@ export class Services {
   const eventId=scheduled?body.eventId:randomUUID();let count=0;
   let failed=false;
   for(const permission of permissions.slice(0,5)){
-   const device=await this.store.get('chatAccounts/'+recipientUid+'/wakeDevices/'+str(permission,'deviceId'));
+   const deviceId=str(permission,'deviceId');
+   let device=await this.store.get('chatAccounts/'+recipientUid+'/wakeDevices/'+deviceId);
+   // A permission can outlive its wake-specific token row (for example after
+   // reinstall). Reuse the same device's chat token only; never another device.
+   if(!str(device,'token'))device=await this.store.get('chatAccounts/'+recipientUid+'/chatDevices/'+deviceId);
    if(!str(device,'token'))continue;
    try{
     if(await this.push({token:str(device,'token'),data:{

@@ -254,12 +254,16 @@ class CoupleService {
   static bool _preparing = false;
 
   /// Firebase başlatılana ve oturum açılana kadar bekler.
-  static Future<void> ensureReady() {
+  static Future<void> ensureReady({
+    bool allowAnonymousOnRestoreFailure = false,
+  }) {
     final mevcut = _readyFuture;
     if (mevcut != null) return mevcut;
 
     _preparing = true;
-    final f = _prepare().whenComplete(() => _preparing = false);
+    final f = _prepare(
+      allowAnonymousOnRestoreFailure: allowAnonymousOnRestoreFailure,
+    ).whenComplete(() => _preparing = false);
     _readyFuture = f;
     // Başarısız olursa (internet yok) önbellekte kalmasın; sonraki deneme
     // sıfırdan başlasın.
@@ -275,16 +279,22 @@ class CoupleService {
     if (!_preparing) _readyFuture = null;
   }
 
-  static Future<void> _prepare() async {
+  static Future<void> _prepare({
+    required bool allowAnonymousOnRestoreFailure,
+  }) async {
     await Firebase.initializeApp();
     installOracleReadBridge();
     final auth = FirebaseAuth.instance;
     if (auth.currentUser != null) return;
 
+    final prefs = await SharedPreferences.getInstance();
+    final expectedUid = prefs.getString('my_uid');
+    final hasSavedPair = await coupleId() != null;
+
     // Chat-only accounts also need their persisted identity restored before
     // creating a new anonymous account, otherwise their contacts disappear.
     final restored = await auth.authStateChanges().first.timeout(
-      const Duration(seconds: 5),
+      Duration(seconds: expectedUid != null || hasSavedPair ? 12 : 5),
       onTimeout: () => auth.currentUser,
     );
     if (restored != null) return;
@@ -293,11 +303,19 @@ class CoupleService {
     // yüklenmesini bekle. Beklemezsek yeni bir anonim hesap açılır: çift
     // fazladan bir üye kazanır ve eski hesabın yazdıkları "eşten gelmiş"
     // sayılmaz olur.
-    if (await coupleId() != null) {
-      for (int i = 0; i < 10 && auth.currentUser == null; i++) {
+    if (expectedUid != null || hasSavedPair) {
+      for (int i = 0; i < 40 && auth.currentUser == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       if (auth.currentUser != null) return;
+      // Normal chat startup must not replace a saved identity with an
+      // anonymous UID. Explicit account login may use a temporary session to
+      // resolve the entered username/email before replacing it with that user.
+      if (!allowAnonymousOnRestoreFailure) {
+        throw StateError(
+          'Kayıtlı hesap oturumu geri yüklenemedi. İnterneti kontrol edip tekrar dene.',
+        );
+      }
     }
 
     // Zayıf bağlantıda ilk deneme sık sık düşüyor — kısa aralıklarla tekrarla.

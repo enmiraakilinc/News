@@ -159,7 +159,14 @@ class ChatService {
   }
 
   static FirebaseFirestore get _db => FirebaseFirestore.instance;
-  static String get _uid => CoupleService.uid!;
+  static String get _uid {
+    final uid = CoupleService.uid;
+    if (uid == null) {
+      throw StateError('Sohbet için hesap oturumu hazır değil. Tekrar dene.');
+    }
+    return uid;
+  }
+
   static Stream<T> _ready<T>(
     Stream<T> Function() source, {
     Future<T?> Function()? cached,

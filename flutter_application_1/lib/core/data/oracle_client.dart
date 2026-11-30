@@ -96,6 +96,7 @@ class OracleDataClient {
       throw OracleApiException(
         response.statusCode,
         (data as Map?)?['error']?['code'] as String? ?? 'unavailable',
+        (data as Map?)?['error']?['message'] as String?,
       );
     }
     return Map<String, dynamic>.from(data);

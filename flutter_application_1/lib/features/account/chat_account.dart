@@ -294,7 +294,9 @@ class ChatAccount {
       );
     }
     _validateLoginPassword(password);
-    await CoupleService.ensureReady().timeout(const Duration(seconds: 20));
+    await CoupleService.ensureReady(
+      allowAnonymousOnRestoreFailure: true,
+    ).timeout(const Duration(seconds: 20));
     final previous = CoupleService.uid;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {

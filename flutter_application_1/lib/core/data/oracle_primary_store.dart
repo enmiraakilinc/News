@@ -438,7 +438,12 @@ class OraclePrimaryStore {
           view.ready = true;
         }
         local = _changes.stream.listen((_) {
-          if (isCurrent()) emit();
+          if (isCurrent()) {
+            // Local commits/outbox acknowledgements are newer than any read
+            // request that may still be in flight.
+            generation++;
+            emit();
+          }
           if (!isCurrent() ||
               !cacheOnly && (!networkEnabled || waitingForNetwork)) {
             reconnect?.cancel();
@@ -448,8 +453,14 @@ class OraclePrimaryStore {
         });
         if (view.ready || cacheOnly || outbox.pending.isNotEmpty) emit();
         if (!cacheOnly) {
-          pull = Timer.periodic(const Duration(seconds: 2), (_) {
-            if (pulling || cancelled || !isCurrent() || !networkEnabled) return;
+          pull = Timer.periodic(const Duration(seconds: 60), (_) {
+            if (pulling ||
+                cancelled ||
+                !isCurrent() ||
+                !networkEnabled ||
+                !transport.isForeground) {
+              return;
+            }
             pulling = true;
             final seen = generation;
             unawaited(() async {

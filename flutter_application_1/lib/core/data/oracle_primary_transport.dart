@@ -15,6 +15,7 @@ class OraclePrimaryTransport with WidgetsBindingObserver {
   final Set<void Function()> _onResumeCallbacks = {};
   bool _isBackground = false;
   bool _observerAttached = false;
+  bool get isForeground => !_isBackground;
 
   OraclePrimaryTransport(
     this.identity, {
