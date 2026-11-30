@@ -115,11 +115,33 @@ def publish(version):
         " subprocess.run(['sudo','-n','install','-o','root','-g','neural_api','-m','640',tmp,staged],check=True)\n"
         " subprocess.run(['sudo','-n','mv','-f',staged,'/var/lib/neural/releases/active.json'],check=True)\n"
         "finally: os.unlink(tmp)\n")
+    notification_sent = report.get('updateNotificationSent') == version
+    if not notification_sent:
+        try:
+            notification = session.post(
+                f'https://fcm.googleapis.com/v1/projects/{PROJECT_ID}/messages:send',
+                json={'message':{
+                    'topic':'updates',
+                    'notification':{
+                        'title':f'Neural Haber {version} güncellemesi',
+                        'body':'Yeni sürüm hazır. Güncellemeler bölümünden kontrol edebilirsin.'},
+                    'data':{'type':'app_update','version':version,'code':str(report['code'])},
+                    'android':{'priority':'high','collapse_key':'neural_haber_update',
+                        'notification':{'tag':'neural_haber_update'}}}},
+                timeout=30)
+            notification.raise_for_status()
+            notification_sent = True
+        except Exception as error:
+            print(json.dumps({'updateNotificationSent':False,
+                'notificationError':type(error).__name__}),flush=True)
     report.update(published=True,livePrimaryEnabled=True,primaryCutoverRequired=False,sourceCommit=head,
         githubDownloadVerified=True,releaseUrl=f'https://github.com/{repo}/releases/tag/v{version}',
-        legacyMetadataUpdated=True,vpsMetadataUpdated=True,physicalDeviceTested=False)
+        legacyMetadataUpdated=True,vpsMetadataUpdated=True,physicalDeviceTested=False,
+        updateNotificationSent=notification_sent,updateNotificationVersion=version if notification_sent else None)
     (directory/'build-report.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
-    print(json.dumps({'published':version,'code':report['code'],'eligibleMembers':len(members),'primaryStateUnchanged':True,'repositoryPrivate':repository['private']}))
+    print(json.dumps({'published':version,'code':report['code'],'eligibleMembers':len(members),
+        'primaryStateUnchanged':True,'repositoryPrivate':repository['private'],
+        'updateNotificationSent':notification_sent}))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--version',required=True)
