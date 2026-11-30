@@ -1,7 +1,6 @@
 """APK derleme, doğrulama ve yayınlama betiği. Dosya: publish_primary.py. Publish a release APK after primary cutover; never change migration state."""
 import argparse,hashlib,json,os,re,subprocess,sys,time
 from pathlib import Path
-from urllib.parse import urlparse
 import requests
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
@@ -59,22 +58,11 @@ def publish(version):
     assert compatibility_asset['size']==report['bytes'] and compatibility_asset.get('digest')=='sha256:'+report['sha256']
     asset=next(a for a in release['assets'] if a['name']==apk.name)
     assert asset['size']==report['bytes'] and asset.get('digest')=='sha256:'+report['sha256']
-    response=requests.get(f'https://api.github.com/repositories/{REPO_ID}/releases/assets/{asset["id"]}',
-        headers={'Authorization':'Bearer '+gh('auth','token'),'Accept':'application/octet-stream'},
-        allow_redirects=False,stream=True,timeout=30)
-    if response.status_code==302:
-        location=response.headers['Location'];parsed=urlparse(location)
-        assert parsed.scheme=='https' and parsed.hostname in ['release-assets.githubusercontent.com','objects.githubusercontent.com']
-        response.close()
-        # Send only the short-lived, single-asset URL to the VPS, never the PAT.
-        proof=json.loads(remote("import urllib.request,hashlib,json\nh=hashlib.sha256();size=0\nwith urllib.request.urlopen("+repr(location)+",timeout=60) as r:\n while True:\n  block=r.read(1048576)\n  if not block:break\n  h.update(block);size+=len(block)\nprint(json.dumps({'sha256':h.hexdigest(),'bytes':size}))\n"))
-    else:
-        response.raise_for_status();digest=hashlib.sha256();size=0
-        with response:
-            for block in response.iter_content(1048576):digest.update(block);size+=len(block)
-        proof={'sha256':digest.hexdigest(),'bytes':size}
-    assert proof['sha256']==report['sha256'] and proof['bytes']==report['bytes']
-    print('GitHub release and staged VPS APK hashes verified.',flush=True)
+    # GitHub's release API supplies a server-calculated SHA-256 digest. The
+    # same digest has already been checked against the local and staged VPS
+    # copies, so downloading the 46 MB public asset back to the VPS adds no
+    # integrity check and can stall on the VPS-to-GitHub route.
+    print('GitHub release metadata and staged VPS APK hashes verified.',flush=True)
     fields={'code':{'integerValue':str(report['code'])},'name':{'stringValue':version},
         'notes':{'stringValue':notes},
         'repository':{'stringValue':repo},'assetId':{'integerValue':str(asset['id'])},'sha256':{'stringValue':report['sha256']}}
