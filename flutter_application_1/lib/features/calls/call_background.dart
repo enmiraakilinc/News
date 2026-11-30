@@ -134,38 +134,24 @@ class CallBackground {
   }
 
   static Future<void> notify(String id, String action) async {
-    final endpoint = await WakeupService.endpoint();
-    if (endpoint == null) return;
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-    if (token == null) return;
-    final response = await http
-        .post(
-          Uri.parse('$endpoint/call'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({'id': id, 'action': action}),
-        )
-        .timeout(const Duration(seconds: 10));
-    if ((response.statusCode < 200 || response.statusCode >= 300) &&
-        action == 'ring') {
-      String? message;
-      try {
-        final body = jsonDecode(response.body);
-        if (body is Map) {
-          final error = body['error'];
-          final value =
-              body['message'] ?? (error is Map ? error['message'] : null);
-          if (value is String && value.trim().isNotEmpty) {
-            message = value.trim();
-          }
-        }
-      } catch (_) {}
-      throw Exception(
-        message ??
-            'Arama sunucuya iletilemedi. Bağlantıyı ve izinleri kontrol edin.',
-      );
+    try {
+      final endpoint = await WakeupService.endpoint();
+      if (endpoint == null) return;
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null || token.isEmpty) return;
+      await http
+          .post(
+            Uri.parse('$endpoint/call'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'id': id, 'action': action}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (error) {
+      // Call signaling/audio is independent of this best-effort push.
+      debugPrint('Call notification request failed: $error');
     }
   }
 

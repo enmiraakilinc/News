@@ -65,7 +65,7 @@ class WakeAlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "stop") { stopForeground(true); stopSelf(); return START_NOT_STICKY }
         val local=intent?.action=="local"
         val preference=if(local)"flutter.personal_reminders_enabled" else "flutter.alarm_notifications_enabled"
         if(!getSharedPreferences("FlutterSharedPreferences",MODE_PRIVATE).getBoolean(preference,true)){stopSelf();return START_NOT_STICKY}
@@ -79,6 +79,7 @@ class WakeAlarmService : Service() {
             manager.createNotificationChannel(channel)
         }
         val screen = PendingIntent.getActivity(this, 1, Intent(this, WakeAlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 33903, Intent(this, WakeAlarmService::class.java).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "wakeup_alarm") else Notification.Builder(this)
         val wantsFullScreen = true
         if (wantsFullScreen && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())) notification.setFullScreenIntent(screen, true)
@@ -86,7 +87,8 @@ class WakeAlarmService : Service() {
         startForeground(33902, notification.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Hatırlatma").setContentText("Alarm ekranını açmak için dokun.")
             .setCategory(Notification.CATEGORY_ALARM).setPriority(Notification.PRIORITY_HIGH)
-            .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(screen).setOngoing(true).build())
+            .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(screen).setOngoing(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Kapat", stop).build())
         if (player != null) return START_NOT_STICKY
         val volume = (intent?.getDoubleExtra("volume", 0.3) ?: 0.3).coerceIn(0.0, 1.0).toFloat()
         try {

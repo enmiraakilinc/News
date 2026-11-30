@@ -1,8 +1,6 @@
 // Sohbet bildirimini cihaza yazar.
 import 'dart:async';
 
-import '../../core/utils/random_id.dart';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -11,9 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/notifications/notif_prefs.dart';
 import '../pair/couple_service.dart';
+import '../wakeup/wakeup_service.dart';
 
 class ChatNotificationService {
-  static const _deviceKey = 'chat_notification_device_id';
+  static const _legacyDeviceKey = 'chat_notification_device_id';
   static StreamSubscription<String>? _tokenRefresh;
   static StreamSubscription<User?>? _sessionChanges;
   static Timer? _retryTimer;
@@ -83,20 +82,20 @@ class ChatNotificationService {
     // Native FCM display checks this UID before it shows a notification.
     // Persist it before registering a token, especially during account switch.
     await prefs.setString('my_uid', uid);
-    final deviceId = prefs.getString(_deviceKey);
+    final legacyDeviceId = prefs.getString(_legacyDeviceKey);
+    final device = await WakeupService.deviceId();
     if (!enabled) {
-      if (deviceId != null) {
+      for (final oldDevice in {device, ?legacyDeviceId}) {
         await FirebaseFirestore.instance
-            .doc('chatAccounts/$uid/chatDevices/$deviceId')
-            .delete();
+            .doc('chatAccounts/$uid/chatDevices/$oldDevice')
+            .delete()
+            .catchError((_) {});
       }
       _registeredFor = uid;
       return;
     }
 
     _registeredFor = null;
-    final device = deviceId ?? _newDeviceId();
-    if (deviceId == null) await prefs.setString(_deviceKey, device);
     final messaging = FirebaseMessaging.instance;
     try {
       final token = await messaging.getToken();
@@ -112,6 +111,12 @@ class ChatNotificationService {
       }
 
       await save(token);
+      if (legacyDeviceId != null && legacyDeviceId != device) {
+        await FirebaseFirestore.instance
+            .doc('chatAccounts/$uid/chatDevices/$legacyDeviceId')
+            .delete()
+            .catchError((_) {});
+      }
       _retryTimer?.cancel();
       _retryTimer = null;
       _retryAttempt = 0;
@@ -129,6 +134,4 @@ class ChatNotificationService {
       rethrow;
     }
   }
-
-  static String _newDeviceId() => randomHex(16);
 }

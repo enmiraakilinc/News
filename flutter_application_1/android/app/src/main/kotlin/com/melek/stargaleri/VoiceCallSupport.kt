@@ -81,12 +81,9 @@ class VoiceMessageReceiver : BroadcastReceiver() {
         val screen=PendingIntent.getActivity(context,VoiceCallBridge.notificationId(id)+1,screenIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val decline = PendingIntent.getBroadcast(context, VoiceCallBridge.notificationId(id),
             Intent(context, VoiceCallDeclineReceiver::class.java).putExtra("callId",id).putExtra("uid",uid), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val local=context.getSharedPreferences("FlutterSharedPreferences",Context.MODE_PRIVATE)
-        val title=local.getString("flutter.incoming_call_title",null)?.trim()?.take(80)?.takeIf { it.isNotEmpty() } ?: "Gelen arama"
-        val text=local.getString("flutter.incoming_call_body",null)?.trim()?.take(160)?.takeIf { it.isNotEmpty() } ?: "Yanıtlamak için dokun."
         val builder = if(Build.VERSION.SDK_INT>=26) Notification.Builder(context,ringtoneChannel) else Notification.Builder(context)
-        builder.setSmallIcon(com.melek.stargaleri.R.mipmap.ic_neural).setContentTitle(title)
-            .setContentText(text).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
+        builder.setSmallIcon(com.melek.stargaleri.R.mipmap.ic_neural).setContentTitle("Gelen arama")
+            .setContentText("Arama bildirimi").setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
             .setContentIntent(screen).setAutoCancel(true).setDeleteIntent(decline)
             .addAction(Notification.Action.Builder(null,"Arama ekranını aç",screen).build())
             .addAction(Notification.Action.Builder(null,"Reddet",decline).build())

@@ -105,6 +105,20 @@ function send(response,status,body) {
  response.end(JSON.stringify(body));
 }
 function errorBody(e) {return {error:{code:e instanceof ApiError?e.code:'unavailable',message:e instanceof ApiError?e.message:'İşlem şu anda tamamlanamıyor. Biraz sonra yeniden dene.'}};}
+function logRequestFailure(error,request,stage='request'){
+ const route=String(request.url??'').split('?')[0].slice(0,100);
+ console.error(JSON.stringify({
+  event:'request_failed',stage,method:request.method,route,
+  code:String(error.code??'unknown').slice(0,50),
+  ...(error.routine?{routine:String(error.routine).slice(0,100)}:{}),
+  ...(error.schema?{schema:String(error.schema).slice(0,80)}:{}),
+  ...(error.table?{table:String(error.table).slice(0,80)}:{}),
+  ...(error.constraint?{constraint:String(error.constraint).slice(0,100)}:{}),
+  ...(error.detail?{detail:String(error.detail).slice(0,240)}:{}),
+  ...(error.hint?{hint:String(error.hint).slice(0,240)}:{}),
+  message:String(error.message??'').slice(0,240),
+ }));
+}
 async function bodyOf(request,maximum=65536,raw=false){
  let size=0;const chunks=[];
  for await(const chunk of request){size+=chunk.length;if(size>maximum)throw new ApiError(413,'resource-exhausted','İstek çok büyük.');chunks.push(chunk);}
@@ -136,7 +150,7 @@ async function watch(body,auth,response){
  const tick=async()=>{
   if(closed)return;
   if(running){dirty=true;return;}running=true;
-  try{output(await read(body,auth));}catch(e){if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}
+  try{output(await read(body,auth));}catch(e){logRequestFailure(e,request,'watch_tick');if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}
   finally{running=false;if(dirty){dirty=false;queueMicrotask(tick);}}
  };
  const sub={uid:auth.uid,notify:(changed)=>{
@@ -332,7 +346,7 @@ const server=http.createServer(async(request,response)=>{
   send(response,200,await read(body,auth));
  }catch(e){
   if(!response.headersSent)send(response,e instanceof ApiError?e.status:503,errorBody(e));else response.end();
-  if(!(e instanceof ApiError))console.error(JSON.stringify({event:'request_failed',code:String(e.code??'unknown').slice(0,50)}));
+  if(!(e instanceof ApiError))logRequestFailure(e,request);
  }
 });
 server.headersTimeout=15000;server.requestTimeout=120000;

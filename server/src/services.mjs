@@ -62,10 +62,11 @@ export class Services {
    if(result.status==='fulfilled'&&result.value)count++;
    else failed=true;
   }
-  if(ringing&&!count)throw new ApiError(503,'unavailable',failed
-   ?'Arama bildirimi gönderilemedi. Telefonun internetini ve bildirim iznini kontrol edin.'
-   :'Karşı telefonda uygulama kapalıyken arama alma izni açık değil.');
-  return {message:count?'Arama iletildi.':'Uygulama dışında arama alma ayarı açık değil; uygulama içinde arama bekleniyor.'};
+  if(ringing&&!count){
+   console.warn(JSON.stringify({event:'call_notification_unavailable',reason:failed?'push_failed':'no_enabled_device'}));
+   return {message:'Arama bildirimi kullanılamıyor; araman uygulama içinden sürdürülebilir.'};
+  }
+  return {message:count?'Arama bildirimi iletildi.':'Arama bildirimi gönderimi tamamlandı.'};
  }
  async notifyChatMessages(paths,auth,requestId){
   if(!auth.uid||!Array.isArray(paths))return;
@@ -134,7 +135,7 @@ export class Services {
      deviceId:str(permission,'deviceId'),volume:String(Math.max(0,Math.min(1,Number(permission.volume?.doubleValue??permission.volume?.integerValue??0.3)))),
     },android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}))count++;
     else failed=true;
-   }catch(error){failed=true;console.error(JSON.stringify({event:'wakeup_push_failed',code:String(error.code??'unknown').slice(0,50)}));}
+   }catch(error){failed=true;console.error(JSON.stringify({event:'wakeup_push_failed',code:String(error.code??error.cause?.code??error.name??'unknown').slice(0,50),msg:String(error.message??error).slice(0,120)}));}
   }
   if(!count)throw new ApiError(503,'unavailable',failed
    ?'Bildirim sunucusuna ulaşılamadı. Biraz sonra yeniden dene.'

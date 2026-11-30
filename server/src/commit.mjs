@@ -66,7 +66,7 @@ export async function commit(pool,body,auth){
    };
    for(const condition of body.conditions??[]){
     const row=await load(condition.path);
-    const permission=await db.query('SELECT neural.can_read($1,$2::jsonb,$3) AS allowed',
+    const permission=await db.query('SELECT neural.can_read($1::text,$2::jsonb,$3::text) AS allowed',
       [condition.path,row?JSON.stringify(row.document):null,auth.uid]);
     const knownMissing=!row&&/^(chats|voiceCalls)\/[^/]+$/.test(condition.path);
     const voiceSignaling=/^voiceCalls\/[^/]+(\/candidates\/[^/]+)?$/.test(condition.path);

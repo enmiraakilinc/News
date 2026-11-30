@@ -7,9 +7,10 @@ import '../pair/couple_service.dart';
 import 'chat_service.dart';
 
 class ChatOfflineCache {
-  // Isolate pre-Oracle/Firebase compatibility snapshots from the refreshed
-  // primary-source cache shipped with the 1.17.15 cutover.
-  static const _cacheDirectory = 'chat_cache_2116';
+  // Ignore legacy snapshots that had no freshness marker and could live forever.
+  static const _cacheDirectory = 'chat_cache_fresh_v3';
+  static const _cacheVersion = 1;
+  static const _maxAge = Duration(days: 7);
   static final _memory = <String, String>{};
   static final _timers = <String, Timer>{};
 
@@ -31,7 +32,18 @@ class ChatOfflineCache {
           (await file.exists() ? await file.readAsString() : null);
       if (text == null) return null;
       _memory[key] = text;
-      return jsonDecode(text);
+      final decoded = jsonDecode(text);
+      if (name == 'removed_conversations') return decoded;
+      if (decoded is! Map ||
+          decoded['version'] != _cacheVersion ||
+          decoded['savedAt'] is! int ||
+          decoded['data'] == null) {
+        return null;
+      }
+      final age =
+          DateTime.now().millisecondsSinceEpoch - (decoded['savedAt'] as int);
+      if (age < 0 || age > _maxAge.inMilliseconds) return null;
+      return decoded['data'];
     } catch (_) {
       return null;
     }
@@ -41,7 +53,14 @@ class ChatOfflineCache {
     try {
       final file = await _file(name);
       if (file == null) return;
-      final text = jsonEncode(value);
+      final stored = name == 'removed_conversations'
+          ? value
+          : {
+              'version': _cacheVersion,
+              'savedAt': DateTime.now().millisecondsSinceEpoch,
+              'data': value,
+            };
+      final text = jsonEncode(stored);
       if (_memory[file.path] == text) return;
       _memory[file.path] = text;
       _timers[file.path]?.cancel();

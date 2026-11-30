@@ -123,6 +123,7 @@ class ChatReadMemory {
 }
 
 class ChatService {
+  static const _primarySource = bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY');
   static final Map<String, Future<void>> _inflightSends = {};
   static final Map<String, DateTime> _recentSendAt = {};
   static Future<void> setTyping(String id, bool typing) async {
@@ -556,6 +557,7 @@ class ChatService {
         .collection('chats')
         .where('members', arrayContains: _uid)
         .snapshots()
+        .where((snapshot) => !_primarySource || !snapshot.metadata.isFromCache)
         .asyncMap((snapshot) async {
           final removed = await ChatOfflineCache.removedConversationIds();
           final result = snapshot.docs
@@ -568,13 +570,18 @@ class ChatService {
               a.updatedAt ?? DateTime(2000),
             ),
           );
-          ChatOfflineCache.saveConversations(result);
+          if (!snapshot.metadata.isFromCache) {
+            ChatOfflineCache.saveConversations(result);
+          }
           return result;
         }),
     cached: _cachedConversations,
   );
 
   static Future<List<Conversation>?> _cachedConversations() async {
+    // In the PostgreSQL-primary build, cached chat membership can resurrect a
+    // conversation deleted on the server. Wait for its authoritative query.
+    if (_primarySource) return null;
     final saved = await ChatOfflineCache.conversations();
     if (saved != null && saved.isNotEmpty) return saved;
     try {
@@ -669,7 +676,10 @@ class ChatService {
               .collection('messages')
               .orderBy('sentAt', descending: true)
               .limit(limit)
-              .snapshots(),
+              .snapshots()
+              .where(
+                (snapshot) => !_primarySource || !snapshot.metadata.isFromCache,
+              ),
           nextRefreshAt: (snapshot) {
             final now = DateTime.now();
             DateTime? next;
@@ -726,7 +736,9 @@ class ChatService {
               .whereType<ChatMessage>()
               .toList();
           result.sort((a, b) => b.sentAt.compareTo(a.sentAt));
-          ChatOfflineCache.saveMessages(id, result);
+          if (!snapshot.metadata.isFromCache) {
+            ChatOfflineCache.saveMessages(id, result);
+          }
           _markDelivered(id, result);
           return result;
         }),

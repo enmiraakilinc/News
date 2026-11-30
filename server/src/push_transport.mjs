@@ -8,5 +8,6 @@ export async function deliverPush(message,{fetcher=fetch,secret=process.env.NEUR
  const body=JSON.stringify({id:randomUUID(),message}),time=String(Date.now());
  const signature=createHmac('sha256',secret).update(time+'\n'+body).digest('hex');
  const response=await fetcher(target,{method:'POST',headers:{'content-type':'application/json','x-neural-time':time,'x-neural-signature':signature},body,signal:AbortSignal.timeout(10000)});
- return response.ok;
+ if(!response.ok){const err=new Error("push_http_"+response.status);err.code="http_"+response.status;throw err;}
+ return true;
 }
