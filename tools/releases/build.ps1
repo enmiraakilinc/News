@@ -1,4 +1,4 @@
-param([switch]$FirebaseReads, [switch]$PostgresPrimary)
+param([switch]$FirebaseReads, [switch]$PostgresPrimary = $true)
 $ErrorActionPreference = 'Stop'
 $workspaceRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $appPath = Join-Path $workspaceRoot 'flutter_application_1'
@@ -23,8 +23,11 @@ Push-Location -LiteralPath $appPath
 try {
     $buildArguments = @('build', 'apk', '--release', '--target-platform', 'android-arm64,android-x64', '--tree-shake-icons')
     if (!$FirebaseReads) { $buildArguments += '--dart-define=NEURAL_POSTGRES_READS=true' }
-    if ($PostgresPrimary) { $buildArguments += '--dart-define=NEURAL_POSTGRES_PRIMARY=true' }
-    if ($env:NEURAL_PUBLIC_URL) { $buildArguments += "--dart-define=NEURAL_PUBLIC_URL=$($env:NEURAL_PUBLIC_URL)" }
+    if ($PostgresPrimary) {
+        if (!$env:NEURAL_PUBLIC_URL) { throw 'NEURAL_PUBLIC_URL is required for PostgreSQL-primary builds.' }
+        $buildArguments += '--dart-define=NEURAL_POSTGRES_PRIMARY=true'
+        $buildArguments += "--dart-define=NEURAL_PUBLIC_URL=$($env:NEURAL_PUBLIC_URL)"
+    }
     & $flutterPath @buildArguments
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
     $builtApk = Join-Path $appPath 'build/app/outputs/flutter-apk/app-release.apk'
@@ -42,7 +45,7 @@ try {
     Copy-Item -LiteralPath $builtApk -Destination $outputApk
     $size = (Get-Item -LiteralPath $outputApk).Length
     $report = [ordered]@{version=$releaseVersion;code=[int]$releaseCode;filename=$filename;bytes=$size;MB=[Math]::Round($size/1000000,2);sha256=(Get-FileHash -LiteralPath $outputApk -Algorithm SHA256).Hash.ToLower();abi=@('arm64-v8a','x86_64');signingVerified=$true;debuggable=$false;published=$false;physicalDeviceTested=$false;postgresReadsPreferred=(!$FirebaseReads);dataWriteMode='firebase-compatibility-bridge'}
-    if ($PostgresPrimary) { $report.dataWriteMode = 'postgres-primary'; $report.postgresPrimary = $true; $report.primaryCutoverRequired = $true }
+    if ($PostgresPrimary) { $report.dataWriteMode = 'postgres-primary'; $report.postgresPrimary = $true; $report.primaryCutoverRequired = $false }
     $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $outputDir 'build-report.json') -Encoding UTF8
     Write-Output "Verified signed universal release (arm64-v8a, x86_64): $releaseVersion ($releaseCode), $($report.MB) MB. Publication pending."
 } finally {

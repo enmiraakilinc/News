@@ -552,61 +552,35 @@ class ChatService {
     await ChatOfflineCache.removeConversation(chatId);
   }
 
-  static Stream<List<Conversation>> conversations() => _ready(
-    () => _db
-        .collection('chats')
-        .where('members', arrayContains: _uid)
-        .snapshots()
-        .where((snapshot) => !_primarySource || !snapshot.metadata.isFromCache)
-        .asyncMap((snapshot) async {
-          final removed = await ChatOfflineCache.removedConversationIds();
-          final result = snapshot.docs
-              .map(_conversation)
-              .whereType<Conversation>()
-              .where((conversation) => !removed.contains(conversation.id))
-              .toList();
-          result.sort(
-            (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
-              a.updatedAt ?? DateTime(2000),
-            ),
-          );
-          if (!snapshot.metadata.isFromCache) {
-            ChatOfflineCache.saveConversations(result);
-          }
-          return result;
-        }),
-    cached: _cachedConversations,
-  );
-
-  static Future<List<Conversation>?> _cachedConversations() async {
-    // In the PostgreSQL-primary build, cached chat membership can resurrect a
-    // conversation deleted on the server. Wait for its authoritative query.
-    if (_primarySource) return null;
-    final saved = await ChatOfflineCache.conversations();
-    if (saved != null && saved.isNotEmpty) return saved;
-    try {
-      final snap = await _db
+  static Stream<List<Conversation>> conversations() {
+    if (!_primarySource) {
+      return Stream.error(
+        StateError('Sohbet listesi için PostgreSQL birincil modu gerekli.'),
+      );
+    }
+    return _ready(
+      () => _db
           .collection('chats')
           .where('members', arrayContains: _uid)
-          .limit(50)
-          .get()
-          .timeout(const Duration(seconds: 12));
-      final removed = await ChatOfflineCache.removedConversationIds();
-      final result = snap.docs
-          .map(_conversation)
-          .whereType<Conversation>()
-          .where((conversation) => !removed.contains(conversation.id))
-          .toList();
-      result.sort(
-        (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
-          a.updatedAt ?? DateTime(2000),
-        ),
-      );
-      ChatOfflineCache.saveConversations(result);
-      return result;
-    } catch (_) {
-      return saved;
-    }
+          .snapshots()
+          .where((snapshot) => !snapshot.metadata.isFromCache)
+          .asyncMap((snapshot) async {
+            final result = snapshot.docs
+                .map(_conversation)
+                .whereType<Conversation>()
+                .toList();
+            result.sort(
+              (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
+                a.updatedAt ?? DateTime(2000),
+              ),
+            );
+            if (!snapshot.metadata.isFromCache) {
+              ChatOfflineCache.saveConversations(result);
+            }
+            return result;
+          }),
+      // Never seed the chat list from a Firebase-era or app-level cache.
+    );
   }
 
   static Conversation? _conversation(
@@ -664,86 +638,90 @@ class ChatService {
     return ref.id;
   }
 
-  static Stream<List<ChatMessage>> messages(
-    String id, {
-    int limit = 200,
-  }) => _ready(
-    () =>
-        refreshStream(
-          _db
-              .collection('chats')
-              .doc(id)
-              .collection('messages')
-              .orderBy('sentAt', descending: true)
-              .limit(limit)
-              .snapshots()
-              .where(
-                (snapshot) => !_primarySource || !snapshot.metadata.isFromCache,
-              ),
-          nextRefreshAt: (snapshot) {
-            final now = DateTime.now();
-            DateTime? next;
-            for (final document in snapshot.docs) {
-              if (document.data()['scheduled'] == false) continue;
-              final date =
-                  (document.data()['openAt'] as Timestamp?)?.toDate() ??
-                  DateTime.now();
-              if (date.isAfter(now) && (next == null || date.isBefore(next))) {
-                next = date;
-              }
-            }
-            return next;
-          },
-        ).map((snapshot) {
-          final result = snapshot.docs
-              .where((doc) {
-                final hiddenFor = doc.data()['hiddenFor'];
-                return hiddenFor is! List ||
-                    !hiddenFor.whereType<String>().contains(_uid);
-              })
-              .map((doc) {
-                final data = doc.data();
-                if (data['sender'] is! String || data['text'] is! String) {
-                  return null;
+  static Stream<List<ChatMessage>> messages(String id, {int limit = 200}) {
+    if (!_primarySource) {
+      return Stream.error(
+        StateError('Mesajlar için PostgreSQL birincil modu gerekli.'),
+      );
+    }
+    return _ready(
+      () =>
+          refreshStream(
+            _db
+                .collection('chats')
+                .doc(id)
+                .collection('messages')
+                .orderBy('sentAt', descending: true)
+                .limit(limit)
+                .snapshots()
+                .where((snapshot) => !snapshot.metadata.isFromCache),
+            nextRefreshAt: (snapshot) {
+              final now = DateTime.now();
+              DateTime? next;
+              for (final document in snapshot.docs) {
+                if (document.data()['scheduled'] == false) continue;
+                final date =
+                    (document.data()['openAt'] as Timestamp?)?.toDate() ??
+                    DateTime.now();
+                if (date.isAfter(now) &&
+                    (next == null || date.isBefore(next))) {
+                  next = date;
                 }
-                final sent = data['sentAt'];
-                final open = data['openAt'];
-                final readBy = data['readBy'];
-                return ChatMessage(
-                  id: doc.id,
-                  reactions: _stringMap(data['reactions']),
-                  edited: data['editedAt'] != null,
-                  scheduled: data['scheduled'] != false,
-                  pending: doc.metadata.hasPendingWrites && sent == null,
-                  sender: data['sender'] as String,
-                  text: data['text'] as String,
-                  sentAt: sent is Timestamp
-                      ? sent.toDate()
-                      : open is Timestamp
-                      ? open.toDate()
-                      : DateTime.now(),
-                  openAt: open is Timestamp ? open.toDate() : DateTime.now(),
-                  replyTo: data['replyTo'] is String
-                      ? data['replyTo'] as String
-                      : null,
-                  readBy: readBy is List
-                      ? readBy.whereType<String>().toList()
-                      : const [],
-                  readAt: _timeMap(data['readAt']),
-                  deliveredAt: _timeMap(data['deliveredAt']),
-                );
-              })
-              .whereType<ChatMessage>()
-              .toList();
-          result.sort((a, b) => b.sentAt.compareTo(a.sentAt));
-          if (!snapshot.metadata.isFromCache) {
-            ChatOfflineCache.saveMessages(id, result);
-          }
-          _markDelivered(id, result);
-          return result;
-        }),
-    cached: () => ChatOfflineCache.messages(id),
-  );
+              }
+              return next;
+            },
+          ).map((snapshot) {
+            final result = snapshot.docs
+                .where((doc) {
+                  final hiddenFor = doc.data()['hiddenFor'];
+                  return hiddenFor is! List ||
+                      !hiddenFor.whereType<String>().contains(_uid);
+                })
+                .map((doc) {
+                  final data = doc.data();
+                  if (data['sender'] is! String || data['text'] is! String) {
+                    return null;
+                  }
+                  final sent = data['sentAt'];
+                  final open = data['openAt'];
+                  final readBy = data['readBy'];
+                  return ChatMessage(
+                    id: doc.id,
+                    reactions: _stringMap(data['reactions']),
+                    edited: data['editedAt'] != null,
+                    scheduled: data['scheduled'] != false,
+                    pending: doc.metadata.hasPendingWrites && sent == null,
+                    sender: data['sender'] as String,
+                    text: data['text'] as String,
+                    sentAt: sent is Timestamp
+                        ? sent.toDate()
+                        : open is Timestamp
+                        ? open.toDate()
+                        : DateTime.now(),
+                    openAt: open is Timestamp ? open.toDate() : DateTime.now(),
+                    replyTo: data['replyTo'] is String
+                        ? data['replyTo'] as String
+                        : null,
+                    readBy: readBy is List
+                        ? readBy.whereType<String>().toList()
+                        : const [],
+                    readAt: _timeMap(data['readAt']),
+                    deliveredAt: _timeMap(data['deliveredAt']),
+                  );
+                })
+                .whereType<ChatMessage>()
+                .toList();
+            result.sort((a, b) => b.sentAt.compareTo(a.sentAt));
+            if (!snapshot.metadata.isFromCache) {
+              ChatOfflineCache.saveMessages(id, result);
+            }
+            _markDelivered(id, result);
+            return result;
+          }),
+      // Avoid replaying old local messages before the authenticated Oracle
+      // watch has returned its current rows.
+    );
+  }
 
   static Future<void> send(
     String id,
