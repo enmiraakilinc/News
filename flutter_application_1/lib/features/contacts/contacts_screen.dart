@@ -777,6 +777,12 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   DateTime? _reconnectAt;
 
+  Timer? _errorReconnect;
+  void _scheduleErrorReconnect() {
+    if (_errorReconnect?.isActive == true) return;
+    _errorReconnect = Timer(const Duration(seconds: 5), _reconnect);
+  }
+
   void _reconnect() {
     if (!mounted) return;
     final now = DateTime.now();
@@ -801,11 +807,13 @@ class _ConversationScreenState extends State<ConversationScreen>
     WidgetsBinding.instance.removeObserver(this);
     ActiveConversation.liveRefresh.removeListener(_reconnect);
     unawaited(ActiveConversation.set(null));
+    _errorReconnect?.cancel();
     _listScroll.dispose();
     super.dispose();
   }
 
-  int _messageLimit = 100;
+  // Son 200 mesaj acilir ve telefona yazilir: internetsiz de gorunur.
+  int _messageLimit = 200;
   List<ChatMessage> _visibleMessages = [];
   final _listScroll = ScrollController();
   bool _showJumpDown = false;
@@ -966,9 +974,9 @@ class _ConversationScreenState extends State<ConversationScreen>
         final incoming = snapshot.data;
         if (incoming != null) _visibleMessages = incoming;
         final messages = incoming ?? _visibleMessages;
-        if (snapshot.hasError) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _reconnect());
-        }
+        // Hata olunca akisi her karede bastan kurmak ekrani surekli
+        // yeniden yukletiyordu; tek bir gecikmeli deneme yeterli.
+        if (snapshot.hasError) _scheduleErrorReconnect();
         if (snapshot.hasError && messages.isEmpty) {
           return SyncError(
             label: 'Sohbet',

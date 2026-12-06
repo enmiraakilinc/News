@@ -12,8 +12,12 @@ class AppSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Ayarlar')),
     body: ListView(
+      padding: const EdgeInsets.only(bottom: 24),
       children: [
+        const _SettingsHeader('Bildirimler'),
         const NotificationsPanel(),
+        const Divider(height: 24),
+        const _SettingsHeader('Uygulama'),
         const StorageStatusCard(),
         const UpdateCheckTile(),
         ListTile(
@@ -25,6 +29,22 @@ class AppSettingsScreen extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _SettingsHeader extends StatelessWidget {
+  const _SettingsHeader(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Text(
+      text.toUpperCase(),
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        color: Theme.of(context).colorScheme.primary,
+        letterSpacing: .8,
+      ),
     ),
   );
 }

@@ -1,7 +1,8 @@
 import 'package:flutter/services.dart';
 
-/// Android'de bütün uygulama ekranlarını FLAG_SECURE ile korur.
-/// Native pencere açılıştan itibaren korumalıdır; disable da korumayı korur.
+/// Android'de butun uygulama ekranlarini FLAG_SECURE ile korur: ekran goruntusu
+/// ve ekran kaydi siyah cikar, son kullanilanlar onizlemesi gizlenir.
+/// Koruma hicbir zaman kapanmaz; [disable] da korumayi yeniden uygular.
 class SecureScreen {
   static const MethodChannel _ch = MethodChannel('app/secure_screen');
 
@@ -11,9 +12,7 @@ class SecureScreen {
     } catch (_) {}
   }
 
-  static Future<void> disable() async {
-    try {
-      await _ch.invokeMethod('disable');
-    } catch (_) {}
-  }
+  /// Eski cagrilar icin kalir; korumayi kapatmaz, yeniden acar.
+  @Deprecated('Koruma kapatilamaz; enable() kullan.')
+  static Future<void> disable() => enable();
 }

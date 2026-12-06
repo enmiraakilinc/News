@@ -4,6 +4,7 @@ import '../news/news_screen.dart';
 import 'private_home.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
+import '../contacts/chat_presence.dart';
 import '../../core/theme/chat_theme.dart';
 
 import '../../app/app_runtime.dart';
@@ -28,6 +29,8 @@ class _EntryScreenState extends State<EntryScreen> {
     super.initState();
     _loadData();
     ChatThemes.load();
+    // Haber sayfasi acikken karsi taraf "Giriste" gorur.
+    ChatPresence.setEntry(true);
   }
 
   Future<void> _loadData() async {
@@ -64,6 +67,7 @@ class _EntryScreenState extends State<EntryScreen> {
         },
         onBack: () {
           _loadData();
+          ChatPresence.setEntry(true);
           setState(() => _counterOpen = false);
         },
       );
@@ -71,6 +75,7 @@ class _EntryScreenState extends State<EntryScreen> {
     return NewsScreen(
       onComment: (value) {
         if (value == _gercekSifre) {
+          ChatPresence.setEntry(false);
           setState(() => _counterOpen = true);
           return true;
         }

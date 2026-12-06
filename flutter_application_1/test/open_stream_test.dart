@@ -42,4 +42,47 @@ void main() {
     await subscription.cancel();
     await source.close();
   });
+
+  // Sohbet listesi ve mesajlar bu yolu kullanir: sunucu hazir olmadan yerel
+  // kopya gorunur, sunucu yaniti gelince yerine gecer.
+  test(
+    'Cached loader shows local data while the server is not ready',
+    () async {
+      final ready = Completer<void>();
+      final source = StreamController<String>();
+      final values = <String>[];
+      final subscription = openStreamAfter<String>(
+        () => ready.future,
+        () => source.stream,
+        cached: () async => 'yerel',
+      ).listen(values.add);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(values, ['yerel']);
+      ready.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      source.add('sunucu');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(values, ['yerel', 'sunucu']);
+      await subscription.cancel();
+      await source.close();
+    },
+  );
+
+  test('A transient error after cached data keeps the screen usable', () async {
+    final source = StreamController<String>();
+    final values = <String>[];
+    final errors = <Object>[];
+    final subscription = openStreamAfter<String>(
+      () async {},
+      () => source.stream,
+      cached: () async => 'yerel',
+    ).listen(values.add, onError: errors.add);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    source.addError(TimeoutException('yavas'));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(values, ['yerel']);
+    expect(errors, isEmpty);
+    await subscription.cancel();
+    await source.close();
+  });
 }

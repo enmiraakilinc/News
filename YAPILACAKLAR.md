@@ -1,6 +1,6 @@
 # Yapilacaklar
 
-Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi).
+Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonrasi isler eklendi).
 
 ## Tamamlananlar (1.18.2)
 
@@ -22,6 +22,99 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi).
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
 
+## Surum 1.18.3+2134 (2026-12-07)
+
+- [x] Sunucu deploy: `services.mjs` ve `presence.mjs`. Yedek: `/var/backups/neural-predeploy-20261207-000058.tgz`.
+  Servis `active`, `api_started`, ilk 3 dakikada hata yok.
+- [x] APK 1.18.3+2134 derlendi (46.6 MB, imza c9419e64..., sha256 fac5e9e8...), sunucuya aktarildi.
+- [x] Commit, GitHub push, release `v1.18.3`, guncelleme kaydi ve bildirimi (sonuc asagidaki ozette).
+- [ ] Telefonda deneme (asagidaki bolumlerdeki "telefonda denenecek" maddeleri), ozellikle ucak modu:
+  1. Internet acikken sohbeti ac, 1-2 dakika bekle (ekler arka planda iner; Wi-Fi'de video dahil).
+  2. Ucak modunu ac, uygulamayi tamamen kapatip yeniden ac.
+  3. Sohbette son 200 mesaj gorunmeli; foto, video, belge ve sesli mesaj acilmali.
+  4. Acilmayan varsa: tur (foto/video/ses/belge), boyut ve hata yazisini not et.
+
+## Telefon testi sonrasi (1.18.2) - kodda duzeltildi, telefonda denenecek
+
+Durum: duzeltmeler kodda, testler geciyor. Yeni APK ve deploy henuz yapilmadi.
+
+- [~] 1a. Ilk acilista hesap hata mesaji. Kesin metin bilinmiyor; iki guclu aday duzeltildi:
+  baslatma ekrani artik hata gostermiyor (asagida), gizli alana giriste calisan
+  "gizli kelimeyle giris" hazirligi hatasini ekrana basmiyor, sessizce yeniden deniyor.
+  Telefonda hala cikarsa mesajin tam metni gerekli.
+- [x] 1b. Yorum (PIN) sonrasi "Baslatma tamamlanamadi / Bildirimler olmadan devam et":
+  `StartupGate` hata/zaman asiminda artik uygulamayi acar, bildirim baslatmasini arka
+  planda yeniden dener; hesap degisiminde uygulama yeniden kurulsa da tekrar beklemez.
+- [x] 2. Sohbet hizi: sohbet listesi ve mesajlar hesaba ozel yerel onbellekten aninda
+  aciliyor, sunucu yaniti gelince yalnizca degisenler guncelleniyor. Hata gelince akisi
+  her karede bastan kuran dongu, 5 sn sonra tek denemeye cevrildi.
+- [x] 3a. Bildirimler: sunucu kaydinda bu hesabin sohbet cihaz kaydi 13 Kasim'dan kalmaydi;
+  21:29-21:33 bildirimleri olu token'a gitti (FCM 410). Duzeltmeler:
+  telefon kaydi her acilista ve uygulamaya donuste (10 dk'da bir) tazeliyor; sunucu en
+  yeni kaydi once deniyor, "kayitli degil" (404/410) token'lari bir daha denemiyor;
+  mesaj kanali yuksek oneme (`chat_messages_v3`) tasindi, ustte acilir ve cubuga duser.
+- [x] 3b. Titresim: push kaydi yalnizca "Mesaj bildirimleri" acikken yapiliyordu, bu yuzden
+  "Sadece titresim" hic tetiklenmiyordu. Kayit artik ikisinden biri acikken yapiliyor.
+- [x] 4a. Ligler sonrasi bosluk: "Kendi alanin" ekraninda Sohbetler tam genislikte,
+  diger dort ozellik bosluksuz 2x2 izgarada.
+- [x] 4b. Ayarlar: "Bildirimler" ve "Uygulama" basliklari; tek dokunusla tum bildirimleri
+  kapatan "Yalnizca alarm bildirimleri" en ustten bolum sonuna alindi ve onay soruyor.
+  Hicbir ayar silinmedi.
+- [x] 4c. Tarayici: geri tusu once sayfa gecmisinde geri gidiyor; tel/mailto/harita/uygulama
+  baglantilari telefonda aciliyor; tek sayfa sitelerde geri/ileri dugmeleri guncelleniyor;
+  indirme hata mesajlari sade.
+
+Deploy gerektirenler: `server/src/services.mjs` (cihaz siralama, olu token atlama).
+
+## Son gorulme ve durum etiketleri - kodda duzeltildi, telefonda denenecek
+
+- [x] "Oyunda" takili kalma: etiket oyun adini canli akisin (gecikebilen) kaydindan,
+  cevrimici bilgisini en yeni sunucu kaydindan okuyordu. Artik ikisi de ayni, en yeni
+  kayittan aliniyor; cevrimici degilse oyun adi hic gosterilmiyor.
+- [x] Gec guncellenme: sunucu son 30 sn icinde yazilmis kaydi atladigi icin kayit ~40 sn'de bir
+  tazeleniyordu (cevrimici esigi 45 sn). Esik 15 sn'ye indi, kayit her 20 sn'de tazeleniyor.
+  Karsi taraftaki etiket de artik 20 sn'de bir sunucudan okunuyor.
+- [x] Haber sayfasindayken durum "Giriste" gorunuyor; oyun acilirsa oyun adi once gelir.
+- [x] Testler: `test/presence_label_test.dart` (Cevrimici, Giriste, oyunlar, bilinmeyen etkinlik,
+  eski kayit, son gorulme) ve `server/test/presence.test.mjs`.
+
+Deploy gerektirenler: `server/src/presence.mjs` ("Giriste" izni, 15 sn esik). Bu dosya yeni
+APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
+
+## Genel kontrol (sohbet, karsilastirma, tarayici, ekran koruma) - tamamlandi
+
+- [x] Sohbet sunucu tarafi olculdu: son 100 mesaj ~110 KB, sorgu ~11 ms. Gec acilmanin nedeni
+  telefonun onbellegi kullanmamasiydi (duzeltildi). Onbellekle acilis ve "onbellekten sonra
+  gelen gecici hata ekrani bozmaz" davranisi icin yeni testler eklendi (`open_stream_test.dart`).
+- [x] melek_daisy / melekim: 5 sohbetin (2 ortak) kayitlari saglam; baslik, uyeler ve adlar
+  dogru, gizlenmeye yol acacak eksik alan yok. Iletim ve bildirim sorunu olu cihaz kaydiydi
+  (onceki turda duzeltildi; sunucu deploy'u gerekiyor).
+- [x] Karsilastirma: cevrimici penceresi 45 sn'den 60 sn'ye cikti (referansta 120 sn); tek
+  geciken sinyal durumu "Az once"ye dusurmez.
+- [x] Tarayici ve `BrowserFilesBridge.kt`: indirme yalnizca uygulama klasorunden ve 200 MB ile
+  sinirli paylasiliyor, APK kurulumu izin kontrolu yapiyor. Sorun yok.
+- [x] Ekran goruntusu / kayit engelleme: uc etkinligin ucu de korumali, korumayi kaldiran kod
+  yok, tarayici ayni pencerede oldugu icin korumali. `test/screen_protection_test.dart` bunu
+  sabitliyor.
+- [ ] Onay bekliyor: `BrowserFilesBridge.kt` icindeki PDF gosterici (pdfPageCount/renderPdfPage)
+  artik hicbir yerden cagrilmiyor (onu kullanan ekran onceden silinmis). Silinirse bir sey
+  bozulmaz; istenirse tarayicida indirilen PDF'leri uygulama icinde gostermek icin yeniden
+  baglanabilir.
+
+## PDF, ekran koruma, internetsiz 200 mesaj - kodda yapildi, telefonda denenecek
+
+- [x] PDF: `pdf_viewer_screen.dart` eklendi; tarayicida indirilen PDF uygulama icinde aciliyor
+  (Android PdfRenderer, `BrowserFilesBridge.kt`). Testli.
+- [x] Ekran koruma: `SecureScreen.disable()` artik korumayi yeniden aciyor, tek cagrisi enable oldu;
+  testler kapatma/atlama yolu olmadigini dogruluyor.
+- [x] Internetsiz: sohbet son 200 mesajla aciliyor ve onbellege yaziliyor; sesli mesajlar da sifreli
+  saklaniyor; internet yokken suresi dolmamis yerel kopya oynatiliyor; son 200 mesajin ekleri
+  arka planda indiriliyor (Wi-Fi 25 MB'a kadar video dahil, mobil veride 5 MB'a kadar foto/ses/belge);
+  disk sifrelemesi ayri is parcaciginda.
+- [x] Kotlin derlemesi (yeni `app/network` kanali) basarili; sunucu testleri 71/71.
+- [x] Bekleme surelerinin aciklamasi kullaniciya raporlandi.
+- [ ] Telefonda internetsiz deneme (ucak modu: son 200 mesaj, foto, video, belge, sesli mesaj).
+
 ## Acik isler
 
 - [ ] Yeni surumu gercek telefonda dene: indirilebilir/indirilemez gonderim,
@@ -37,5 +130,8 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi).
   ve PC ajani baglantisi buradan dogrulanamadi (gizli anahtarlar Cloudflare'da).
 - [ ] Yayin araclari (`tools/releases/build.ps1`, `publish.py`) Windows'a gore yazili;
   Linux'ta derleme elle yapildi. Istenirse Linux surumu yazilabilir.
+- [ ] Canli `neural-wakeup` Worker, depodaki `free-wakeup-worker` kodundan farkli (canli surum
+  FCM hatalarini kod olarak donduruyor, depodaki donmuyor). Depodaki kod deploy edilmeden
+  once canli surumle esitlenmeli, yoksa geri gidis olur.
 - [ ] Cloudflare (wrangler) oturumunda `billing:write` izni eksik uyarisi var;
   is engellemiyor, istenirse `wrangler login` ile yenilenir.

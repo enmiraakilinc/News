@@ -265,6 +265,17 @@ class MainActivity : FlutterActivity() {
         CallRingtone.attach(this, flutterEngine)
         AudioFilesBridge.attach(this, flutterEngine)
         BrowserFilesBridge.attach(this, flutterEngine)
+        // Internetsiz kullanim icin onceden indirme: mobil veride (olculu baglanti)
+        // yalnizca kucuk ekler indirilir.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/network")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "metered") {
+                    val manager = getSystemService(android.net.ConnectivityManager::class.java)
+                    result.success(manager?.isActiveNetworkMetered ?: true)
+                } else {
+                    result.notImplemented()
+                }
+            }
         MicrophoneSessionBridge.attach(this, flutterEngine)
         val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/voice_call")
         VoiceCallBridge.channel = voiceChannel

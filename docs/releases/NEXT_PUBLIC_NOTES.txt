@@ -1,5 +1,6 @@
-• Fotoğraf ve videolar "indirilebilir" veya "indirilemez" olarak gönderilebilir; her indirme gönderenden ayrıca izin ister.
-• Eklerin süresi "Sınırsız" olarak uzatılabilir; ek sınırı 100 MB oldu.
-• Ders notları daha hızlı ve doğrudan açılır.
-• Sohbette "en yeni mesajlara in" düğmesi eklendi.
-• Mors titreşimi yalnızca titreşim olarak çalışır; bildirim ayarları düzenlendi.
+• Sohbetler daha hızlı açılır; son 200 mesaj ve ekleri (fotoğraf, video, belge, sesli mesaj) internet yokken de görülebilir.
+• Mesaj bildirimleri daha hızlı gelir, titreşir; mors bildirimi sohbet bildirimleri kapalıyken de çalışır.
+• Son görülme daha doğru; oyundan çıkınca durum düzelir, haber sayfasındayken "Giriste" görünür.
+• Tarayıcıda indirilen PDF uygulama içinde açılır; geri tuşu sayfada geri gider.
+• Açılıştaki hata mesajları kaldırıldı; ayarlar menüsü düzenlendi.
+• Ekran görüntüsü ve ekran kaydı koruması her ekranda her zaman açık.

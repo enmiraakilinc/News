@@ -21,7 +21,6 @@ import '../../core/theme/app_theme.dart';
 import '../wishes/wishes_screen.dart';
 import '../pair/badge_service.dart';
 import '../../core/utils/sync_state.dart';
-import '../../core/utils/user_errors.dart';
 import '../chat/chat_unread.dart';
 import '../settings/app_settings_screen.dart';
 import '../study/course_screen.dart';
@@ -116,7 +115,8 @@ class _CounterScreenState extends State<CounterScreen> {
     // Bu ekranda doğrudan listelenen bölümler (gizli resimler, notlar)
     // görülmüş sayılır — rozetleri bir sonraki girişte temiz olsun.
     BadgeService.markSeenWith(_sayimlar, const [kNotifHidden, kNotifNotes]);
-    SecureScreen.disable(); // Android'de uygulama genelindeki koruma devam eder
+    // Ekran korumasi hicbir zaman kapanmaz (bkz. SecureScreen).
+    SecureScreen.enable();
     super.dispose();
   }
 
@@ -222,13 +222,9 @@ class _CounterScreenState extends State<CounterScreen> {
         );
       }
     } catch (error) {
-      if (!mounted) return;
-      showUserError(
-        context,
-        error,
-        fallback:
-            'Gizli kelimeyle yeniden giriş hazırlanamadı. Bu bölüme tekrar girerek yeniden dene.',
-      );
+      // Arka plan hazirligidir; kullaniciyi hata mesajiyla durdurmaz. Bir
+      // sonraki giriste kendiliginden yeniden denenir.
+      debugPrint('Secret login preparation will retry: $error');
     }
   }
 
@@ -979,6 +975,18 @@ class _CounterScreenState extends State<CounterScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               const SizedBox(height: 8),
+              // Ligler kaldirilinca izgarada bos hucre kalmisti: Sohbetler
+              // tam genislikte, diger dort ozellik esit 2x2 izgarada.
+              SizedBox(
+                height: 64,
+                child: _ozellikKart(
+                  "💬",
+                  "Sohbetler",
+                  const ContactsScreen(),
+                  kNotifLetters,
+                ),
+              ),
+              const SizedBox(height: 10),
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,
@@ -987,12 +995,6 @@ class _CounterScreenState extends State<CounterScreen> {
                 crossAxisSpacing: 10,
                 childAspectRatio: 2.4,
                 children: [
-                  _ozellikKart(
-                    "💬",
-                    "Sohbetler",
-                    const ContactsScreen(),
-                    kNotifLetters,
-                  ),
                   _ozellikKart(
                     "🗓️",
                     "Sayaç",
@@ -1004,32 +1006,16 @@ class _CounterScreenState extends State<CounterScreen> {
                     const QuestionScreen(),
                     kNotifQuestions,
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 72,
-                      child: _ozellikKart(
-                        '🌠',
-                        'Ortak Dilekler',
-                        const WishesScreen(),
-                        kNotifWishes,
-                      ),
-                    ),
+                  _ozellikKart(
+                    '🌠',
+                    'Ortak Dilekler',
+                    const WishesScreen(),
+                    kNotifWishes,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SizedBox(
-                      height: 72,
-                      child: _ozellikKart(
-                        '📚',
-                        'Ders Notları',
-                        const SharedCoursesScreen(),
-                      ),
-                    ),
+                  _ozellikKart(
+                    '📚',
+                    'Ders Notları',
+                    const SharedCoursesScreen(),
                   ),
                 ],
               ),

@@ -126,7 +126,7 @@ class ContentNotificationSettings extends StatelessWidget {
 }
 
 /// Mesaj bildirimleri arama ve uyandirmadan ayri tutulur: kendi anahtari,
-/// kendi Android kanali (chat_messages_v2) ve kendi yazisi vardir.
+/// kendi Android kanali (chat_messages_v3) ve kendi yazisi vardir.
 class MessageNotificationSettings extends StatelessWidget {
   const MessageNotificationSettings({super.key});
   @override
@@ -236,7 +236,9 @@ Future<void> setChatNotifications(bool value) async {
     await FlutterLocalNotificationsPlugin().cancel(kNotifChats.id);
   }
   // Sunucu kaydı arka planda yapılır; yavaşlığı ayarı geri çevirmez.
-  ChatNotificationService.sync(value).catchError((Object error) {
+  ChatNotificationService.sync(
+    value || await morseVibrationEnabled(),
+  ).catchError((Object error) {
     debugPrint('Chat notification device sync failed: $error');
   });
 }
@@ -272,6 +274,12 @@ class _MorseNotificationSwitchState extends State<MorseNotificationSwitch> {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setBool(kMorseVibrationKey, value);
             if (mounted) setState(() => _enabled = value);
+            // Titresim push ile gelir: cihaz kaydi buna gore acilir/kapanir.
+            ChatNotificationService.sync(
+              value || await chatNotificationsEnabled(),
+            ).catchError((Object error) {
+              debugPrint('Chat notification device sync failed: $error');
+            });
             if (value) await playMorseVibration();
           },
   );

@@ -54,7 +54,7 @@ void main() {
       expect(find.text('Defne'), findsOneWidget);
       expect(listens, 1);
       // Finish the real badge's Firebase readiness timeout while still mounted.
-      await tester.pump(const Duration(seconds: 21));
+      await tester.pump(const Duration(seconds: 24));
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(stream.close);
     },
@@ -89,7 +89,7 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
-    await tester.pump(const Duration(seconds: 21));
+    await tester.pump(const Duration(seconds: 24));
     await tester.pumpWidget(const SizedBox());
   });
   for (final video in [false, true]) {

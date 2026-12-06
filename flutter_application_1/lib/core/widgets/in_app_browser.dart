@@ -6,8 +6,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../security/secure_screen.dart';
+import 'pdf_viewer_screen.dart';
+import '../utils/user_errors.dart';
 
 Future<bool> openInAppBrowser(BuildContext context, Uri uri) async {
   if ((uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
@@ -229,8 +232,22 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
         NavigationDelegate(
           onNavigationRequest: (request) async {
             final uri = Uri.tryParse(request.url);
-            if (uri == null ||
-                uri.host.isEmpty ||
+            if (uri == null) return NavigationDecision.prevent;
+            // Telefon, e-posta, harita ve uygulama baglantilari sessizce
+            // engelleniyordu; yalnizca kullanici dokununca telefonda acilir.
+            if (const {
+                  'tel',
+                  'mailto',
+                  'sms',
+                  'geo',
+                  'market',
+                  'intent',
+                }.contains(uri.scheme) &&
+                request.isMainFrame) {
+              unawaited(_openExternal(uri));
+              return NavigationDecision.prevent;
+            }
+            if (uri.host.isEmpty ||
                 (uri.scheme != 'https' && uri.scheme != 'http')) {
               return NavigationDecision.prevent;
             }
@@ -265,6 +282,8 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
                 _address.text = uri.toString();
               });
             SecureScreen.enable();
+            // Tek sayfa uygulamalarda gecmis sayfa yuklenmeden degisir.
+            unawaited(_refreshNav());
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && mounted) {
@@ -284,6 +303,31 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
       });
     } else {
       unawaited(_controller.loadRequest(widget.uri));
+    }
+  }
+
+  Future<void> _openExternal(Uri uri) async {
+    final target = uri;
+    if (uri.scheme == 'intent') {
+      // intent://...#Intent;...;S.browser_fallback_url=...;end
+      final fallback = RegExp(
+        r'S\.browser_fallback_url=([^;]+)',
+      ).firstMatch(uri.toString())?.group(1);
+      final web = fallback == null
+          ? null
+          : Uri.tryParse(Uri.decodeComponent(fallback));
+      if (web != null && (web.scheme == 'https' || web.scheme == 'http')) {
+        await _controller.loadRequest(web);
+        return;
+      }
+    }
+    try {
+      if (await launchUrl(target, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bu bağlantıyı açacak uygulama yok.')),
+      );
     }
   }
 
@@ -311,9 +355,16 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     }
   }
 
-  /// İndirilen dosyayı açar: APK ise Android Paket Yükleyici, değilse
-  /// telefonun "başka uygulamayla aç / paylaş" penceresi.
+  /// İndirilen dosyayı açar: PDF uygulama içinde gösterilir, APK Android
+  /// Paket Yükleyici ile, diğerleri "başka uygulamayla aç / paylaş" ile.
   Future<void> _openDownloaded(File file) async {
+    if (file.path.toLowerCase().endsWith('.pdf')) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => PdfViewerScreen(file: file)),
+      );
+      await SecureScreen.enable();
+      return;
+    }
     final apk = file.path.toLowerCase().endsWith('.apk');
     try {
       await _browserFilesChannel.invokeMethod<void>(
@@ -388,7 +439,11 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İndirme isteği okunamadı: $error')),
+          SnackBar(
+            content: Text(
+              userError(error, fallback: 'İndirme isteği okunamadı.'),
+            ),
+          ),
         );
       }
     }
@@ -500,6 +555,8 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
             action: SnackBarAction(
               label: destination.path.toLowerCase().endsWith('.apk')
                   ? 'Kur'
+                  : destination.path.toLowerCase().endsWith('.pdf')
+                  ? 'Göster'
                   : 'Aç',
               onPressed: () {
                 messenger.hideCurrentSnackBar();
@@ -510,6 +567,11 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
             dismissDirection: DismissDirection.horizontal,
           ),
         );
+        // PDF'e dokunan kullanici onu gormek ister: hemen uygulama icinde ac.
+        if (destination.path.toLowerCase().endsWith('.pdf')) {
+          messenger.hideCurrentSnackBar();
+          unawaited(_openDownloaded(destination));
+        }
       }
     } catch (error) {
       if (partial != null && await partial.exists()) {
@@ -522,7 +584,11 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
-            content: Text('İndirme yapılamadı: $error'),
+            content: Text(
+              error is HttpException
+                  ? 'İndirme yapılamadı: ${error.message}'
+                  : userError(error, fallback: 'İndirme yapılamadı.'),
+            ),
             duration: const Duration(seconds: 4),
             dismissDirection: DismissDirection.horizontal,
           ),
@@ -600,8 +666,21 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     super.dispose();
   }
 
+  // Telefonun geri tusu once sayfa gecmisinde geri gider, gecmis bitince
+  // tarayiciyi kapatir (onceden dogrudan kapatiyordu).
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_canBack,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop || !_canBack) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      await _controller.goBack();
+      await _refreshNav();
+    },
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
         _platformName(_current),

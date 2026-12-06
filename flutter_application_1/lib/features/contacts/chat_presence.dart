@@ -3,14 +3,33 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../chat/chat_notification_service.dart';
 import '../pair/couple_service.dart';
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
     show FirebaseFirestorePlatform;
 import '../../core/data/oracle_firestore_bridge.dart';
 
+/// Haber (giris) sayfasindayken gosterilen durum. Sunucuda oyun adlariyla
+/// ayni alanda tutulur.
+const kEntryActivity = 'Giriste';
+const kGameActivities = {'Sudoku', '15 Taş', 'Block Blast'};
+
 class ChatPresence {
   static final changes = ValueNotifier<int>(0);
   static final activity = ValueNotifier<String?>(null);
+
+  /// Uygulama on plandayken kullanici haber sayfasinda mi?
+  static final onEntry = ValueNotifier<bool>(false);
+
+  /// Oyun her zaman once gelir (oyunlar haber menusunden de acilir).
+  static String? get currentActivity =>
+      activity.value ?? (onEntry.value ? kEntryActivity : null);
+
+  static void setEntry(bool value) {
+    if (onEntry.value == value) return;
+    onEntry.value = value;
+  }
+
   static int _sessions = 0;
   static Future<void> _recordQueue = Future<void>.value();
 
@@ -23,8 +42,7 @@ class ChatPresence {
   }
 
   static void setActivity(String? game) {
-    if (game != null &&
-        !const {'Sudoku', '15 Taş', 'Block Blast'}.contains(game)) {
+    if (game != null && !kGameActivities.contains(game)) {
       throw ArgumentError.value(game, 'game', 'Oyun etkinliği geçersiz.');
     }
     activity.value = game;
@@ -32,7 +50,9 @@ class ChatPresence {
     if (_sessions == 0 &&
         (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
       unawaited(
-        recordQueued(online: true, game: game).catchError((Object error) {
+        recordQueued(online: true, game: currentActivity).catchError((
+          Object error,
+        ) {
           debugPrint('Chat game presence update failed: $error');
         }),
       );
@@ -155,6 +175,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     ChatPresence.changes.addListener(_refresh);
     ChatPresence.activity.addListener(_refresh);
+    ChatPresence.onEntry.addListener(_refresh);
     unawaited(_watchAuth());
     _refresh();
   }
@@ -185,7 +206,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
     try {
       await ChatPresence.recordQueued(
         online: online,
-        game: online ? ChatPresence.activity.value : null,
+        game: online ? ChatPresence.currentActivity : null,
       );
     } catch (error) {
       debugPrint('Chat presence update failed: $error');
@@ -196,6 +217,9 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     if (!_foreground) unawaited(_record(online: false));
+    if (_foreground) {
+      unawaited(ChatNotificationService.refresh().catchError((Object _) {}));
+    }
     _refresh();
   }
 
@@ -205,6 +229,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
     _authChanges?.cancel();
     ChatPresence.changes.removeListener(_refresh);
     ChatPresence.activity.removeListener(_refresh);
+    ChatPresence.onEntry.removeListener(_refresh);
     WidgetsBinding.instance.removeObserver(this);
     ChatPresence._sessions--;
     unawaited(_record(online: false));
@@ -234,14 +259,23 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
   Timer? _clock;
   DateTime? _seenAt;
   bool _online = false;
+  String? _activity;
   String? _peerId;
+  int _ticks = 0;
   @override
   void initState() {
     super.initState();
     ChatPresence.changes.addListener(_onPresence);
     _listen();
+    // Saat 5 sn'de bir yazilir; karsi tarafin kaydi 20 sn'de bir sunucudan
+    // tazelenir (yalnizca degisiklik bildirimine guvenmek gecikmeye yol aciyordu).
     _clock = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (++_ticks % 4 == 0) {
+        final peer = _peerId ?? widget.peer;
+        if (peer != null) unawaited(_refreshFromServer(peer));
+      }
+      setState(() {});
     });
   }
 
@@ -289,12 +323,17 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
     if (data == null || data['enabled'] != true) {
       _seenAt = null;
       _online = false;
+      _activity = null;
       return;
     }
     final next = presenceInstant(data['lastSeenAt']);
+    // Durum ve etkinlik hep ayni (en yeni) kayittan alinir; eski bir akis
+    // kaydi "oynuyor" yazisini geri getiremez.
     if (next != null && (_seenAt == null || !next.isBefore(_seenAt!))) {
       _seenAt = next;
       _online = data['online'] == true;
+      final game = data['game'];
+      _activity = game is String ? game : null;
     }
   }
 
@@ -329,32 +368,31 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-    stream: _stream,
-    builder: (context, snapshot) {
-      _apply(snapshot.data?.data());
-      final now = DateTime.now();
-      final date = _seenAt;
-      final online = _online && isPresenceOnline(date, now: now);
-      final game = online ? (snapshot.data?.data()?['game'] as String?) : null;
-      final text = online
-          ? game == null
-                ? 'Çevrimiçi'
-                : '$game oynuyor'
-          : formatLastSeen(date, now: now) ?? widget.fallback;
-      return Tooltip(
-        message: text,
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.normal),
-        ),
+  Widget build(BuildContext context) =>
+      StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          _apply(snapshot.data?.data());
+          final text = presenceLabel(
+            online: _online,
+            seenAt: _seenAt,
+            activity: _activity,
+            fallback: widget.fallback,
+          );
+          return Tooltip(
+            message: text,
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.normal,
+              ),
+            ),
+          );
+        },
       );
-    },
-  );
 }
 
 String? formatLastSeen(DateTime? date, {DateTime? now}) {
@@ -396,11 +434,32 @@ DateTime? presenceInstant(Object? stamp) {
   return null;
 }
 
+/// Durum etiketi: cevrimici degilse son gorulme, cevrimiciyse etkinlik.
+String presenceLabel({
+  required bool online,
+  required DateTime? seenAt,
+  required String? activity,
+  required String fallback,
+  DateTime? now,
+}) {
+  final current = now ?? DateTime.now();
+  if (online && isPresenceOnline(seenAt, now: current)) {
+    if (activity == kEntryActivity) return kEntryActivity;
+    if (activity != null && kGameActivities.contains(activity)) {
+      return '$activity oynuyor';
+    }
+    return 'Çevrimiçi';
+  }
+  return formatLastSeen(seenAt, now: current) ?? fallback;
+}
+
 bool isPresenceOnline(DateTime? date, {DateTime? now}) {
   if (date == null) return false;
   final local = date.isUtc ? date.toLocal() : date;
   final age = (now ?? DateTime.now()).difference(local);
-  return !age.isNegative && age < const Duration(seconds: 45);
+  // 20 sn'lik uc sinyal: tek bir geciken sinyal durumu "Az once"ye dusurmez.
+  // Arka plana gecince cevrimdisi zaten aninda yazilir.
+  return !age.isNegative && age < const Duration(seconds: 60);
 }
 
 class ChatTypingLabel extends StatelessWidget {

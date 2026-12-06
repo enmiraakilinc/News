@@ -507,14 +507,36 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
     }
   }
 
+  // Tek dokunusla tum bildirimleri kapattigi icin once sorar; listenin en
+  // ustunde yanlislikla basiliyordu, artik bolumun sonunda.
+  Future<void> _confirmAlarmOnly() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yalnızca alarm bildirimleri'),
+        content: const Text(
+          'Mesaj, arama ve diğer içerik bildirimleri kapanır; yalnızca alarm '
+          '/ uyandırma bildirimleri açık kalır. İstediğin zaman buradan '
+          'tek tek yeniden açabilirsin.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Uygula'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _alarmOnly();
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      TextButton.icon(
-        onPressed: _busy ? null : _alarmOnly,
-        icon: const Icon(Icons.alarm),
-        label: const Text('Yalnızca alarm bildirimleri'),
-      ),
       KeyedSubtree(
         key: ValueKey(_revision),
         child: const Column(
@@ -532,6 +554,18 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
             ),
           ],
         ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.alarm),
+        title: const Text('Yalnızca alarm bildirimleri'),
+        subtitle: const Text('Diğer tüm bildirimleri tek seferde kapatır.'),
+        trailing: _busy
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.chevron_right),
+        onTap: _busy ? null : _confirmAlarmOnly,
       ),
     ],
   );

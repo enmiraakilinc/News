@@ -16,7 +16,7 @@ export function loginEmailKey(value){
  return text;
 }
 export class Services {
- constructor(pool,{push=deliverPush}={}){this.store=new ServiceStore(pool);this.push=push;}
+ constructor(pool,{push=deliverPush}={}){this.store=new ServiceStore(pool);this.push=push;this.deadTokens=new Set();}
  async account(body,auth,ip){
   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
   const login=typeof body.login==='string'?body.login.trim():'';
@@ -91,7 +91,11 @@ export class Services {
     }));
     let registered=0;
     for(const {recipientUid,devices} of recipientDevices){
-     for(const device of devices.filter(d=>str(d,'token')).slice(0,5)){
+     // En yeni kayitlar once denenir; FCM'in "kayitli degil" dedigi eski
+     // token'lar bu surec boyunca bir daha denenmez.
+     const fresh=devices.filter(d=>str(d,'token')&&!this.deadTokens.has(str(d,'token')))
+      .sort((a,b)=>String(b.updatedAt?.timestampValue??'').localeCompare(String(a.updatedAt?.timestampValue??'')));
+     for(const device of fresh.slice(0,5)){
       targets.push({token:str(device,'token'),recipientUid,chatId,messageId});
       registered++;
      }
@@ -108,8 +112,15 @@ export class Services {
     data:{type:'chat',recipientUid:target.recipientUid,chatId:target.chatId,messageId:target.messageId,eventId:requestId+'_'+target.messageId},
     android:{priority:'HIGH',ttl:'60s'},
    })));
-   for(const result of results)if(result.status==='rejected'||!result.value)
-    console.error(JSON.stringify({event:'chat_notification_push_failed',code:String(result.reason?.code??result.reason?.message??'unavailable').slice(0,60)}));
+   results.forEach((result,i)=>{
+    if(result.status!=='rejected'&&result.value)return;
+    const code=String(result.reason?.code??result.reason?.message??'unavailable').slice(0,60);
+    if(code==='http_404'||code==='http_410'){
+     if(this.deadTokens.size>5000)this.deadTokens.clear();
+     this.deadTokens.add(batch[i].token);
+    }
+    console.error(JSON.stringify({event:'chat_notification_push_failed',code}));
+   });
   }
  }
  async nudge(path,body,auth,{scheduled=false}={}){

@@ -47,6 +47,26 @@ class ChatNotificationService {
     });
   }
 
+  /// Sohbet push'u, mesaj bildirimi veya "Sadece titresim" acikken gerekir.
+  /// Titresim de push ile tetiklendigi icin kayit yalnizca ikisi de kapaliyken
+  /// silinir; gosterip gostermemeye telefondaki ayar karar verir.
+  static Future<bool> pushWanted() async =>
+      await chatNotificationsEnabled() || await morseVibrationEnabled();
+
+  /// Uygulama on plana donunce kaydi tazeler: token degistiyse veya onceki
+  /// kayit sunucuya ulasmadiysa bildirimler uygulamaya girmeden de gelir.
+  static DateTime? _lastRefresh;
+  static Future<void> refresh() async {
+    final now = DateTime.now();
+    if (_lastRefresh != null &&
+        now.difference(_lastRefresh!) < const Duration(minutes: 10)) {
+      return;
+    }
+    _lastRefresh = now;
+    _registeredFor = null;
+    await ensureRegistered();
+  }
+
   /// Oturum açılınca veya ilk deneme başarısız olunca bildirim kaydını
   /// sessizce yeniden dener; uygulamayı yeniden başlatmak gerekmez.
   static Future<void> ensureRegistered() async {
@@ -54,7 +74,7 @@ class ChatNotificationService {
     if (_syncing || uid == null || uid == _registeredFor) return;
     _syncing = true;
     try {
-      await sync(await chatNotificationsEnabled());
+      await sync(await pushWanted());
     } catch (error) {
       debugPrint('Chat notification registration retry failed: $error');
       _scheduleRetry(uid);

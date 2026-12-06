@@ -108,3 +108,25 @@ test('an unreadable message document is reported instead of silently skipped',as
  }
  assert.equal(warns.filter(warn=>warn.includes('chat_notification_message_unreadable')).length,1);
 });
+
+test('newest chat devices first and unregistered tokens are skipped afterwards',async()=>{
+ const sent=[];
+ const service=new Services({}, {push:async message=>{
+  sent.push(message.token);
+  if(message.token.startsWith('dead'))throw Object.assign(new Error('push_http_410'),{code:'http_410'});
+  return true;
+ }});
+ const device=(token,at)=>({token:encoded(token),updatedAt:{timestampValue:at}});
+ service.store={
+  get:async path=>path==='chats/direct'?chat:{scheduled:{booleanValue:false}},
+  list:async()=>[device('dead-token-old-123456789','2026-11-13T22:15:13Z'),device('live-token-new-123456789','2026-12-06T18:30:00Z')],
+ };
+ const errors=console.error;console.error=()=>{};
+ try{
+  await service.notifyChatMessages(['chats/direct/messages/a'],{uid:'sender'},'r1');
+  assert.deepEqual(sent,['live-token-new-123456789','dead-token-old-123456789']);
+  sent.length=0;
+  await service.notifyChatMessages(['chats/direct/messages/b'],{uid:'sender'},'r2');
+  assert.deepEqual(sent,['live-token-new-123456789']);
+ }finally{console.error=errors;}
+});

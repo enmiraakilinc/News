@@ -89,8 +89,11 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // v2 "varsayilan" onemdeydi: ustte acilmiyor, bazi telefonlarda sessizce
+            // listeye dusuyordu. Kanal onemi sonradan degistirilemedigi icin yeni kanal.
+            manager.deleteNotificationChannel("chat_messages_v2")
             manager.createNotificationChannel(
-                NotificationChannel("chat_messages_v2", "Mesajlar", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel("chat_messages_v3", "Mesajlar", NotificationManager.IMPORTANCE_HIGH).apply {
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 250, 150, 250)
                 }
@@ -107,13 +110,15 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, "chat_messages_v2")
+        val notification = NotificationCompat.Builder(this, "chat_messages_v3")
             .setSmallIcon(R.mipmap.ic_neural)
             .setContentTitle("Yeni mesaj")
             .setContentText(body)
             .setContentIntent(openApp)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setVibrate(longArrayOf(0, 250, 150, 250))
             .build()
         NotificationManagerCompat.from(this).notify(898, notification)

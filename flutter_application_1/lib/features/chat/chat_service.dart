@@ -179,6 +179,20 @@ class ChatService {
     message: 'Sohbet yüklenemedi.',
   );
 
+  /// Yerel onbellek hesaba ozeldir; soguk acilista oturum birkac yuz ms
+  /// sonra hazir olur. Kisa bekleyip okur, ag beklemez.
+  static Future<T?> _cachedSoon<T>(Future<T?> Function() read) async {
+    if (CoupleService.uid == null) {
+      try {
+        await CoupleService.ensureReady().timeout(
+          const Duration(milliseconds: 2500),
+        );
+      } catch (_) {}
+    }
+    if (CoupleService.uid == null) return null;
+    return read();
+  }
+
   static Map<String, DateTime> _timeMap(Object? raw) => {
     if (raw is Map)
       for (final entry in raw.entries)
@@ -580,7 +594,9 @@ class ChatService {
             }
             return result;
           }),
-      // Never seed the chat list from a Firebase-era or app-level cache.
+      // Liste, bu hesabin yalnizca Oracle yanitlarindan yazilan yerel
+      // kopyasiyla aninda acilir; sunucu yaniti gelince guncellenir.
+      cached: () => _cachedSoon(ChatOfflineCache.conversations),
     );
   }
 
@@ -647,8 +663,8 @@ class ChatService {
     }
     // Uygulama kapaliyken silinen mesajlari da yakalamak icin son bilinen
     // liste, ilk sunucu yanitindan once okunmaya baslanir.
-    final lastKnown = ChatOfflineCache.messages(
-      id,
+    final lastKnown = _cachedSoon(
+      () => ChatOfflineCache.messages(id),
     ).catchError((Object _) => null);
     List<ChatMessage>? previous;
     return _ready(
@@ -732,12 +748,18 @@ class ChatService {
                 );
               }
               ChatOfflineCache.saveMessages(id, result);
+              // Internetsiz de acilabilsin diye son mesajlarin ekleri arka
+              // planda sirayla telefona indirilir.
+              ChatMedia.prefetchRecent(
+                result.where((m) => m.unlocked).map((m) => m.text),
+              );
             }
             _markDelivered(id, result);
             return result;
           }),
-      // Avoid replaying old local messages before the authenticated Oracle
-      // watch has returned its current rows.
+      // Son bilinen liste aninda gosterilir; sunucu yaniti gelince yalnizca
+      // degisen mesajlar guncellenir (silinenler de o anda kalkar).
+      cached: () => lastKnown,
     );
   }
 

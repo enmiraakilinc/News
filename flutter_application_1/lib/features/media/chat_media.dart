@@ -10,7 +10,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../pair/couple_service.dart';
+import '../../core/utils/user_errors.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -153,7 +155,29 @@ Map<String, dynamic> transformMediaChunk(Map<String, dynamic> input) {
   return {'bytes': cipher.encryptBytes(bytes, iv: iv).bytes, 'iv': iv.bytes};
 }
 
+/// Disk onbellegi icin AES-GCM; buyuk dosyalarda arayuz takilmasin diye ayri
+/// is parcaciginda calisir.
+Uint8List diskCacheCrypt(Map<String, Object> job) {
+  final cipher = enc.Encrypter(
+    enc.AES(
+      enc.Key(job['key'] as Uint8List),
+      mode: enc.AESMode.gcm,
+      padding: null,
+    ),
+  );
+  final iv = enc.IV(job['iv'] as Uint8List);
+  final data = job['data'] as Uint8List;
+  return job['encrypt'] == true
+      ? cipher.encryptBytes(data, iv: iv).bytes
+      : Uint8List.fromList(cipher.decryptBytes(enc.Encrypted(data), iv: iv));
+}
+
+/// Internetsiz kullanim icin onceden indirilecek en buyuk ek (Wi-Fi / mobil veri).
+const kPrefetchMaxBytesUnmetered = 25 * 1024 * 1024;
+const kPrefetchMaxBytesMetered = 5 * 1024 * 1024;
+
 class ChatMedia {
+  static const _networkChannel = MethodChannel('app/network');
   static const _diskKeyPreference = 'chat_media_cache_key_v1';
   static Future<enc.Key>? _diskKeyFuture;
 
@@ -464,18 +488,13 @@ class ChatMedia {
         return null;
       }
       final key = await _diskEncryptionKey();
-      final cipher = enc.Encrypter(
-        enc.AES(key, mode: enc.AESMode.gcm, padding: null),
-      );
-      final bytes = cipher.decryptBytes(
-        enc.Encrypted(await file.readAsBytes()),
-        iv: enc.IV.fromBase64(metadata['iv'] as String),
-      );
-      return MediaPreview(
-        Uint8List.fromList(bytes),
-        expires,
-        diskCacheable: true,
-      );
+      final bytes = await compute(diskCacheCrypt, <String, Object>{
+        'key': key.bytes,
+        'iv': enc.IV.fromBase64(metadata['iv'] as String).bytes,
+        'data': await file.readAsBytes(),
+        'encrypt': false,
+      });
+      return MediaPreview(bytes, expires, diskCacheable: true);
     } catch (error, stack) {
       debugPrint(
         'Encrypted media cache read failed; removing damaged entry: $error\n$stack',
@@ -494,15 +513,13 @@ class ChatMedia {
       final file = await _diskFile(scope, id);
       await file.parent.create(recursive: true);
       final iv = enc.IV.fromSecureRandom(12);
-      final cipher = enc.Encrypter(
-        enc.AES(
-          await _diskEncryptionKey(),
-          mode: enc.AESMode.gcm,
-          padding: null,
-        ),
-      );
-      final encrypted = cipher.encryptBytes(item.bytes, iv: iv);
-      await file.writeAsBytes(encrypted.bytes, flush: true);
+      final encrypted = await compute(diskCacheCrypt, <String, Object>{
+        'key': (await _diskEncryptionKey()).bytes,
+        'iv': iv.bytes,
+        'data': item.bytes,
+        'encrypt': true,
+      });
+      await file.writeAsBytes(encrypted, flush: true);
       await File('${file.path}.exp').writeAsString(
         jsonEncode({
           'version': 1,
@@ -560,6 +577,120 @@ class ChatMedia {
     }
   }
 
+  static final _prefetchQueue = <String>[];
+  static final _prefetchSeen = <String>{};
+  static bool _prefetching = false;
+
+  /// Son mesajlardaki ekleri arka planda sirayla indirip sifreli olarak
+  /// saklar; internet yokken de acilabilsinler. Anlik cekimler, suresi
+  /// dolmuslar ve boyut sinirini asanlar atlanir. Mobil veride yalnizca
+  /// kucuk foto, sesli mesaj ve belgeler indirilir.
+  static void prefetchRecent(Iterable<String> texts) {
+    for (final text in texts.take(200)) {
+      if (!text.startsWith(mediaPrefix)) continue;
+      String id;
+      try {
+        id = idFrom(text);
+      } catch (_) {
+        continue;
+      }
+      if (_prefetchSeen.add(id)) _prefetchQueue.add(id);
+    }
+    if (!_prefetching && _prefetchQueue.isNotEmpty) {
+      unawaited(_runPrefetch());
+    }
+  }
+
+  /// Yalnizca yan kayda (sure) bakar; dosyayi cozup bellege almaz.
+  static Future<bool> _hasValidDiskCopy(String id) async {
+    try {
+      final uid = CoupleService.uid;
+      if (uid == null) return false;
+      final secret = await CoupleService.secret();
+      final scope = '$uid:${sha256.convert(utf8.encode(secret ?? ''))}';
+      final file = await _diskFile(scope, id);
+      final meta = File('${file.path}.exp');
+      if (!await file.exists() || !await meta.exists()) return false;
+      final data = jsonDecode(await meta.readAsString());
+      return data is Map &&
+          data['expiresAt'] is int &&
+          DateTime.fromMillisecondsSinceEpoch(
+            data['expiresAt'] as int,
+          ).isAfter(DateTime.now());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _metered() async {
+    try {
+      return await _networkChannel.invokeMethod<bool>('metered') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> _runPrefetch() async {
+    _prefetching = true;
+    try {
+      while (_prefetchQueue.isNotEmpty) {
+        final id = _prefetchQueue.removeAt(0);
+        try {
+          if (await _hasValidDiskCopy(id)) continue;
+          final data =
+              (await _collection
+                      .doc(id)
+                      .get(const GetOptions(source: Source.server))
+                      .timeout(const Duration(seconds: 20)))
+                  .data();
+          if (data == null ||
+              data['ready'] != true ||
+              data['instantCapture'] == true ||
+              data['size'] is! int ||
+              !chatMediaExpiresAt(data).isAfter(DateTime.now())) {
+            continue;
+          }
+          final metered = await _metered();
+          final limit = metered
+              ? kPrefetchMaxBytesMetered
+              : kPrefetchMaxBytesUnmetered;
+          if (!prefetchAllowed(
+            kind: data['kind'] as String? ?? '',
+            size: data['size'] as int,
+            limit: limit,
+            metered: metered,
+          )) {
+            continue;
+          }
+          await download(id);
+        } catch (error) {
+          // Ag yoksa kuyruk durur; sonraki sunucu yanitinda yeniden dener.
+          if (isTransientError(error)) {
+            _prefetchSeen.remove(id);
+            for (final rest in _prefetchQueue) {
+              _prefetchSeen.remove(rest);
+            }
+            _prefetchQueue.clear();
+          }
+        }
+      }
+    } finally {
+      _prefetching = false;
+    }
+  }
+
+  @visibleForTesting
+  static bool prefetchAllowed({
+    required String kind,
+    required int size,
+    required int limit,
+    required bool metered,
+  }) {
+    if (size < 1 || size > limit) return false;
+    if (kind == 'video') return !metered;
+    return const ['photo', 'audio', 'file'].contains(kind);
+  }
+
   /// Silinen veya gizlenen bir ekin yerel kopyasini (tam dosya ve onizleme)
   /// hemen kaldirir.
   static Future<void> forget(String id) async {
@@ -615,7 +746,8 @@ class ChatMedia {
       throw Exception('Gizli kelimeyle bağlantı gerekli.');
     }
     final builder = BytesBuilder(copy: false);
-    // Fetch only on explicit tap, never as part of the message listener.
+    // Dokunulunca veya internetsiz kullanim icin arka planda (bkz.
+    // [prefetchRecent]) indirilir.
     for (var start = 0; start < count; start += 48) {
       final batches = await Future.wait([
         for (
@@ -644,7 +776,8 @@ class ChatMedia {
       bytes,
       chatMediaExpiresAt(data),
       diskCacheable:
-          const ['photo', 'video', 'file'].contains(data['kind']) &&
+          // Sesli mesajlar da saklanir: internetsiz de dinlenebilsin.
+          const ['photo', 'video', 'file', 'audio'].contains(data['kind']) &&
           data['instantCapture'] != true,
     );
   }
@@ -754,7 +887,19 @@ class ChatMedia {
     return result;
   }
 
+  /// Sunucudan erisimi dogrular. Internet yokken (gecici ag hatasi) suresi
+  /// dolmamis yerel kopya varsa oynatmayi engellemez; silinen ekler mesaj
+  /// akisinda zaten yerelden de kaldirilir.
   static Future<void> checkAccess(String id) async {
+    try {
+      await _checkAccessOnline(id);
+    } catch (error) {
+      if (isTransientError(error) && await cachedItem(id) != null) return;
+      rethrow;
+    }
+  }
+
+  static Future<void> _checkAccessOnline(String id) async {
     await CoupleService.ensureReady();
     final data =
         (await _collection

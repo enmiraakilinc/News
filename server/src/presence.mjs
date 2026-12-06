@@ -6,7 +6,8 @@ export async function recordPresence(pool,auth,body){
  if(!auth.uid)throw new ApiError(401,'unauthenticated','Giriş yapmalısın.');
  if(typeof body?.online!=='boolean')throw new ApiError(400,'invalid-argument','Çevrimiçi durumu geçersiz.');
  const game=body.game??null;
- if(game!==null&&!['Sudoku','15 Taş','Block Blast'].includes(game))
+ // 'Giriste': kullanici haber (giris) sayfasinda.
+ if(game!==null&&!['Sudoku','15 Taş','Block Blast','Giriste'].includes(game))
   throw new ApiError(400,'invalid-argument','Oyun etkinliği geçersiz.');
  const db=await pool.connect();
  try{
@@ -24,7 +25,7 @@ export async function recordPresence(pool,auth,body){
    origin='postgres',revision=DEFAULT,changed_at=now()
    WHERE path=$1 AND document#>>'{fields,enabled,booleanValue}'='true'
    AND ($2::boolean=false OR document#>>'{fields,online,booleanValue}' IS DISTINCT FROM 'true'
-    OR (document#>>'{fields,lastSeenAt,timestampValue}')::timestamptz<now()-interval '30 seconds'
+    OR (document#>>'{fields,lastSeenAt,timestampValue}')::timestamptz<now()-interval '15 seconds'
     OR COALESCE(document#>>'{fields,game,stringValue}','') IS DISTINCT FROM COALESCE($3::text,''))`,
    ['chatAccounts/'+auth.uid+'/presence/status',body.online,game]);
   await db.query('COMMIT');return{recorded:result.rowCount>0};
