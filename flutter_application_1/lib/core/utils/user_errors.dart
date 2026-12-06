@@ -6,6 +6,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../data/oracle_client.dart';
+import '../diagnostics/error_log.dart';
+
+/// Kullaniciya gosterilen hata telefonda da saklanir (Ayarlar > Son kapanma
+/// nedenleri > Son hatalar); telefon bagli olmadan sebep gorulebilsin.
+void _remember(Object error) {
+  if (error is PlatformException || error is FirebaseException) {
+    unawaited(
+      ErrorLog.record(error, StackTrace.current, where: 'ekranda hata'),
+    );
+  }
+}
+
+/// Metin bir telefon izni sorununu mu anlatiyor (kamera, mikrofon, depolama...).
+bool isPermissionMessage(String message) =>
+    message.contains('izni kapalı') || message.contains('izin verin');
+
+/// Uygulamanin Android izin sayfasini acar.
+Future<void> openAppPermissionSettings() async {
+  try {
+    await const MethodChannel('app/permissions').invokeMethod<void>('settings');
+  } catch (_) {}
+}
 
 String userError(
   Object error, {
@@ -103,7 +125,9 @@ String userError(
     if (code.contains('not_found') || code.contains('no_app')) {
       return 'Dosya bulunamadı veya açılamadı. Dosyanın hâlâ telefonda olduğunu kontrol et.';
     }
-    return 'Bu işlem için gerekli izin kapalı. Telefon ayarlarından açıp yeniden dene.';
+    // Taninmayan telefon hatasi izin sorunu sayilmaz (eskiden her hata "izin
+    // kapali" gorunuyordu); ayrinti Ayarlar > Son kapanma nedenleri'ne yazilir.
+    return 'Telefonda bu işlem tamamlanamadı. Uygulamayı kapatıp açıp yeniden dene.';
   }
   final message = error.toString().replaceFirst('Exception: ', '');
   final lower = message.toLowerCase();
@@ -187,6 +211,7 @@ bool isTransientError(Object error) {
 /// Yalnızca kullanıcının gerçekten devam edemeyeceği durumlarda mesaj gösterir.
 void showUserError(BuildContext context, Object error, {String? fallback}) {
   if (!context.mounted || isTransientError(error)) return;
+  _remember(error);
   ScaffoldMessenger.of(context).showSnackBar(
     _errorBar(
       fallback == null
@@ -203,6 +228,10 @@ SnackBar _errorBar(String message) => SnackBar(
     constraints: const BoxConstraints(maxHeight: 160),
     child: SingleChildScrollView(child: Text(message)),
   ),
+  // Gercek izin sorununda tek dokunusla uygulamanin izin sayfasi acilir.
+  action: isPermissionMessage(message)
+      ? SnackBarAction(label: 'Ayarlar', onPressed: openAppPermissionSettings)
+      : null,
   duration: const Duration(seconds: 6),
   showCloseIcon: true,
   dismissDirection: DismissDirection.horizontal,
@@ -211,15 +240,18 @@ SnackBar _errorBar(String message) => SnackBar(
 /// Aynı kural, önceden alınmış [ScaffoldMessengerState] için.
 void showUserErrorOn(ScaffoldMessengerState messenger, Object error) {
   if (isTransientError(error)) return;
+  _remember(error);
   messenger.showSnackBar(_errorBar(userError(error)));
 }
 
 /// Kullanıcının devam edemediği akışlar (ör. gizli kelime girişi) için: hata her zaman gösterilir.
 void showBlockingError(BuildContext context, Object error) {
   if (!context.mounted) return;
+  _remember(error);
   ScaffoldMessenger.of(context).showSnackBar(_errorBar(userError(error)));
 }
 
 void showBlockingErrorOn(ScaffoldMessengerState messenger, Object error) {
+  _remember(error);
   messenger.showSnackBar(_errorBar(userError(error)));
 }

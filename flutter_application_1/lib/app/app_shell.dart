@@ -21,7 +21,10 @@ class SystemGalleryApp extends StatelessWidget {
           key: ValueKey(revision),
           navigatorKey: appNavigatorKey,
           builder: (context, child) => ChatPresenceSession(
-            child: VoiceCallInbox(navigator: appNavigatorKey, child: child!),
+            child: VoiceCallInbox(
+              navigator: appNavigatorKey,
+              child: BottomSystemBarGuard(child: child!),
+            ),
           ),
           debugShowCheckedModeBanner: false,
           title: 'Neural Haber',
@@ -39,3 +42,16 @@ class SystemGalleryApp extends StatelessWidget {
 // ─────────────────────────────────────────
 //  ANA SAYFA
 // ─────────────────────────────────────────
+
+/// Android 15+ uygulamayi ekranin en altina kadar cizer; kendi kenar boslugunu
+/// vermeyen sayfalarda son satirlar alttaki uc dugmeli menunun altinda kalir.
+/// Tum sayfalar menunun ustunde tutulur; menu alani koyu renkle doldurulur.
+class BottomSystemBarGuard extends StatelessWidget {
+  const BottomSystemBarGuard({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.black,
+    child: SafeArea(top: false, left: false, right: false, child: child),
+  );
+}

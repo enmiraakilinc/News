@@ -210,6 +210,8 @@ class MainActivity : FlutterActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // Widget provider was removed from the manifest; discard its old data.
         getSharedPreferences("counter_widget", Context.MODE_PRIVATE).edit().clear().apply()
+        // Flutter ayarlari okumadan once bozuk liste kayitlari onarilir.
+        FlutterPrefsRepair.repair(this)
         super.onCreate(savedInstanceState)
         VoiceCallBridge.capture(this, intent)
     }

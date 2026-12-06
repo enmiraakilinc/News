@@ -19,6 +19,12 @@ import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService
  * Inheriting Flutter's service preserves onNewToken/onTokenRefresh.
  */
 class AppMessagingService : FlutterFirebaseMessagingService() {
+    override fun onCreate() {
+        // Arka plandaki Dart tarafi ayarlari okumadan once onarim.
+        FlutterPrefsRepair.repair(this)
+        super.onCreate()
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         rememberChatPushReceipt(message)
         val receiver = when (message.data["type"]) {
@@ -43,9 +49,11 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         val safeId = eventId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(128)
         if (safeId.isEmpty()) return
         val preferences = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val idsKey = "flutter.chat_push_receipt_ids"
-        val ids = preferences.getStringSet(idsKey, emptySet())
-            ?.toMutableList() ?: mutableListOf()
+        // Kimlik listesi Flutter deposunda TUTULMAZ: oradaki kume degeri
+        // eklenti tarafindan cevrilip tum ayarlari okunamaz hale getiriyordu.
+        val receipts = getSharedPreferences("chat_push_receipts", Context.MODE_PRIVATE)
+        val ids = (receipts.getString("ids", "") ?: "")
+            .split(',').filter { it.isNotEmpty() }.toMutableList()
         val receiptKey = "flutter.chat_push_received_$safeId"
         val editor = preferences.edit()
             .putLong(receiptKey, System.currentTimeMillis())
@@ -56,7 +64,8 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             expired.forEach { editor.remove("flutter.chat_push_received_$it") }
             ids.removeAll(expired.toSet())
         }
-        editor.putStringSet(idsKey, ids.toSet()).apply()
+        editor.remove("flutter.chat_push_receipt_ids").apply()
+        receipts.edit().putString("ids", ids.joinToString(",")).apply()
     }
 
     private fun showChatNotification(message: RemoteMessage) {

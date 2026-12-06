@@ -22,6 +22,37 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonra
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
 
+## Surum 1.18.6+2137 (2026-12-07)
+
+- [x] Sunucu deploy gerekmedi (sunucu degisikligi yok).
+- [x] APK 1.18.6+2137 (46.7 MB, imza c9419e64..., sha256 0fa80d8d...), sunucuya aktarildi.
+- [x] Commit, push, GitHub release `v1.18.6`, guncelleme kaydi ve bildirimi.
+- [ ] Iki telefonda: sayac, PIN degistirme, gizli kelime, arama, sohbet bildirimleri, uyandirma,
+  bildirim anahtarlari, alt menu ustunde kalan yazilar.
+
+## "Bu islem icin gerekli izin kapali" her yerde - kok sebep bulundu, kodda (Flutter 285/285, Kotlin OK)
+
+Belirti (1.18.5, iki telefonda): sayac acilmiyor (yukleniyor), PIN yalnizca 1703 ve degismiyor,
+gizli kelime girisi / aramalar / sohbet bildirimleri "izin kapali" diyor, bildirim anahtarlari soluk.
+- [x] Kok sebep: sohbet bildirimi gelince Android tarafi Flutter ayar deposuna bir kume (StringSet)
+  yaziyordu (`flutter.chat_push_receipt_ids`, 1.17.18'den beri). shared_preferences eklentisi bunu
+  listeye cevirip kaydediyor; kume tek elemanliysa Kotlin `Collections$SingletonList` uretiyor ve
+  eklentinin guvenlik filtresi sonraki her okumada bunu reddediyor. Sonuc: TUM ayarlar okunamiyor;
+  taninmayan bu telefon hatasi ekranda "gerekli izin kapali" diye gorunuyordu. Ayrica servis o kaydi
+  tekrar okurken cokuyordu (habere atilmanin olasi bir sebebi). Java ile bilgisayarda dogrulandi.
+- [x] Onarim: `FlutterPrefsRepair` uygulama ve bildirim servisi acilisinda (Flutter baslamadan)
+  bozuk liste kayitlarini okunur bicime cevirir; okunamayan yalnizca o anahtar kaldirilir. PIN ve
+  diger ayarlar korunur.
+- [x] Tekrar olmamasi: bildirim kimlik listesi artik ayri dosyada (`chat_push_receipts`).
+- [x] Yaniltici metin: taninmayan telefon hatasi artik "izin kapali" demez; hata Ayarlar > Son kapanma
+  nedenleri > Son hatalar'a yazilir. Gercek izin uyarilarinda "Ayarlar" dugmesi izin sayfasini acar.
+- [x] Alt menu: Android 15+ tam ekran cizimde sayfalar uc dugmeli menunun altinda kaliyordu; tum
+  sayfalar menunun ustunde tutulur (menu alani siyah).
+- [ ] Telefonda: guncellemeden sonra sayac, PIN degistirme, gizli kelime, aramalar, sohbet
+  bildirimleri, uyandirma ve bildirim anahtarlari denenecek.
+- Not (sunucu, salt okuma): son 3 saatte 8 kez `chat_notification_push_failed http_410` (eski/gecersiz
+  bir bildirim kaydi). Sunucuda baska hata yok.
+
 ## Surum 1.18.5+2136 (2026-12-07)
 
 - [x] Sunucu deploy gerekmedi (sunucu degisikligi yok).

@@ -1,4 +1,4 @@
-• Haberde PIN yazıp "Yorum yap"a basınca gizli alana geçiş düzeltildi; bir süre sonra çalışmama sorunu giderildi.
-• Habere çift dokununca iki yorum sayfası açılmaz; gizli alandayken yorum sayfası öne gelmez.
-• Haber sayfaları beyaz yanıp sönmeden açılır.
-• Ayarlar > "Son kapanma nedenleri": uygulama kapandıysa veya bir düğme çalışmadıysa nedenini gösterir.
+• "Bu işlem için gerekli izin kapalı" hatası düzeltildi: sayaç, PIN değiştirme, gizli kelime, aramalar ve sohbet bildirimleri yeniden çalışır.
+• Bozulan ayar kaydı uygulama açılırken kendiliğinden onarılır; PIN ve ayarlar korunur.
+• Gerçek izin uyarılarında "Ayarlar" düğmesi izin sayfasını açar.
+• Sayfalar alttaki üç düğmeli menünün altında kalmaz.
