@@ -49,8 +49,7 @@ class WakeupService {
 
   static Future<String?> endpoint() async {
     final defined = neuralPublicUrl();
-    if (const bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY') &&
-        defined != null) {
+    if (neuralPostgresPrimary && defined != null) {
       return defined;
     }
     try {

@@ -76,3 +76,35 @@ test('multiple message notifications are sent once each in bounded batches',asyn
   [...Array(5).fill('first'),...Array(5).fill('second'),...Array(5).fill('third')].sort(),
  );
 });
+
+test('recipients without a registered chat device are reported as no targets',async()=>{
+ const sent=[],warns=[],originalWarn=console.warn;
+ console.warn=(...args)=>warns.push(args.join(' '));
+ try{
+  const service=new Services({}, {push:async message=>{sent.push(message);return true;}});
+  service.store={
+   get:async path=>path==='chats/direct'?chat:{scheduled:{booleanValue:false}},
+   list:async()=>[],
+  };
+  await service.notifyChatMessages(['chats/direct/messages/message'],{uid:'sender'},'request-id');
+ }finally{
+  console.warn=originalWarn;
+ }
+ assert.equal(sent.length,0);
+ const events=warns.filter(warn=>warn.includes('chat_notification_no_targets'));
+ assert.equal(events.length,1);
+ assert.equal(JSON.parse(events[0]).chatId,'direct');
+});
+
+test('an unreadable message document is reported instead of silently skipped',async()=>{
+ const warns=[],originalWarn=console.warn;
+ console.warn=(...args)=>warns.push(args.join(' '));
+ try{
+  const service=new Services({}, {push:async()=>true});
+  service.store={get:async path=>path==='chats/direct'?chat:null,list:async()=>[]};
+  await service.notifyChatMessages(['chats/direct/messages/message'],{uid:'sender'},'request-id');
+ }finally{
+  console.warn=originalWarn;
+ }
+ assert.equal(warns.filter(warn=>warn.includes('chat_notification_message_unreadable')).length,1);
+});

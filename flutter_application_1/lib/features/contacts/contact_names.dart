@@ -26,6 +26,10 @@ class ContactNames {
   static String _prefix(String? uid) =>
       uid == null ? 'contact_alias_' : 'contact_${uid}_alias_';
 
+  /// Sunucuya henüz yazılamamış (çevrimdışı kaydedilmiş) kişi adları.
+  /// Yalnızca bunlar sonradan sunucuya yeniden gönderilir.
+  static String _pendingKey(String uid) => 'contact_${uid}_pending_aliases';
+
   static CollectionReference<Map<String, dynamic>> _contacts(String uid) =>
       FirebaseFirestore.instance
           .collection('chatAccounts')
@@ -62,13 +66,23 @@ class ContactNames {
         if (CoupleService.uid != uid) return;
         final existing = snapshot.docs.map((d) => d.id).toSet();
         final missing = _names.keys.toSet().difference(existing);
+        final pending = (prefs.getStringList(_pendingKey(uid)) ?? const [])
+            .toSet();
+        // Sunucu tek doğru kaynaktır: sunucuda silinmiş kişi (ör. silinen
+        // hesap veya karşı taraftan silinen sohbet) telefondaki eski adla
+        // geri yazılmaz. Yalnızca çevrimdışıyken kaydedilemeyen adlar gönderilir.
         for (final id in missing) {
           final alias = _names[id];
-          if (alias == null) continue;
-          await _contacts(
-            uid,
-          ).doc(id).set({'alias': alias}, SetOptions(merge: true));
+          if (alias != null && pending.contains(id)) {
+            await _contacts(
+              uid,
+            ).doc(id).set({'alias': alias}, SetOptions(merge: true));
+          } else {
+            _names.remove(id);
+            await prefs.remove('$prefix$id');
+          }
         }
+        await prefs.remove(_pendingKey(uid));
         for (final doc in snapshot.docs) {
           final data = doc.data();
           if (data['avatarEmoji'] != null || data['avatarPhoto'] != null) {
@@ -105,12 +119,20 @@ class ContactNames {
     );
     changes.value++;
     if (uid != null) {
+      final prefs = await SharedPreferences.getInstance();
+      final pending = (prefs.getStringList(_pendingKey(uid)) ?? const [])
+          .toSet();
       try {
         await _contacts(
           uid,
         ).doc(id).set({'alias': clean}, SetOptions(merge: true));
+        if (pending.remove(id)) {
+          await prefs.setStringList(_pendingKey(uid), pending.toList());
+        }
       } catch (_) {
-        // Keep the local contact name; load() retries its server sync later.
+        // Keep the local contact name; load() retries only these later.
+        pending.add(id);
+        await prefs.setStringList(_pendingKey(uid), pending.toList());
       }
     }
     await SharedContactLabel.updateIfShared(id, clean).catchError((_) {});

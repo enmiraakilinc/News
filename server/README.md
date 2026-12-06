@@ -64,12 +64,11 @@ eski okuma davranışı sürer. Başlatma CoupleService._prepare içinden yapıl
 
 ## API
 
-Mobil yönetim için ayrı `/mobile-admin/releases`, `/mobile-admin/rollback` ve
-`/mobile-admin/logs` uçları bulunur. İstek Firebase ID token'ıyla doğrulanır ve
-UID, sunucunun gizli ortamındaki `NEURAL_ADMIN_UID` değeriyle birebir eşleşir.
-Bu değeri `.env.example` içine değil, sunucunun gizli `.env`/servis ortamına
-eklemek gerekir. Değer ayarlı değilse uçlar kapalı kalır. Eski `/admin` paneli
-yerel SSH tüneli denetimini aynen korur.
+Web yonetim paneli `/admin/` adresindedir. Sayfalar veri icermez; `/admin/api/*`
+uclari ya SSH tuneliyle yerel baglantidan ya da `NEURAL_PANEL_PASS` ile acilan
+12 saatlik imzali oturum cereziyle calisir (`src/admin_session.mjs`). POST
+istekleri `x-neural-admin: 1` basligi ister. Panel sifresi sunucunun gizli
+ortaminda tutulur, Git'e yazilmaz.
 
 POST /v1/read ve POST /v1/watch JSON gövde alır.
 Oturum Authorization: Bearer başlığındadır; kullanıcı kimliği JSON gövdesinden

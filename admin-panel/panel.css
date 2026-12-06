@@ -7,3 +7,8 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eadfd2; 
 #empty { display: none; color: #6d5b4b; }
 h2 { margin: 28px 0 8px; font-size: 20px; }
 td.sha { word-break: break-all; font-size: 12px; }
+#status { min-height: 1.4em; color: #2f6b2f; }
+#status.error { color: #b3261e; }
+form#login label { display: block; margin: 12px 0; }
+form#login input { display: block; margin-top: 6px; padding: 8px; width: min(320px, 100%); }
+main { overflow-x: auto; }

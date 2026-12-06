@@ -518,7 +518,10 @@ class _RemoteMediaState extends State<_RemoteMedia> {
         return;
       }
       setState(() => _photo = preview.bytes);
-      _expiry = Timer(preview.expiresAt.difference(DateTime.now()), () {
+      final remaining = preview.expiresAt.difference(DateTime.now());
+      // Suresiz eklerde zamanlayici kurulmaz.
+      if (remaining > const Duration(days: 30)) return;
+      _expiry = Timer(remaining, () {
         if (mounted) {
           setState(() {
             _photo = null;

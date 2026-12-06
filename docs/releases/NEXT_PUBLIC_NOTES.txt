@@ -1,3 +1,5 @@
-• Kayıtlı oturum açılışta korunur; uyandırma kaydı UID ve güncel oturumla eşleşir.
-• Sohbet eşitlemesi eski yanıtların yeni kayıtları ezmesini önler ve arka planda gereksiz sorgu yapmaz.
-• Mesaj bildirimleri arama bildirimi ayarından ayrı çalışır.
+• Fotoğraf ve videolar "indirilebilir" veya "indirilemez" olarak gönderilebilir; her indirme gönderenden ayrıca izin ister.
+• Eklerin süresi "Sınırsız" olarak uzatılabilir; ek sınırı 100 MB oldu.
+• Ders notları daha hızlı ve doğrudan açılır.
+• Sohbette "en yeni mesajlara in" düğmesi eklendi.
+• Mors titreşimi yalnızca titreşim olarak çalışır; bildirim ayarları düzenlendi.

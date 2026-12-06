@@ -125,21 +125,6 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
  if(p[0]==='chatProfiles'&&p.length===2){
   return b&&p[1]===uid&&only(b,['name','emoji','photo'])&&str(b.name,1,40)&&image(b)?allow():deny();
  }
- if(p[0]==='gameLeagues'&&p.length===6&&p[2]==='games'&&p[4]==='entries'){
-  const game=p[3],season=/^20\d{2}-Q[1-4]$/.test(p[1]);
-  const maxScore=game==='sliding_puzzle'?10000:game==='sudoku'?1000000:10000000;
-  const profile=await read('chatProfiles/'+uid);
-  if(!season||!['sudoku','sliding_puzzle','block_blast'].includes(game)
-     ||p[5]!==uid||!profile||!str(profile.name,1,40))return deny();
-  if(create&&only(b,['uid','displayName','score','updatedAt'])
-     &&b.uid===uid&&b.displayName===profile.name&&integer(b.score,1,maxScore)
-     &&at(b.updatedAt,now))return allow();
-  if(update&&a.uid===uid&&only(b,['uid','displayName','score','updatedAt'])
-     &&b.uid===uid&&b.displayName===profile.name&&integer(b.score,1,maxScore)
-     &&b.score>=a.score&&at(b.updatedAt,now)
-     &&changes(a,b,['displayName','score','updatedAt']))return allow();
-  return deny();
- }
  if(['chatContactLabels','coupleContactLabels'].includes(p[0])&&p.length===4&&p[2]==='names'&&p[3]===uid){
   if(!await member(p[0]==='chatContactLabels'?'chats':'couples',p[1]))return deny();
   return remove||b&&only(b,['label'])&&str(b.label,1,60)?allow():deny();
@@ -263,14 +248,16 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    return /^(0|[1-9][0-9]{0,2})$/.test(p[3])&&Number(p[3])<media.chunks&&b.bytes.length<=460816?allow():deny();
   }
   if(p.length!==2)return deny();
-  if(create&&only(b,['owner','chatId','coupleId','name','kind','size','chunks','createdAt','ready','instantCapture','senderDownloadOk','recipientDownloadOk','downloadUsed'])&&b.owner===uid
+  if(create&&only(b,['owner','chatId','coupleId','name','kind','size','chunks','createdAt','ready','instantCapture','senderDownloadOk','recipientDownloadOk','downloadUsed','downloadable'])&&b.owner===uid
      &&(!Object.hasOwn(b,'instantCapture')||b.instantCapture===true&&b.kind==='photo')
+     // Yalnizca foto/video "indirilemez" isaretlenebilir; isaret sonradan degismez.
+     &&(!Object.hasOwn(b,'downloadable')||b.downloadable===false&&['photo','video'].includes(b.kind))
      &&(!Object.hasOwn(b,'senderDownloadOk')||typeof b.senderDownloadOk==='boolean')
      &&(!Object.hasOwn(b,'recipientDownloadOk')||typeof b.recipientDownloadOk==='boolean')
      &&(!Object.hasOwn(b,'downloadUsed')||typeof b.downloadUsed==='boolean')
      &&(typeof b.chatId==='string'&&b.coupleId===null||typeof b.coupleId==='string'&&b.chatId===null)
      &&await mediaMember(b)&&str(b.name,1,800)&&['file','photo','video','audio'].includes(b.kind)
-     &&integer(b.size,1,b.kind==='video'?104857600:b.kind==='file'?83886080:20971520)
+     &&integer(b.size,1,104857600)
      &&integer(b.chunks,1,228)&&b.chunks===Math.ceil(b.size/460800)&&at(b.createdAt,now)&&b.ready===false)return allow();
   if(!await mediaMember(a))return deny();
   if(remove&&mediaRemoval(a,uid,now)&&!await readAfter(path+'/preview/image'))return allow();
@@ -279,7 +266,7 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
        ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)
        ||a.ready===true&&!mediaExpired(a,now)&&changes(a,b,['expiresAt'])
          &&b.expiresAt instanceof Instant&&before(now,b.expiresAt)&&before(mediaExpiry(a),b.expiresAt)))return allow();
-  if(update&&a.instantCapture===true&&a.ready===true&&!mediaExpired(a,now)){
+  if(update&&a.instantCapture===true&&a.ready===true&&!mediaExpired(a,now)&&a.downloadable!==false){
    if(uid===a.owner&&a.senderDownloadOk!==true&&changes(a,b,['senderDownloadOk'])&&b.senderDownloadOk===true)return allow();
    if(uid!==a.owner&&a.recipientDownloadOk!==true&&changes(a,b,['recipientDownloadOk'])&&b.recipientDownloadOk===true)return allow();
    if(a.senderDownloadOk===true&&a.recipientDownloadOk===true&&a.downloadUsed!==true&&changes(a,b,['downloadUsed'])&&b.downloadUsed===true)return allow();
@@ -291,10 +278,15 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   if(!b||typeof b.mediaId!=='string')return deny();
   const media=await readAfter('chatMedia/'+b.mediaId);
   if(!media||media.ready!==true||mediaExpired(media,now)||!await mediaMember(media))return deny();
-  if(create&&only(b,['mediaId','ownerUid','requesterUid','sourceKey','status','requestedAt','expiresAt'])
+  const freshRequest=only(b,['mediaId','ownerUid','requesterUid','sourceKey','status','requestedAt','expiresAt'])
      &&p[1]===b.mediaId+'_'+uid&&b.requesterUid===uid&&b.ownerUid===media.owner&&media.owner!==uid
-     &&['photo','video'].includes(media.kind)&&b.sourceKey===(typeof media.chatId==='string'?'chat/'+media.chatId:'couple/'+media.coupleId)
-     &&at(b.expiresAt,mediaExpiry(media))&&b.status==='pending'&&at(b.requestedAt,now))return allow();
+     &&['photo','video'].includes(media.kind)&&media.downloadable!==false
+     &&b.sourceKey===(typeof media.chatId==='string'?'chat/'+media.chatId:'couple/'+media.coupleId)
+     &&at(b.expiresAt,mediaExpiry(media))&&b.status==='pending'&&at(b.requestedAt,now);
+  if(create&&freshRequest)return allow();
+  // Her indirme ayri izin ister: kullanilan veya reddedilen istek yeniden
+  // "bekliyor" olarak acilabilir; onceki izin yeni indirmeye gecmez.
+  if(update&&a.requesterUid===uid&&['used','declined'].includes(a.status)&&b.mediaId===a.mediaId&&freshRequest)return allow();
   if(update&&a.ownerUid===uid&&media.owner===uid&&changes(a,b,['expiresAt'])
      &&at(b.expiresAt,mediaExpiry(media)))return allow();
   if(update&&a.ownerUid===uid&&media.owner===uid&&a.status==='pending'&&changes(a,b,['status','decidedAt'])

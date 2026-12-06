@@ -26,12 +26,30 @@ object CallRingtone {
     private fun mode(c: Context) = prefs(c).getString("mode", "sound") ?: "sound"
     private fun uri(c: Context): Uri = prefs(c).getString("uri", null)?.let(Uri::parse)
         ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+    private fun phoneMode(c: Context): String {
+        val audio = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val notifications = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
+            notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return "silent"
+        return if (audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE) "vibrate" else "sound"
+    }
+    /** The app's choice is capped by the phone's current ringer profile. */
+    private fun effectiveMode(c: Context): String {
+        val selected = mode(c)
+        if (selected == "silent") return "silent"
+        return when (phoneMode(c)) {
+            "silent" -> "silent"
+            "vibrate" -> "vibrate"
+            else -> selected
+        }
+    }
     fun settings(c: Context): Map<String, String> = mapOf("mode" to mode(c),
         "name" to (prefs(c).getString("name", null) ?: "Telefonun varsayılan zil sesi"))
 
     fun channel(c: Context): String {
+        val effective = effectiveMode(c)
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest((mode(c) + ":" + uri(c)).toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+            .digest((effective + ":" + uri(c)).toByteArray()).take(8).joinToString("") { "%02x".format(it) }
         val id = "incoming_calls_v2_$digest"
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -40,9 +58,9 @@ object CallRingtone {
             val n = NotificationChannel(id, "Gelen aramalar", old?.importance ?: NotificationManager.IMPORTANCE_HIGH)
             n.lockscreenVisibility = Notification.VISIBILITY_SECRET
             n.setShowBadge(false)
-            n.enableVibration(mode(c) != "silent")
-            n.vibrationPattern = if (mode(c) != "silent") longArrayOf(0, 400, 600, 400) else longArrayOf(0)
-            n.setSound(if (mode(c) == "sound") uri(c) else null,
+            n.enableVibration(effective != "silent")
+            n.vibrationPattern = if (effective != "silent") longArrayOf(0, 400, 600, 400) else longArrayOf(0)
+            n.setSound(if (effective == "sound") uri(c) else null,
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             manager.createNotificationChannel(n)
             prefs(c).edit().putString("channel", id).apply()
@@ -51,8 +69,9 @@ object CallRingtone {
     }
     fun legacySound(c: Context, builder: Notification.Builder) {
         if (Build.VERSION.SDK_INT >= 26) return
-        builder.setSound(if (mode(c) == "sound") uri(c) else null)
-        if (mode(c) != "silent") builder.setVibrate(longArrayOf(0, 400, 600, 400))
+        val effective = effectiveMode(c)
+        builder.setSound(if (effective == "sound") uri(c) else null)
+        if (effective != "silent") builder.setVibrate(longArrayOf(0, 400, 600, 400))
     }
     fun blocked(c: Context): Boolean {
         val n = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -79,15 +98,13 @@ object CallRingtone {
     fun ring(c: Context, id: String, preview: Boolean = false) {
         if (ringingId == id) return
         stop()
-        if (mode(c) == "silent" || blocked(c)) return
-        val audio = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val effective = effectiveMode(c)
+        if (effective == "silent" || blocked(c)) return
         val notifications = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
-            notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
         ringingId = id
         val currentChannel = if (Build.VERSION.SDK_INT >= 26) notifications.getNotificationChannel(channel(c)) else null
         val selectedUri = if (Build.VERSION.SDK_INT >= 26) currentChannel?.sound else uri(c)
-        if (mode(c) == "sound" && selectedUri != null && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        if (effective == "sound" && selectedUri != null) {
             try {
                 ringtone = RingtoneManager.getRingtone(c, selectedUri)
                     ?: RingtoneManager.getRingtone(c, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
@@ -102,7 +119,7 @@ object CallRingtone {
                 } catch (_: Exception) {}
             }
         }
-        if (currentChannel == null || currentChannel.shouldVibrate()) try {
+        if (effective != "silent" && (currentChannel == null || currentChannel.shouldVibrate())) try {
             val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
                 (c.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             } else {

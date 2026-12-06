@@ -36,14 +36,15 @@ android {
 
     buildFeatures { buildConfig = true }
     defaultConfig {
-        val postgresPrimary = (project.findProperty("dart-defines") as String?)?.split(',')?.any {
-            runCatching { String(Base64.getDecoder().decode(it)) == "NEURAL_POSTGRES_PRIMARY=true" }.getOrDefault(false)
-        } ?: false
+        // Oracle tek doğru kaynaktır: yalnızca açıkça NEURAL_POSTGRES_PRIMARY=false verilirse Firebase'e dönülür.
+        val postgresPrimary = (project.findProperty("dart-defines") as String?)?.split(',')?.none {
+            runCatching { String(Base64.getDecoder().decode(it)) == "NEURAL_POSTGRES_PRIMARY=false" }.getOrDefault(false)
+        } ?: true
         buildConfigField("boolean", "POSTGRES_PRIMARY", postgresPrimary.toString())
         val publicUrl = (project.findProperty("dart-defines") as String?)?.split(',')?.firstNotNullOfOrNull { item ->
             val decoded = runCatching { String(Base64.getDecoder().decode(item)) }.getOrNull()
             decoded?.takeIf { it.startsWith("NEURAL_PUBLIC_URL=") }?.substring("NEURAL_PUBLIC_URL=".length)
-        } ?: System.getenv("NEURAL_PUBLIC_URL") ?: ""
+        } ?: System.getenv("NEURAL_PUBLIC_URL") ?: "https://158.180.38.94"
         buildConfigField("String", "PUBLIC_URL", "\"${publicUrl.replace("\"", "")}\"")
         applicationId = "com.melek.stargaleri"
         minSdk = flutter.minSdkVersion

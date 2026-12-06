@@ -47,7 +47,7 @@ void main() {
   testWidgets('Counter accepts digits as a date and rejects future dates', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'my_uid': 'u1'});
     var changes = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -76,7 +76,7 @@ void main() {
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
     expect(
-      prefs.getString('counter_start'),
+      prefs.getString('counter_start_u1'),
       DateTime(2020, 1, 3).toIso8601String(),
     );
     expect(changes, 1);

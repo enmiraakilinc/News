@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object VoiceCallBridge {
     fun enabled(context: Context, video: Boolean): Boolean {
         val local = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        return local.getBoolean(if(video) "flutter.video_call_notifications_enabled" else "flutter.voice_call_notifications_enabled", local.getBoolean("flutter.call_notifications_enabled", true))
+        return local.getBoolean(if(video) "flutter.video_call_notifications_enabled" else "flutter.voice_call_notifications_enabled", true)
     }
     var channel: MethodChannel? = null
     private var pending: String? = null
@@ -76,17 +76,28 @@ class VoiceMessageReceiver : BroadcastReceiver() {
         prefs.edit().putLong("seen_$id",System.currentTimeMillis()).putString("nonce_$id",nonce).apply()
         val ringtoneChannel = CallRingtone.channel(context)
         if (CallRingtone.blocked(context)) return
+        val local = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val reminderEnabled = local.getBoolean("flutter.call_reminder_enabled", false)
+        val reminderText = local.getString("flutter.call_reminder_text", null)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "Hatırlatıcı"
+        val callTitle = local.getString("flutter.incoming_call_title", null)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "Gelen arama"
+        val callBody = local.getString("flutter.incoming_call_body", null)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "Yanıtlamak için dokun."
         val screenIntent=Intent(context,IncomingCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("callId",id).putExtra("uid",uid).putExtra("nonce",nonce).putExtra("created",created).putExtra("video",video)
         val screen=PendingIntent.getActivity(context,VoiceCallBridge.notificationId(id)+1,screenIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val decline = PendingIntent.getBroadcast(context, VoiceCallBridge.notificationId(id),
             Intent(context, VoiceCallDeclineReceiver::class.java).putExtra("callId",id).putExtra("uid",uid), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if(Build.VERSION.SDK_INT>=26) Notification.Builder(context,ringtoneChannel) else Notification.Builder(context)
-        builder.setSmallIcon(com.melek.stargaleri.R.mipmap.ic_neural).setContentTitle("Gelen arama")
-            .setContentText("Arama bildirimi").setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
+        builder.setSmallIcon(com.melek.stargaleri.R.mipmap.ic_neural)
+            .setContentTitle(if(reminderEnabled)reminderText else callTitle)
+            .setContentText(callBody).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
+            .setPriority(Notification.PRIORITY_HIGH)
             .setContentIntent(screen).setAutoCancel(true).setDeleteIntent(decline)
             .addAction(Notification.Action.Builder(null,"Arama ekranını aç",screen).build())
             .addAction(Notification.Action.Builder(null,"Reddet",decline).build())
+        if(Build.VERSION.SDK_INT<34||manager.canUseFullScreenIntent())builder.setFullScreenIntent(screen,true)
         if(Build.VERSION.SDK_INT>=26)builder.setTimeoutAfter((60000-(System.currentTimeMillis()-created)).coerceAtLeast(1))
         CallRingtone.legacySound(context, builder)
         val notification=builder.build()

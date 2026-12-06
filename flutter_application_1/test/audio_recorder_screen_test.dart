@@ -13,6 +13,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:flutter_application_1/features/media/audio_recorder_screen.dart';
 import 'package:flutter_application_1/features/media/chat_media.dart';
 import 'package:flutter_application_1/features/news/news_notes.dart';
+import 'package:flutter_application_1/core/data/neural_endpoint.dart';
 
 Future<void> _ignoreRecordedAudio(String path, String title) async {}
 
@@ -124,6 +125,9 @@ class FakePaths extends PathProviderPlatform {
 }
 
 void main() {
+  // Bu testler yerel (Oracle dışı) not/bildirim davranışını sınar.
+  setUpAll(() => neuralPostgresPrimaryForTesting = false);
+  tearDownAll(() => neuralPostgresPrimaryForTesting = null);
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeRecorder recorder;
   late FakeAudio audio;

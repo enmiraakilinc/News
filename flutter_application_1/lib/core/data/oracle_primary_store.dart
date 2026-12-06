@@ -418,6 +418,10 @@ class OraclePrimaryStore {
     Timer? reconnect;
     Timer? pull;
     var pulling = false;
+    // Canli akis (SSE) delta gonderirken tum sonucu her dakika yeniden indirmek
+    // gereksiz internet tuketir; akis canliyken tam okuma 5 dakikada bir yapilir.
+    var live = false;
+    var lastPull = DateTime.now();
     var generation = 0;
     var failures = 0;
     void emit() {
@@ -458,10 +462,14 @@ class OraclePrimaryStore {
                 cancelled ||
                 !isCurrent() ||
                 !networkEnabled ||
-                !transport.isForeground) {
+                !transport.isForeground ||
+                live &&
+                    DateTime.now().difference(lastPull) <
+                        const Duration(minutes: 5)) {
               return;
             }
             pulling = true;
+            lastPull = DateTime.now();
             final seen = generation;
             unawaited(() async {
               try {
@@ -537,6 +545,7 @@ class OraclePrimaryStore {
                     view.fromCache = false;
                     generation++;
                     failures = 0;
+                    live = true;
                     _cache(request, view.rows);
                     emit();
                   } catch (error) {
@@ -553,6 +562,7 @@ class OraclePrimaryStore {
                 },
               );
           await done!.future;
+          live = false;
           await remote?.cancel();
           remote = null;
           if (cancelled || !isCurrent()) break;

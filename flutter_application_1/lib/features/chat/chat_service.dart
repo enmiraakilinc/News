@@ -15,6 +15,7 @@ import '../../core/data/oracle_client.dart';
 import '../../core/utils/random_id.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
+import '../../core/data/neural_endpoint.dart';
 
 class ChatProfile {
   final String name;
@@ -123,7 +124,7 @@ class ChatReadMemory {
 }
 
 class ChatService {
-  static const _primarySource = bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY');
+  static bool get _primarySource => neuralPostgresPrimary;
   static final Map<String, Future<void>> _inflightSends = {};
   static final Map<String, DateTime> _recentSendAt = {};
   static Future<void> setTyping(String id, bool typing) async {
@@ -644,6 +645,12 @@ class ChatService {
         StateError('Mesajlar için PostgreSQL birincil modu gerekli.'),
       );
     }
+    // Uygulama kapaliyken silinen mesajlari da yakalamak icin son bilinen
+    // liste, ilk sunucu yanitindan once okunmaya baslanir.
+    final lastKnown = ChatOfflineCache.messages(
+      id,
+    ).catchError((Object _) => null);
+    List<ChatMessage>? previous;
     return _ready(
       () =>
           refreshStream(
@@ -713,6 +720,17 @@ class ChatService {
                 .toList();
             result.sort((a, b) => b.sentAt.compareTo(a.sentAt));
             if (!snapshot.metadata.isFromCache) {
+              final before = previous;
+              previous = result;
+              if (before != null) {
+                forgetRemovedMedia(before, result, limit);
+              } else {
+                unawaited(
+                  lastKnown.then((old) {
+                    if (old != null) forgetRemovedMedia(old, result, limit);
+                  }),
+                );
+              }
               ChatOfflineCache.saveMessages(id, result);
             }
             _markDelivered(id, result);
@@ -721,6 +739,40 @@ class ChatService {
       // Avoid replaying old local messages before the authenticated Oracle
       // watch has returned its current rows.
     );
+  }
+
+  /// Sunucudan silinen (veya benim icin gizlenen) medya mesajlarinin yerel
+  /// kopyalarini aninda kaldirir. Yalnizca son [limit] mesajlik pencereden
+  /// tasan eski mesajlar silinmis sayilmaz.
+  @visibleForTesting
+  static List<String> forgetRemovedMedia(
+    List<ChatMessage> before,
+    List<ChatMessage> after,
+    int limit, {
+    Future<void> Function(String id)? forget,
+  }) {
+    final alive = {for (final m in after) m.id};
+    final oldest = after.length >= limit && after.isNotEmpty
+        ? after.map((m) => m.sentAt).reduce((a, b) => a.isBefore(b) ? a : b)
+        : null;
+    final removed = <String>[];
+    for (final m in before) {
+      if (m.pending ||
+          alive.contains(m.id) ||
+          !m.text.startsWith(mediaPrefix)) {
+        continue;
+      }
+      if (oldest != null && m.sentAt.isBefore(oldest)) continue;
+      final String mediaId;
+      try {
+        mediaId = ChatMedia.idFrom(m.text);
+      } catch (_) {
+        continue;
+      }
+      removed.add(mediaId);
+      unawaited((forget ?? ChatMedia.forget)(mediaId));
+    }
+    return removed;
   }
 
   static Future<void> send(
@@ -769,7 +821,15 @@ class ChatService {
         'replyTo': replyTo,
       });
       batch.update(ref, {'updatedAt': FieldValue.serverTimestamp()});
-      await batch.commit().timeout(const Duration(seconds: 12));
+      final commit = batch.commit();
+      try {
+        await commit.timeout(const Duration(seconds: 12));
+      } on TimeoutException {
+        // Mesaj telefondaki kalici gonderim kuyrugunda duruyor ve baglanti
+        // gelince kendiliginden gider; "gonderilemedi" sayilmaz. Balon
+        // "Gonderiliyor..." olarak kalir, iletilince isaretlenir.
+        unawaited(commit.catchError((Object _) {}));
+      }
       _recentSendAt[key] = DateTime.now();
     }();
     _inflightSends[key] = future;
@@ -885,5 +945,8 @@ class ChatService {
       await batch.commit();
     }
     ChatMedia.clearCache();
+    // Sunucu (ve canlı akış üzerinden karşı taraf) temizlendi; bu cihazdaki
+    // sohbet önbelleği de boşaltılır ki eski mesajlar geri görünmesin.
+    ChatOfflineCache.saveMessages(id, const []);
   }
 }

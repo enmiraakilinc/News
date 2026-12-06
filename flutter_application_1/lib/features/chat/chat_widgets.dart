@@ -417,6 +417,10 @@ class _ChatComposerState extends State<ChatComposer>
   bool _typing = false;
   DateTime? _scheduled;
   bool _sending = false;
+
+  /// Fotograf/video "indirilebilir" mi gonderilsin (karsi taraf her seferinde
+  /// izin ister) yoksa "indirilemez" mi (yalnizca izlenir).
+  bool _downloadable = true;
   String? _mediaStatus;
   final List<_TextDelivery> _failedTexts = [];
   @override
@@ -518,7 +522,7 @@ class _ChatComposerState extends State<ChatComposer>
       if (size == null || size > maxChatFileBytes) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('En fazla 80 MB dosya gönderebilirsin.'),
+            content: Text('En fazla 100 MB dosya gönderebilirsin.'),
           ),
         );
         return;
@@ -544,6 +548,7 @@ class _ChatComposerState extends State<ChatComposer>
         ),
       );
       if (confirmed != true || !mounted) return;
+      setState(() => _mediaStatus = 'Dosya gönderiliyor…');
       await widget.onSend(
         await ChatMedia.upload(
           bytes,
@@ -551,6 +556,14 @@ class _ChatComposerState extends State<ChatComposer>
           'file',
           chatId: widget.chatId,
           coupleId: widget.coupleId,
+          onProgress: (value) {
+            if (mounted) {
+              setState(
+                () => _mediaStatus =
+                    'Dosya gönderiliyor… %${(value * 100).round()}',
+              );
+            }
+          },
         ),
         _scheduled,
       );
@@ -558,14 +571,23 @@ class _ChatComposerState extends State<ChatComposer>
         setState(() => _scheduled = null);
         widget.onCancelReply?.call();
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Dosya gönderilemedi. Yeniden dene.')),
+          SnackBar(
+            content: Text(
+              userError(error, fallback: 'Dosya gönderilemedi. Yeniden dene.'),
+            ),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _mediaStatus = null;
+        });
+      }
     }
   }
 
@@ -604,7 +626,7 @@ class _ChatComposerState extends State<ChatComposer>
       if (!video && await file.length() > maxChatMediaBytes) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Fotoğraf en fazla 20 MB olabilir.')),
+          const SnackBar(content: Text('Fotoğraf en fazla 100 MB olabilir.')),
         );
         return;
       }
@@ -649,6 +671,16 @@ class _ChatComposerState extends State<ChatComposer>
           chatId: chatId,
           coupleId: coupleId,
           instantCapture: !gallery && !video,
+          downloadable: _downloadable,
+          onProgress: (value) {
+            if (!mounted) return;
+            final percent = (value * 100).round();
+            setState(
+              () => _mediaStatus = parts.length == 1
+                  ? 'Gönderiliyor… %$percent'
+                  : '${i + 1}/${parts.length} video parçası gönderiliyor… %$percent',
+            );
+          },
         );
         await send(content, scheduled);
         sentParts++;
@@ -713,7 +745,7 @@ class _ChatComposerState extends State<ChatComposer>
       for (final file in files) {
         originals.add(file.path);
         if (!video && await file.length() > maxChatMediaBytes) {
-          throw Exception('Her fotoğraf en fazla 20 MB olabilir.');
+          throw Exception('Her fotoğraf en fazla 100 MB olabilir.');
         }
         final parts = video ? await VideoParts.prepare(file) : [file];
         prepared.addAll(parts);
@@ -745,6 +777,7 @@ class _ChatComposerState extends State<ChatComposer>
           video ? 'video' : 'photo',
           chatId: widget.chatId,
           coupleId: widget.coupleId,
+          downloadable: _downloadable,
         );
         await widget.onSend(content, _scheduled);
         sent++;
@@ -782,6 +815,20 @@ class _ChatComposerState extends State<ChatComposer>
 
   Future<void> _selectMedia(String kind) async {
     _hideComposerKeyboard();
+    if (kind == 'downloadable') {
+      setState(() => _downloadable = !_downloadable);
+      _focus.canRequestFocus = true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _downloadable
+                ? 'Fotoğraf ve videolar indirilebilir gidecek; her indirme isteği sana sorulur.'
+                : 'Fotoğraf ve videolar indirilemez gidecek; karşı taraf yalnızca izleyebilir.',
+          ),
+        ),
+      );
+      return;
+    }
     try {
       if (kind == 'voice') {
         await _voiceMessage();
@@ -967,6 +1014,11 @@ class _ChatComposerState extends State<ChatComposer>
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_mediaStatus != null) Text(_mediaStatus!),
+                if (!_downloadable)
+                  Text(
+                    'Fotoğraf ve videolar indirilemez gönderiliyor',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 if (_failedTexts.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 100),
@@ -1089,6 +1141,12 @@ class _ChatComposerState extends State<ChatComposer>
                       icon: const Icon(Icons.camera_alt_outlined),
                       onSelected: _selectMedia,
                       itemBuilder: (_) => [
+                        CheckedPopupMenuItem(
+                          value: 'downloadable',
+                          checked: _downloadable,
+                          child: const Text('İndirilebilir'),
+                        ),
+                        const PopupMenuDivider(),
                         const PopupMenuItem(
                           value: 'voice',
                           child: ConversationMenuLabel(
@@ -1220,7 +1278,7 @@ class _AttachmentPickerScreenState extends State<AttachmentPickerScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 24),
             child: Text(
-              'Dosyalar en fazla 80 MB, videolar 100 MB. Ekler varsayılan olarak 2 gün durur ve süre uzatılabilir.',
+              'Her ek en fazla 100 MB; uzun videolar parçalara bölünerek gider. Ekler varsayılan olarak 2 gün durur ve süre uzatılabilir.',
               textAlign: TextAlign.center,
             ),
           ),

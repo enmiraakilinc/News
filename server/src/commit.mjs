@@ -118,7 +118,12 @@ export async function commit(pool,body,auth){
      continue;
     }
     if(data===null){
-     await db.query('DELETE FROM neural.documents WHERE path=$1',[op.path]);versions[op.path]=null;continue;
+     // Satır güvenliği reddederse DELETE hata vermeden 0 satır siler; istemci
+     // "silindi" sanıp kayıt sunucuda kalmasın diye bu durum hata olur.
+     const removed=await db.query('DELETE FROM neural.documents WHERE path=$1',[op.path]);
+     if(!removed.rowCount&&(await db.query('SELECT 1 FROM neural.documents WHERE path=$1',[op.path])).rowCount)
+      throw new ApiError(403,'permission-denied','Bu kayıt sunucudan silinemedi.');
+     versions[op.path]=null;continue;
     }
     const parts=op.path.split('/');
     const previous=await load(op.path);

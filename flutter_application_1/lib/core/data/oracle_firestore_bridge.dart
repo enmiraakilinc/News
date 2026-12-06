@@ -10,12 +10,13 @@ import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_inte
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'oracle_client.dart';
+import 'neural_endpoint.dart';
 import 'oracle_codec.dart';
 
 /// The compatibility build prefers mirrored reads. A primary build routes
 /// documents, live queries, writes and transactions to the authenticated VPS.
 void installOracleReadBridge() {
-  const primary = bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY');
+  const primary = kNeuralPostgresPrimary;
   const enabled = bool.fromEnvironment('NEURAL_POSTGRES_READS') || primary;
   if (!enabled || FirebaseFirestorePlatform.instance is OracleFirestoreBridge) {
     return;
@@ -33,6 +34,25 @@ void installOracleReadBridge() {
       FirebaseAuth.instance.authStateChanges().map((u) => u?.uid),
     );
   }
+}
+
+Future<void>? _bridgeInstall;
+
+/// Firebase'i başlatıp köprüyü kurar. Firestore'a ilk dokunuştan önce
+/// çağrılır; birincil modda açılış, varlık ve arka plan yollarının hiçbiri
+/// native Firestore'a okuma veya yazma yapmaz.
+Future<void> ensureOracleBridge() {
+  final active = _bridgeInstall;
+  if (active != null) return active;
+  final future = () async {
+    if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+    installOracleReadBridge();
+  }();
+  _bridgeInstall = future;
+  future.catchError((Object _) {
+    if (identical(_bridgeInstall, future)) _bridgeInstall = null;
+  });
+  return future;
 }
 
 class OracleFirestoreBridge extends FirebaseFirestorePlatform {

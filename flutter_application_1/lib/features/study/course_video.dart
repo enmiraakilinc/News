@@ -51,11 +51,11 @@ class CourseVideo {
     if (kind != 'video' && kind != 'audio') {
       throw ArgumentError('Unsupported course media');
     }
-    final limit = kind == 'audio' ? 20 * 1024 * 1024 : maxChatVideoBytes;
+    final limit = kind == 'audio' ? maxChatAudioBytes : maxChatVideoBytes;
     if (size < 1 || size > limit) {
       throw Exception(
         kind == 'audio'
-            ? 'Ses dosyası en fazla 20 MB olabilir.'
+            ? 'Ses dosyası en fazla 100 MB olabilir.'
             : 'Ders videosu en fazla 100 MB olabilir.',
       );
     }
@@ -155,7 +155,7 @@ class CourseVideo {
     }
     if (note.videoChunks < 1 ||
         note.videoChunks >
-            ((note.kind == 'audio' ? 20 * 1024 * 1024 : maxChatVideoBytes) /
+            ((note.kind == 'audio' ? maxChatAudioBytes : maxChatVideoBytes) /
                     mediaChunkBytes)
                 .ceil()) {
       throw Exception('Dosya kaydı geçersiz.');

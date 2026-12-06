@@ -171,6 +171,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   }
 
   Future<void> _forgotPassword() async {
+    if (_resetLogin.text.trim().isEmpty) _resetLogin.text = _code.text.trim();
     final login = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -203,7 +204,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Talebin yöneticiye iletildi. Onaylanınca tekrar giriş yapabilirsin.',
+              'Talebin yöneticiye iletildi. Onaylanınca şifren 000000 olur; '
+              'bu şifreyle girip kendi yeni şifreni belirlersin.',
             ),
           ),
         );
@@ -221,6 +223,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     autocorrect: false,
     enableSuggestions: false,
     enabled: !_busy,
+    textInputAction: TextInputAction.done,
+    onSubmitted: (_) => _submit(),
     decoration: InputDecoration(labelText: label),
   );
 
@@ -276,6 +280,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 enabled: !_busy,
                 autocorrect: false,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Kullanıcı adı veya e-posta',
                 ),
@@ -301,7 +306,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
               ),
               _secret(_confirmation, 'Şifreyi tekrar yaz'),
             ],
-            if (!active && _login)
+            if (_login)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -326,10 +331,23 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 onPressed: _busy ? null : () => setState(() => _change = true),
                 child: const Text('Şifreyi Değiştir'),
               ),
-            if (active && !_login)
+            if (active && !_login && !_change)
               TextButton(
                 onPressed: _busy ? null : () => setState(() => _login = true),
                 child: const Text('Başka hesaba giriş yap'),
+              ),
+            if (active && (_login || _change))
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _login = false;
+                        _change = false;
+                        _error = null;
+                        _password.clear();
+                        _oldPassword.clear();
+                      }),
+                child: const Text('Vazgeç'),
               ),
             if (_busy)
               const Padding(

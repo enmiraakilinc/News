@@ -771,6 +771,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ActiveConversation.liveRefresh.addListener(_reconnect);
+    _listScroll.addListener(_onListScroll);
     _watchConversation();
   }
 
@@ -800,11 +801,19 @@ class _ConversationScreenState extends State<ConversationScreen>
     WidgetsBinding.instance.removeObserver(this);
     ActiveConversation.liveRefresh.removeListener(_reconnect);
     unawaited(ActiveConversation.set(null));
+    _listScroll.dispose();
     super.dispose();
   }
 
   int _messageLimit = 100;
   List<ChatMessage> _visibleMessages = [];
+  final _listScroll = ScrollController();
+  bool _showJumpDown = false;
+  void _onListScroll() {
+    final show = _listScroll.hasClients && _listScroll.offset > 600;
+    if (show != _showJumpDown && mounted) setState(() => _showJumpDown = show);
+  }
+
   late Stream<List<ChatMessage>> _stream = ChatService.messages(
     widget.conversation.id,
   );
@@ -980,188 +989,225 @@ class _ConversationScreenState extends State<ConversationScreen>
         if (messages.isEmpty) {
           return const Center(child: Text('İlk mesajını aşağıdan gönder.'));
         }
-        return ListView.builder(
-          reverse: true,
-          padding: const EdgeInsets.all(12),
-          itemCount:
-              messages.length +
-              (hasMoreMessages ? 1 : 0) +
-              (unreadDivider == null ? 0 : 1),
-          findChildIndexCallback: (key) {
-            if (key is! ValueKey<String> ||
-                !key.value.startsWith('chat-message-')) {
-              return null;
-            }
-            final id = key.value.substring('chat-message-'.length);
-            final index = messages.indexWhere((message) => message.id == id);
-            if (index < 0) return null;
-            return index +
-                (unreadDivider != null && index >= unreadDivider ? 1 : 0);
-          },
-          itemBuilder: (context, index) {
-            if (index == unreadDivider) {
-              return const _UnreadMessagesDivider();
-            }
-            final messageIndex = unreadDivider != null && index > unreadDivider
-                ? index - 1
-                : index;
-            if (messageIndex == messages.length) {
-              return TextButton.icon(
-                onPressed: () => setState(() {
-                  _messageLimit += 100;
-                  _stream = ChatService.messages(
-                    widget.conversation.id,
-                    limit: _messageLimit,
+        // Yukari kaydirinca "en alta in" dugmesi cikar (arkadasin
+        // uygulamasindaki kolayliktan uyarlandi).
+        return Stack(
+          children: [
+            ListView.builder(
+              controller: _listScroll,
+              reverse: true,
+              padding: const EdgeInsets.all(12),
+              itemCount:
+                  messages.length +
+                  (hasMoreMessages ? 1 : 0) +
+                  (unreadDivider == null ? 0 : 1),
+              findChildIndexCallback: (key) {
+                if (key is! ValueKey<String> ||
+                    !key.value.startsWith('chat-message-')) {
+                  return null;
+                }
+                final id = key.value.substring('chat-message-'.length);
+                final index = messages.indexWhere(
+                  (message) => message.id == id,
+                );
+                if (index < 0) return null;
+                return index +
+                    (unreadDivider != null && index >= unreadDivider ? 1 : 0);
+              },
+              itemBuilder: (context, index) {
+                if (index == unreadDivider) {
+                  return const _UnreadMessagesDivider();
+                }
+                final messageIndex =
+                    unreadDivider != null && index > unreadDivider
+                    ? index - 1
+                    : index;
+                if (messageIndex == messages.length) {
+                  return TextButton.icon(
+                    onPressed: () => setState(() {
+                      _messageLimit += 100;
+                      _stream = ChatService.messages(
+                        widget.conversation.id,
+                        limit: _messageLimit,
+                      );
+                    }),
+                    icon: const Icon(Icons.history),
+                    label: const Text('Eski mesajları yükle'),
                   );
-                }),
-                icon: const Icon(Icons.history),
-                label: const Text('Eski mesajları yükle'),
-              );
-            }
-            final message = messages[messageIndex];
-            if (message.unlocked) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _read(message);
-              });
-            }
-            final original = byId[message.replyTo];
-            final date = message.sentAt;
-            final previous = messageIndex + 1 < messages.length
-                ? messages[messageIndex + 1].sentAt
-                : null;
-            final dateLabel =
-                previous == null ||
-                previous.day != date.day ||
-                previous.month != date.month ||
-                previous.year != date.year;
-            return Column(
-              key: ValueKey('chat-message-${message.id}'),
-              children: [
-                KeyedSubtree(
-                  key: _messageKey(message.id),
-                  child: const SizedBox.shrink(),
-                ),
-                if (dateLabel)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Chip(
-                      label: Text(
-                        '${date.day}.${date.month}.${date.year}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      side: BorderSide.none,
+                }
+                final message = messages[messageIndex];
+                if (message.unlocked) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _read(message);
+                  });
+                }
+                final original = byId[message.replyTo];
+                final date = message.sentAt;
+                final previous = messageIndex + 1 < messages.length
+                    ? messages[messageIndex + 1].sentAt
+                    : null;
+                final dateLabel =
+                    previous == null ||
+                    previous.day != date.day ||
+                    previous.month != date.month ||
+                    previous.year != date.year;
+                return Column(
+                  key: ValueKey('chat-message-${message.id}'),
+                  children: [
+                    KeyedSubtree(
+                      key: _messageKey(message.id),
+                      child: const SizedBox.shrink(),
                     ),
-                  ),
-                MessageBubble(
-                  messageId: message.id,
-                  highlighted: _highlightId == message.id,
-                  onQuoteTap: original == null
-                      ? null
-                      : () => _showQuoted(original.id),
-                  copyOrder: date.millisecondsSinceEpoch,
-                  photoMessages: photoMessages,
-                  starMessageId: message.unlocked ? message.id : null,
-                  mine: message.mine,
-                  author: message.mine
-                      ? null
-                      : widget.conversation.group
-                      ? ContactNames.name(
-                          ChatService.directId(
-                            CoupleService.uid!,
-                            message.sender,
+                    if (dateLabel)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Chip(
+                          label: Text(
+                            '${date.day}.${date.month}.${date.year}',
+                            style: const TextStyle(fontSize: 11),
                           ),
-                          widget.conversation.names[message.sender] ??
-                              'Katılımcı',
-                        )
-                      : ContactNames.name(
-                          widget.conversation.id,
-                          widget.conversation.displayTitle,
+                          side: BorderSide.none,
                         ),
-                  text: message.unlocked
-                      ? message.text
-                      : 'Geleceğe bırakılmış bir mektup',
-                  sentAt: message.sentAt,
-                  quoted: original == null
-                      ? null
-                      : original.unlocked
-                      ? original.text
-                      : 'Kilitli mektup',
-                  time: message.unlocked
-                      ? '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
-                      : 'Açılış: ${message.openAt.day}.${message.openAt.month}.${message.openAt.year} ${message.openAt.hour.toString().padLeft(2, '0')}:${message.openAt.minute.toString().padLeft(2, '0')}',
-                  status: chatDeliveryStatus(
-                    pending: message.pending,
-                    mine: message.mine,
-                    edited: message.edited,
-                    read: widget.conversation.members.every(
-                      message.readBy.contains,
-                    ),
-                  ),
-                  info: message.mine && !message.pending
-                      ? MessageInfo(
-                          sentAt: message.sentAt,
-                          rows: [
-                            for (final member in widget.conversation.members)
-                              if (member != message.sender)
-                                MessageInfoRow(
-                                  widget.conversation.group
-                                      ? ContactNames.name(
-                                          ChatService.directId(
-                                            CoupleService.uid!,
-                                            member,
-                                          ),
-                                          widget.conversation.names[member] ??
-                                              'Katılımcı',
-                                        )
-                                      : ContactNames.name(
-                                          widget.conversation.id,
-                                          widget.conversation.displayTitle,
-                                        ),
-                                  deliveredAt: message.deliveredAt[member],
-                                  readAt: message.readAt[member],
-                                ),
-                          ],
-                        )
-                      : null,
-                  reactions: message.reactions,
-                  onReact: message.unlocked
-                      ? (emoji) => _action(
-                          () => ChatService.react(
-                            widget.conversation.id,
-                            message.id,
-                            emoji,
-                            message.reactions[CoupleService.uid],
-                          ),
-                        )
-                      : null,
-                  onEdit:
-                      message.mine &&
-                          message.unlocked &&
-                          !message.text.startsWith(locationPrefix) &&
-                          !message.text.startsWith(attachmentPrefix) &&
-                          !message.text.startsWith(mediaPrefix)
-                      ? () async {
-                          final text = await editMessage(context, message.text);
-                          if (text != null) {
-                            await _action(
-                              () => ChatService.edit(
+                      ),
+                    MessageBubble(
+                      messageId: message.id,
+                      highlighted: _highlightId == message.id,
+                      onQuoteTap: original == null
+                          ? null
+                          : () => _showQuoted(original.id),
+                      copyOrder: date.millisecondsSinceEpoch,
+                      photoMessages: photoMessages,
+                      starMessageId: message.unlocked ? message.id : null,
+                      mine: message.mine,
+                      author: message.mine
+                          ? null
+                          : widget.conversation.group
+                          ? ContactNames.name(
+                              ChatService.directId(
+                                CoupleService.uid!,
+                                message.sender,
+                              ),
+                              widget.conversation.names[message.sender] ??
+                                  'Katılımcı',
+                            )
+                          : ContactNames.name(
+                              widget.conversation.id,
+                              widget.conversation.displayTitle,
+                            ),
+                      text: message.unlocked
+                          ? message.text
+                          : 'Geleceğe bırakılmış bir mektup',
+                      sentAt: message.sentAt,
+                      quoted: original == null
+                          ? null
+                          : original.unlocked
+                          ? original.text
+                          : 'Kilitli mektup',
+                      time: message.unlocked
+                          ? '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
+                          : 'Açılış: ${message.openAt.day}.${message.openAt.month}.${message.openAt.year} ${message.openAt.hour.toString().padLeft(2, '0')}:${message.openAt.minute.toString().padLeft(2, '0')}',
+                      status: chatDeliveryStatus(
+                        pending: message.pending,
+                        mine: message.mine,
+                        edited: message.edited,
+                        read: widget.conversation.members.every(
+                          message.readBy.contains,
+                        ),
+                        delivered: widget.conversation.members.every(
+                          (member) =>
+                              member == message.sender ||
+                              message.readBy.contains(member) ||
+                              message.deliveredAt.containsKey(member),
+                        ),
+                      ),
+                      info: message.mine && !message.pending
+                          ? MessageInfo(
+                              sentAt: message.sentAt,
+                              rows: [
+                                for (final member
+                                    in widget.conversation.members)
+                                  if (member != message.sender)
+                                    MessageInfoRow(
+                                      widget.conversation.group
+                                          ? ContactNames.name(
+                                              ChatService.directId(
+                                                CoupleService.uid!,
+                                                member,
+                                              ),
+                                              widget
+                                                      .conversation
+                                                      .names[member] ??
+                                                  'Katılımcı',
+                                            )
+                                          : ContactNames.name(
+                                              widget.conversation.id,
+                                              widget.conversation.displayTitle,
+                                            ),
+                                      deliveredAt: message.deliveredAt[member],
+                                      readAt: message.readAt[member],
+                                    ),
+                              ],
+                            )
+                          : null,
+                      reactions: message.reactions,
+                      onReact: message.unlocked
+                          ? (emoji) => _action(
+                              () => ChatService.react(
                                 widget.conversation.id,
                                 message.id,
-                                text,
+                                emoji,
+                                message.reactions[CoupleService.uid],
                               ),
-                            );
-                          }
-                        }
-                      : null,
-                  scheduled: !message.unlocked,
-                  onReply: message.unlocked
-                      ? () => setState(() => _reply = message)
-                      : null,
-                  onDelete: () => _delete(message),
+                            )
+                          : null,
+                      onEdit:
+                          message.mine &&
+                              message.unlocked &&
+                              !message.text.startsWith(locationPrefix) &&
+                              !message.text.startsWith(attachmentPrefix) &&
+                              !message.text.startsWith(mediaPrefix)
+                          ? () async {
+                              final text = await editMessage(
+                                context,
+                                message.text,
+                              );
+                              if (text != null) {
+                                await _action(
+                                  () => ChatService.edit(
+                                    widget.conversation.id,
+                                    message.id,
+                                    text,
+                                  ),
+                                );
+                              }
+                            }
+                          : null,
+                      scheduled: !message.unlocked,
+                      onReply: message.unlocked
+                          ? () => setState(() => _reply = message)
+                          : null,
+                      onDelete: () => _delete(message),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (_showJumpDown)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: FloatingActionButton.small(
+                  heroTag: null,
+                  tooltip: 'En yeni mesajlara in',
+                  onPressed: () => _listScroll.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOut,
+                  ),
+                  child: const Icon(Icons.keyboard_double_arrow_down),
                 ),
-              ],
-            );
-          },
+              ),
+          ],
         );
       },
     ),

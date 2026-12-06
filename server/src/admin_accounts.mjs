@@ -2,7 +2,6 @@ import {ApiError} from './access.mjs';
 import {loginNameKey,loginEmailKey} from './services.mjs';
 import {str} from './service_store.mjs';
 
-export const DEFNE_UID = 'bTEddQwFEFO5nTmg5Mfs4EqXx1j2';
 
 export async function listAccounts(pool) {
  const result = await pool.query(`
@@ -114,10 +113,3 @@ export async function purgeAccount(pool, firestore, auth, uid) {
  return {deleted:true,removed:result.rows[0]?.result??{}};
 }
 
-export async function purgeDefne(pool, firestore, auth) {
- return purgeAccount(pool,firestore,auth,DEFNE_UID);
-}
-
-export function validatePurgeTarget(uid) {
- if(uid!==DEFNE_UID) throw new ApiError(400,'invalid-argument','Bu işlem yalnızca onaylanmış hedef hesap için kullanılabilir.');
-}

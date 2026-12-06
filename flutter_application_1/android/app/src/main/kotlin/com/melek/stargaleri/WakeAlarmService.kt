@@ -84,8 +84,14 @@ class WakeAlarmService : Service() {
         val wantsFullScreen = true
         if (wantsFullScreen && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())) notification.setFullScreenIntent(screen, true)
         active = true
+        // Yazi kullanicinin "Uyandirma bildirimi yazisi" ayarindan gelir.
+        val texts = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        val wakeTitle = texts.getString("flutter.wakeup_notification_title", null)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "Hatırlatma"
+        val wakeBody = texts.getString("flutter.wakeup_notification_body", null)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "Alarm ekranını açmak için dokun."
         startForeground(33902, notification.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Hatırlatma").setContentText("Alarm ekranını açmak için dokun.")
+            .setContentTitle(wakeTitle).setContentText(wakeBody)
             .setCategory(Notification.CATEGORY_ALARM).setPriority(Notification.PRIORITY_HIGH)
             .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(screen).setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Kapat", stop).build())

@@ -4,6 +4,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'app/app_shell.dart';
 import 'app/app_runtime.dart';
+import 'core/data/oracle_firestore_bridge.dart';
 export 'app/app_shell.dart';
 export 'app/app_runtime.dart';
 export 'features/home/entry_screen.dart';
@@ -16,6 +17,13 @@ void callbackDispatcher() => runBackgroundDispatcher();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   FirebaseMessaging.onBackgroundMessage(handleFirebaseBackgroundMessage);
+  // Köprü açılışta kurulur: ilk karede Firestore'a dokunulan hiçbir yol
+  // native Firestore'a okuma veya yazma yapmaz.
+  unawaited(
+    ensureOracleBridge().catchError((Object error) {
+      debugPrint('Oracle bridge install failed: $error');
+    }),
+  );
   runApp(const SystemGalleryApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(initializeBackground(callbackDispatcher));

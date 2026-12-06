@@ -419,6 +419,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     if (widget.incoming) {
       _status = widget.video ? 'Gelen görüntülü arama' : 'Gelen sesli arama';
       _ringIncoming();
+      unawaited(_applyCallReminder());
     } else {
       VoiceCalls.cancelOutgoingForCollision = _yieldToSimultaneousCall;
     }
@@ -462,15 +463,19 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   Future<void> _yieldToSimultaneousCall() async {
     if (_closing || _ended) return;
     try {
-      await widget.reference.update({
-        'state': 'ended',
-        'endReason': 'caller_cancelled',
-        'endedAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 5));
+      await widget.reference
+          .update({
+            'state': 'ended',
+            'endReason': 'caller_cancelled',
+            'endedAt': FieldValue.serverTimestamp(),
+          })
+          .timeout(const Duration(seconds: 5));
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(voiceCallFailureMessage(error, video: widget.video))),
+          SnackBar(
+            content: Text(voiceCallFailureMessage(error, video: widget.video)),
+          ),
         );
       }
       return;
@@ -488,6 +493,18 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     await CallBackground.cancelIncoming(widget.reference.id);
     if (!mounted || _busy || _closing || _ended || _started != null) return;
     await CallRingtone.ring(widget.reference.id).catchError((_) {});
+  }
+
+  Future<void> _applyCallReminder() async {
+    if (!await callReminderEnabled()) return;
+    final text = await callReminderText();
+    if (mounted &&
+        widget.incoming &&
+        _started == null &&
+        !_closing &&
+        !_ended) {
+      setState(() => _status = text);
+    }
   }
 
   void _answerFromNotification() {
@@ -1155,10 +1172,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     final localVideoTrack = _microphone?.getVideoTracks().firstOrNull;
     if (Platform.isAndroid && localVideoTrack != null) {
       try {
-        await const MethodChannel('app/call_video_background').invokeMethod<void>(
-          'setEffect',
-          {'trackId': localVideoTrack.id, 'effect': 'off'},
-        );
+        await const MethodChannel(
+          'app/call_video_background',
+        ).invokeMethod<void>('setEffect', {
+          'trackId': localVideoTrack.id,
+          'effect': 'off',
+        });
       } catch (_) {}
     }
     if (widget.video && !_videoDisposed) {
@@ -1384,7 +1403,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
             _backgroundOption(context, 'off', 'Kapalı', Icons.close),
             _backgroundOption(context, 'blur', 'Bulanıklaştır', Icons.blur_on),
             _backgroundOption(context, 'white', 'Düz beyaz', Icons.crop_square),
-            _backgroundOption(context, 'image', 'Görsel seç', Icons.image_outlined),
+            _backgroundOption(
+              context,
+              'image',
+              'Görsel seç',
+              Icons.image_outlined,
+            ),
           ],
         ),
       ),
@@ -1410,7 +1434,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     }
     if (!Platform.isAndroid) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Arka plan efekti şu anda Android’de kullanılabilir.')),
+        const SnackBar(
+          content: Text('Arka plan efekti şu anda Android’de kullanılabilir.'),
+        ),
       );
       return;
     }
@@ -1420,10 +1446,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     try {
       final arguments = <String, Object>{'trackId': trackId, 'effect': effect};
       if (imageBytes != null) arguments['imageBytes'] = imageBytes;
-      await const MethodChannel('app/call_video_background').invokeMethod<bool>(
-        'setEffect',
-        arguments,
-      );
+      await const MethodChannel(
+        'app/call_video_background',
+      ).invokeMethod<bool>('setEffect', arguments);
       if (mounted) setState(() => _videoBackgroundEffect = effect);
     } catch (error) {
       if (mounted) {
@@ -1434,13 +1459,17 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     }
   }
 
-  Widget _backgroundOption(BuildContext context, String value, String label, IconData icon) =>
-      ListTile(
-        leading: Icon(icon),
-        title: Text(label),
-        trailing: _videoBackgroundEffect == value ? const Icon(Icons.check) : null,
-        onTap: () => Navigator.pop(context, value),
-      );
+  Widget _backgroundOption(
+    BuildContext context,
+    String value,
+    String label,
+    IconData icon,
+  ) => ListTile(
+    leading: Icon(icon),
+    title: Text(label),
+    trailing: _videoBackgroundEffect == value ? const Icon(Icons.check) : null,
+    onTap: () => Navigator.pop(context, value),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1522,7 +1551,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _showVideoBackgroundOptions,
                                     color: Colors.white,
-                                    icon: const Icon(Icons.auto_awesome, size: 20),
+                                    icon: const Icon(
+                                      Icons.auto_awesome,
+                                      size: 20,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1611,7 +1643,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                       },
                                       onTap: () {
                                         if (_pipDragged) return;
-                                        setState(() => _selfLarge = !_selfLarge);
+                                        setState(
+                                          () => _selfLarge = !_selfLarge,
+                                        );
                                       },
                                       child: Tooltip(
                                         message: _selfLarge

@@ -9,8 +9,12 @@ import 'package:flutter_application_1/core/security/feature_access.dart';
 import 'package:flutter_application_1/core/notifications/notif_prefs.dart';
 import 'package:flutter_application_1/features/news/news_notes.dart';
 import 'package:flutter_application_1/features/account/chat_account.dart';
+import 'package:flutter_application_1/core/data/neural_endpoint.dart';
 
 void main() {
+  // Bu testler yerel (Oracle dışı) not/bildirim davranışını sınar.
+  setUpAll(() => neuralPostgresPrimaryForTesting = false);
+  tearDownAll(() => neuralPostgresPrimaryForTesting = null);
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('Generated Sudoku has exactly one solution and consistent clues', () {
     for (var seed = 0; seed < 8; seed++) {

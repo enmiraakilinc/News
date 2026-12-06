@@ -25,7 +25,14 @@ class ChatDownloads {
       final uid = CoupleService.uid;
       if (uid == null) throw Exception('Hesabına tekrar giriş yap.');
       final ref = requests.doc('${id}_$uid');
-      final request = media['owner'] == uid ? null : (await ref.get()).data();
+      if (media['owner'] != uid && !chatMediaDownloadable(media)) {
+        throw Exception(
+          'Gönderen bunu indirilemez olarak paylaştı. Yalnızca izleyebilirsin.',
+        );
+      }
+      final request = media['owner'] == uid
+          ? null
+          : (await ref.get(const GetOptions(source: Source.server))).data();
       if (media['instantCapture'] == true && media['kind'] == 'photo') {
         if (media['downloadUsed'] == true) {
           throw Exception('Bu çekimin indirme hakkı kullanıldı.');
@@ -73,7 +80,13 @@ class ChatDownloads {
           ).showSnackBar(const SnackBar(content: Text('Galeriye kaydedildi.')));
         }
       } else {
-        if (request == null) {
+        // Her indirme icin ayri izin: daha once kullanilan veya reddedilen
+        // istek yeniden "bekliyor" olarak acilir ve gonderene tekrar sorulur.
+        final asksAgain =
+            request == null ||
+            request['status'] == 'used' ||
+            request['status'] == 'declined';
+        if (asksAgain) {
           await ref.set({
             'mediaId': id,
             'ownerUid': media['owner'],
@@ -88,9 +101,9 @@ class ChatDownloads {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                request?['status'] == 'declined'
-                    ? 'Gönderen bu indirme isteğini kabul etmedi.'
-                    : 'İndirme isteğin sohbete eklendi. Gönderen uygulamada onaylayınca buradan kaydedebilirsin.',
+                asksAgain
+                    ? 'İndirme isteğin gönderene iletildi. Onaylarsa bir kez kaydedebilirsin.'
+                    : 'İndirme isteğin gönderenin onayını bekliyor.',
               ),
             ),
           );
@@ -116,6 +129,9 @@ class ChatDownloads {
     final uid = CoupleService.uid;
     if (uid == null) throw Exception('Giriş gerekli.');
     if (media['owner'] != uid) {
+      if (!chatMediaDownloadable(media)) {
+        throw Exception('Bu içerik indirilemez; yalnızca izlenebilir.');
+      }
       final permission =
           (await requests
                   .doc('${id}_$uid')
@@ -273,7 +289,7 @@ class _ChatDownloadRequestsState extends State<ChatDownloadRequests> {
               title: Text(
                 owner
                     ? 'Gönderdiğin fotoğraf/video telefona kaydedilmek isteniyor.'
-                    : 'Gönderen izin verdi. İki günlük süre dolmadan kaydedebilirsin.',
+                    : 'Gönderen bu kez izin verdi. Bir kez kaydedebilirsin; sonraki indirme yeniden sorulur.',
               ),
               subtitle: Text(
                 'İstek zamanı: ${(doc.data()['requestedAt'] as Timestamp).toDate().toLocal().toString().substring(0, 16)}',

@@ -15,7 +15,7 @@
 | `private/` | Yerel anahtarlar, kullanıcı yedekleri ve özel dosyalar; Git dışında |
 | `archive/` | Eski betikler, kural kopyaları ve refaktör öncesi kaynak yedeği; Git dışında |
 
-64 Dart dosyasının ve arşivlenen çalışma alanı dosyalarının eski → yeni yolları `tools/refactor/*-path-migration.json` dosyalarındadır. Refaktör öncesi `lib` ve `test` kaynakları `archive/refactor/before-feature-folders/` altındadır. Tarihsel betikler eski dosya düzeninin kopyalarıdır; güncel yayın için `tools/releases/` kullanılır.
+Refaktör öncesi `lib` ve `test` kaynakları `archive/refactor/before-feature-folders/` altındadır. Tarihsel betikler eski dosya düzeninin kopyalarıdır; güncel yayın için `tools/releases/` kullanılır.
 
 ## Veri sınırları
 

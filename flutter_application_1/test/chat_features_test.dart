@@ -114,19 +114,29 @@ void main() {
     },
   );
   test(
-    'Chat notification preference overrides the legacy general setting independently',
+    'Chat notifications read only their own setting; old choices move once',
     () async {
+      // Okuma sirasinda eski ortak ayarlara geri dusulmez.
+      SharedPreferences.setMockInitialValues({kPushBarKey: true});
+      expect(await chatNotificationsEnabled(), isFalse);
+      // Eski secimler bir kerelik tasimayla korunur.
+      const done = {'private_content_defaults_v2': true};
       SharedPreferences.setMockInitialValues({
+        ...done,
         kPushBarKey: true,
         kChatNotificationsKey: false,
       });
+      await migrateNotificationPreferences();
       expect(await chatNotificationsEnabled(), isFalse);
       SharedPreferences.setMockInitialValues({
+        ...done,
         kPushBarKey: false,
         kChatNotificationsKey: true,
       });
+      await migrateNotificationPreferences();
       expect(await chatNotificationsEnabled(), isTrue);
-      SharedPreferences.setMockInitialValues({kPushBarKey: true});
+      SharedPreferences.setMockInitialValues({...done, kPushBarKey: true});
+      await migrateNotificationPreferences();
       expect(await chatNotificationsEnabled(), isTrue);
     },
   );

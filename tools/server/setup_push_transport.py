@@ -26,6 +26,8 @@ def configure(options):
         with os.fdopen(descriptor,'w') as handle:
             handle.write('NEURAL_PUSH_SECRET='+options['secret']+'\\nNEURAL_PUSH_URL='+options['url']+'\\n')
         subprocess.run(['sudo','-n','install','-m','600',name,'/etc/neural-api.env'],check=True)
+        # /tmp'den gelen dosya user_tmp_t etiketini tasir; systemd okuyamaz.
+        subprocess.run(['sudo','-n','restorecon','/etc/neural-api.env'],check=False)
     finally:pathlib.Path(name).unlink(missing_ok=True)
     subprocess.run(['sudo','-n','systemctl','restart','neural-api'],check=True)
     print('Push transport configured; no Google credential transferred; no notification sent.')

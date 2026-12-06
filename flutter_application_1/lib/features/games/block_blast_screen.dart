@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import 'block_blast_logic.dart';
 import '../contacts/chat_presence.dart';
-import 'game_league_service.dart';
 
 class BlockBlastScreen extends StatefulWidget {
   const BlockBlastScreen({super.key});
@@ -22,7 +21,6 @@ class _BlockBlastScreenState extends State<BlockBlastScreen> {
   int? _draggingPiece;
   int? _hoverCell;
   bool _hoverValid = false;
-  bool _leagueScoreSubmitted = false;
   Set<int> _clearingCells = {};
   Timer? _clearTimer;
 
@@ -67,10 +65,6 @@ class _BlockBlastScreenState extends State<BlockBlastScreen> {
       _hoverCell = null;
       _hoverValid = false;
     });
-    if (next.gameOver && !_leagueScoreSubmitted) {
-      _leagueScoreSubmitted = true;
-      unawaited(_recordLeagueScore(next.score));
-    }
     if (_clearingCells.isNotEmpty) {
       _clearTimer = Timer(const Duration(milliseconds: 420), () {
         if (mounted) setState(() => _clearingCells = {});
@@ -102,7 +96,6 @@ class _BlockBlastScreenState extends State<BlockBlastScreen> {
           onPressed: () => setState(() {
             _clearTimer?.cancel();
             _game = BlockBlastState.newGame(_random);
-            _leagueScoreSubmitted = false;
             _selectedPiece = null;
             _draggingPiece = null;
             _hoverCell = null;
@@ -328,26 +321,6 @@ class _BlockBlastScreenState extends State<BlockBlastScreen> {
       ),
     ),
   );
-
-  Future<void> _recordLeagueScore(int score) async {
-    try {
-      await GameLeagueService.recordBestScore(
-        game: 'block_blast',
-        score: score,
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Lig puanı kaydedilemedi: $error'),
-          action: SnackBarAction(
-            label: 'Tekrar dene',
-            onPressed: () => unawaited(_recordLeagueScore(score)),
-          ),
-        ),
-      );
-    }
-  }
 }
 
 class _PieceChoice extends StatelessWidget {

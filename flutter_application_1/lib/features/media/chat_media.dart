@@ -11,7 +11,6 @@ import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
 import '../pair/couple_service.dart';
-import '../../core/utils/user_errors.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +35,16 @@ List<Uint8List> decodeMediaBatch(Map<String, dynamic> payload) => [
             'decrypt': true,
           })['bytes']
           as Uint8List,
+];
+
+// Yuklemede bir grup parcayi tek arka plan isleminde sifreler (parca basina
+// ayri islem acmak buyuk videolarda gonderimi belirgin yavaslatiyordu).
+List<Map<String, dynamic>> encodeMediaBatch(Map<String, dynamic> payload) => [
+  for (final bytes in payload['chunks'] as List)
+    transformMediaChunk({
+      'bytes': bytes as Uint8List,
+      'secret': payload['secret'],
+    }),
 ];
 
 class MediaMemoryCache {
@@ -78,11 +87,18 @@ class MediaMemoryCache {
 }
 
 const mediaPrefix = 'NEURAL_MEDIA:';
-const maxChatMediaBytes = 20 * 1024 * 1024;
+
+/// Tum ek turlerinde tek ek icin sunucunun izin verdigi en ust sinir
+/// (100 MB, 228 parca) kullanilir; daha uzun videolar
+/// [VideoParts] ile 100 MB'lik parcalar halinde gonderilir.
+const maxChatMediaBytes = 100 * 1024 * 1024;
 const maxChatVideoBytes = 100 * 1024 * 1024;
-const maxChatFileBytes = 80 * 1024 * 1024;
+const maxChatFileBytes = 100 * 1024 * 1024;
+const maxChatAudioBytes = 100 * 1024 * 1024;
 int chatAttachmentLimit(String kind) => kind == 'video'
     ? maxChatVideoBytes
+    : kind == 'audio'
+    ? maxChatAudioBytes
     : kind == 'file'
     ? maxChatFileBytes
     : maxChatMediaBytes;
@@ -98,6 +114,15 @@ bool chatAttachmentExpired(
   DateTime now, {
   DateTime? expiresAt,
 }) => !(expiresAt ?? createdAt.add(chatAttachmentLifetime(kind))).isAfter(now);
+
+/// "Sinirsiz" sure: sunucu ve temizlik kurallari bu tarihi hic gecmez.
+final kUnlimitedMediaUntil = DateTime.utc(9999, 12, 31);
+bool chatMediaUnlimited(DateTime until) => until.year >= 9000;
+
+/// Gonderenin "indirilemez" isaretledigi fotograf/video indirilemez;
+/// yalnizca izlenir. Isaret yoksa (eski ekler) indirilebilir sayilir.
+bool chatMediaDownloadable(Map<String, dynamic> data) =>
+    data['downloadable'] != false;
 
 DateTime chatMediaExpiresAt(Map<String, dynamic> data) =>
     (data['expiresAt'] as Timestamp?)?.toDate() ??
@@ -157,6 +182,8 @@ class ChatMedia {
     String? chatId,
     String? coupleId,
     bool instantCapture = false,
+    bool downloadable = true,
+    void Function(double progress)? onProgress,
   }) async {
     if (!['file', 'photo', 'video', 'audio'].contains(kind) ||
         bytes.isEmpty ||
@@ -189,6 +216,9 @@ class ChatMedia {
       'createdAt': FieldValue.serverTimestamp(),
       'ready': false,
       if (instantCapture && kind == 'photo') 'instantCapture': true,
+      // Yalnizca "indirilemez" secildiginde yazilir; eski ekler indirilebilir.
+      if (!downloadable && (kind == 'photo' || kind == 'video'))
+        'downloadable': false,
     });
     try {
       if (kind == 'photo') {
@@ -213,33 +243,64 @@ class ChatMedia {
         }
       }
       // Small batches bound peak memory and keep retries reasonably sized.
+      // Bir grup sunucuya giderken sonraki grup sifrelenir.
+      Future<List<Map<String, dynamic>>> encodeGroup(int start) {
+        final parts = <Uint8List>[
+          for (
+            var index = start;
+            index < chunks && index < start + mediaTransferBatchSize;
+            index++
+          )
+            Uint8List.sublistView(
+              bytes,
+              index * mediaChunkBytes,
+              (index + 1) * mediaChunkBytes > bytes.length
+                  ? bytes.length
+                  : (index + 1) * mediaChunkBytes,
+            ),
+        ];
+        if (secret == null) {
+          return Future.value([
+            for (final part in parts) <String, dynamic>{'bytes': part},
+          ]);
+        }
+        return compute(encodeMediaBatch, {'chunks': parts, 'secret': secret});
+      }
+
+      Future<List<Map<String, dynamic>>>? next = chunks > 0
+          ? encodeGroup(0)
+          : null;
       for (var start = 0; start < chunks; start += mediaTransferBatchSize) {
+        final encodedGroup = await next!;
+        final following = start + mediaTransferBatchSize;
+        next = following < chunks ? encodeGroup(following) : null;
         final batch = FirebaseFirestore.instance.batch();
-        for (
-          var index = start;
-          index < chunks && index < start + mediaTransferBatchSize;
-          index++
-        ) {
-          final end = (index + 1) * mediaChunkBytes;
-          final part = Uint8List.sublistView(
-            bytes,
-            index * mediaChunkBytes,
-            end > bytes.length ? bytes.length : end,
-          );
-          final encoded = secret == null
-              ? <String, dynamic>{'bytes': part}
-              : await compute(transformMediaChunk, {
-                  'bytes': part,
-                  'secret': secret,
-                });
-          batch.set(ref.collection('chunks').doc('$index'), {
+        for (var i = 0; i < encodedGroup.length; i++) {
+          final encoded = encodedGroup[i];
+          batch.set(ref.collection('chunks').doc('${start + i}'), {
             'bytes': Blob(encoded['bytes'] as Uint8List),
             if (encoded['iv'] != null) 'iv': Blob(encoded['iv'] as Uint8List),
           });
         }
         await batch.commit();
+        onProgress?.call(
+          ((start + encodedGroup.length) / chunks).clamp(0, 1).toDouble(),
+        );
       }
       await ref.update({'ready': true});
+      // Gonderen ayni medyayi sunucudan geri indirmesin: yerel onbellege yaz.
+      if (const ['photo', 'video', 'file'].contains(kind) && !instantCapture) {
+        unawaited(
+          _rememberLocal(
+            ref.id,
+            MediaPreview(
+              bytes,
+              DateTime.now().add(chatAttachmentLifetime(kind)),
+              diskCacheable: true,
+            ),
+          ),
+        );
+      }
       return mediaPrefix +
           jsonEncode({'id': ref.id, 'name': name, 'kind': kind});
     } catch (error) {
@@ -287,10 +348,14 @@ class ChatMedia {
       _cacheScope = scope;
     }
     final key = '$scope/$id';
-    final cached = _cache.get(key) ?? await _readDisk(scope, id);
+    // Yerel kopya varsa sunucuya sorulmaz. Silinme, mesaj akisinda aninda
+    // islenir (bkz. [forget]); sure dolumu yerel kayittaki tarihle bilinir.
+    final cached =
+        _cache.get(key) ??
+        await _readDisk(scope, id) ??
+        await _renewExpiredCopy(scope, id);
     if (cached != null) {
       _cache.put(key, cached);
-      unawaited(_verifyCached(scope, id, key));
       onProgress?.call(1);
       return cached.bytes;
     }
@@ -312,7 +377,11 @@ class ChatMedia {
   }
 
   /// Returns a valid local copy without starting a network transfer.
-  static Future<Uint8List?> cachedDownload(String id) async {
+  static Future<Uint8List?> cachedDownload(String id) async =>
+      (await cachedItem(id))?.bytes;
+
+  /// Gecerli yerel kopya (bayt + bitis zamani); ag kullanmaz.
+  static Future<MediaPreview?> cachedItem(String id) async {
     await CoupleService.ensureReady();
     final uid = CoupleService.uid;
     final secret = await CoupleService.secret();
@@ -328,10 +397,34 @@ class ChatMedia {
       if (item != null) await _dropDisk(scope, id);
       return null;
     }
-    if (CoupleService.uid != uid || await CoupleService.secret() != secret)
+    if (CoupleService.uid != uid || await CoupleService.secret() != secret) {
       return null;
+    }
     _cache.put(key, item);
-    return item.bytes;
+    return item;
+  }
+
+  /// Akisla izlenen videonun tamamlanan baytlarini yerel onbellege yazar.
+  static Future<void> storeDownloaded(
+    String id,
+    Uint8List bytes,
+    DateTime expiresAt,
+  ) => _rememberLocal(id, MediaPreview(bytes, expiresAt, diskCacheable: true));
+
+  /// Gonderilen medyayi, indirilen medya ile ayni sifreli onbellege koyar.
+  static Future<void> _rememberLocal(String id, MediaPreview item) async {
+    try {
+      final uid = CoupleService.uid;
+      if (uid == null) return;
+      final secret = await CoupleService.secret();
+      final scope = '$uid:${sha256.convert(utf8.encode(secret ?? ''))}';
+      if (_cacheScope != scope) {
+        _cache.clear();
+        _cacheScope = scope;
+      }
+      _cache.put('$scope/$id', item);
+      await _writeDisk(scope, id, item);
+    } catch (_) {}
   }
 
   static Future<File> _diskFile(String scope, String id) async {
@@ -343,7 +436,11 @@ class ChatMedia {
     return File('${root.path}/media_cache/$folder/$id.bin');
   }
 
-  static Future<MediaPreview?> _readDisk(String scope, String id) async {
+  static Future<MediaPreview?> _readDisk(
+    String scope,
+    String id, {
+    bool ignoreExpiry = false,
+  }) async {
     try {
       final file = await _diskFile(scope, id);
       final meta = File('${file.path}.exp');
@@ -362,8 +459,8 @@ class ChatMedia {
       final expires = DateTime.fromMillisecondsSinceEpoch(
         metadata['expiresAt'] as int,
       );
-      if (!expires.isAfter(DateTime.now())) {
-        await _dropDisk(scope, id);
+      if (!ignoreExpiry && !expires.isAfter(DateTime.now())) {
+        // Dosya silinmez: gonderen sureyi uzattiysa yeniden kullanilir.
         return null;
       }
       final key = await _diskEncryptionKey();
@@ -428,34 +525,55 @@ class ChatMedia {
     } catch (_) {}
   }
 
-  static final _pendingAccessChecks = <String, Future<void>>{};
-
-  static Future<void> _verifyCached(String scope, String id, String key) async {
-    final pending = _pendingAccessChecks.putIfAbsent(
-      key,
-      () => _verifyCachedOnce(scope, id, key),
-    );
+  /// Suresi yerelde dolmus ama gonderen tarafindan uzatilmis olabilecek bir
+  /// kopyayi, tek kucuk sunucu okumasiyla yeniden gecerli kilar (yeniden
+  /// indirmek yerine).
+  static Future<MediaPreview?> _renewExpiredCopy(
+    String scope,
+    String id,
+  ) async {
     try {
-      await pending;
-    } finally {
-      if (identical(_pendingAccessChecks[key], pending)) {
-        _pendingAccessChecks.remove(key);
+      final file = await _diskFile(scope, id);
+      if (!await file.exists()) return null;
+      final data =
+          (await _collection
+                  .doc(id)
+                  .get(const GetOptions(source: Source.server))
+                  .timeout(const Duration(seconds: 15)))
+              .data();
+      if (data == null || data['ready'] != true) {
+        await _dropDisk(scope, id);
+        return null;
       }
+      final until = chatMediaExpiresAt(data);
+      if (!until.isAfter(DateTime.now())) {
+        await _dropDisk(scope, id);
+        return null;
+      }
+      final item = await _readDisk(scope, id, ignoreExpiry: true);
+      if (item == null) return null;
+      final renewed = MediaPreview(item.bytes, until, diskCacheable: true);
+      await _writeDisk(scope, id, renewed);
+      return renewed;
+    } catch (_) {
+      return null;
     }
   }
 
-  static Future<void> _verifyCachedOnce(
-    String scope,
-    String id,
-    String key,
-  ) async {
+  /// Silinen veya gizlenen bir ekin yerel kopyasini (tam dosya ve onizleme)
+  /// hemen kaldirir.
+  static Future<void> forget(String id) async {
     try {
-      await checkAccess(id);
-    } catch (error) {
-      if (isTransientError(error)) return;
-      _cache.remove(key);
+      final uid = CoupleService.uid;
+      if (uid == null) return;
+      final secret = await CoupleService.secret();
+      final scope = '$uid:${sha256.convert(utf8.encode(secret ?? ''))}';
+      _cache.remove('$scope/$id');
+      _cache.remove('$uid:${sha256.convert(utf8.encode(''))}:preview/$id');
+      _cache.remove('$scope:preview/$id');
       await _dropDisk(scope, id);
-    }
+      await _dropDisk(scope, 'preview_$id');
+    } catch (_) {}
   }
 
   static final _cache = MediaMemoryCache();
@@ -588,6 +706,12 @@ class ChatMedia {
   }
 
   static Future<MediaPreview?> _loadPreview(String id, String uid) async {
+    // Onizleme de sifreli olarak telefonda saklanir; sohbet her acildiginda
+    // sunucudan yeniden okunmaz.
+    final diskScope =
+        '$uid:${sha256.convert(utf8.encode(await CoupleService.secret() ?? ''))}';
+    final local = await _readDisk(diskScope, 'preview_$id');
+    if (local != null) return local;
     final ref = _collection.doc(id);
     final data = (await ref.get(
       const GetOptions(source: Source.server),
@@ -626,6 +750,7 @@ class ChatMedia {
     }
     final result = MediaPreview(decoded['bytes'] as Uint8List, expires);
     _cache.put(key, result);
+    await _writeDisk(diskScope, 'preview_$id', result);
     return result;
   }
 
@@ -701,7 +826,11 @@ class ChatMedia {
         tx.update(request.reference, {'expiresAt': Timestamp.fromDate(until)});
       }
     });
-    clearCache();
+    // Yerel kopya silinmez; yalnizca suresi ileri alinir.
+    final local = await cachedDownload(id);
+    if (local != null) {
+      await _rememberLocal(id, MediaPreview(local, until, diskCacheable: true));
+    }
   }
 
   static Future<void> remove(String id, {bool explicitly = false}) async {
@@ -728,6 +857,7 @@ class ChatMedia {
     }
     batch.delete(ref);
     await batch.commit();
+    await forget(id);
   }
 
   static Future<void> cleanupExpired() async {

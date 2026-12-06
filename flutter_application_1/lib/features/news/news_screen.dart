@@ -404,11 +404,12 @@ class _ArticlePageState extends State<_ArticlePage> {
   final _controller = TextEditingController();
   List<String> _comments = [];
   bool _ready = false;
+  late final Future<void> _loading;
   String get _key => 'neural_comments_${widget.index}';
   @override
   void initState() {
     super.initState();
-    _load();
+    _loading = _load();
   }
 
   Future<void> _load() async {
@@ -423,14 +424,17 @@ class _ArticlePageState extends State<_ArticlePage> {
 
   Future<void> _submit() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || !_ready) return;
-    // PIN hiçbir zaman yorum olarak kaydedilmez veya gönderilmez.
+    if (text.isEmpty) return;
+    // PIN hiçbir zaman yorum olarak kaydedilmez veya gönderilmez. Yorumların
+    // yüklenmesini beklemez; buton bu yüzden hiç soluk/basılamaz kalmaz.
     if (widget.onComment(text)) {
       _controller.clear();
       FocusScope.of(context).unfocus();
       Navigator.of(context).pop();
       return;
     }
+    if (!_ready) await _loading;
+    if (!mounted) return;
     setState(() => _comments.add(text));
     _controller.clear();
     final prefs = await SharedPreferences.getInstance();
@@ -499,7 +503,7 @@ class _ArticlePageState extends State<_ArticlePage> {
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: _ready ? _submit : null,
+                      onPressed: _submit,
                       child: const Text('Yorum yap'),
                     ),
                   ],
@@ -544,8 +548,8 @@ class _ArticlePageState extends State<_ArticlePage> {
               TextButton.icon(
                 onPressed: () async {
                   final uri = Uri.tryParse(article.$6);
-                  final opened = uri != null &&
-                      await openInAppBrowser(context, uri);
+                  final opened =
+                      uri != null && await openInAppBrowser(context, uri);
                   if (!opened && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Kaynak açılamadı.')),

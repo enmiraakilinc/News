@@ -5,8 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/core/notifications/notif_prefs.dart';
 import 'package:flutter_application_1/core/notifications/incoming_call_settings.dart';
+import 'package:flutter_application_1/core/data/neural_endpoint.dart';
 
 void main() {
+  // Bu testler yerel (Oracle dışı) not/bildirim davranışını sınar.
+  setUpAll(() => neuralPostgresPrimaryForTesting = false);
+  tearDownAll(() => neuralPostgresPrimaryForTesting = null);
   test(
     'Private defaults hide ordinary content once and retain later choices',
     () async {
@@ -38,10 +42,14 @@ void main() {
     }),
   );
   test(
-    'Voice and video calls inherit old preference but can be changed independently',
+    'Voice and video calls inherit old preference once but can be changed independently',
     () async {
       final p = await SharedPreferences.getInstance();
       await p.setBool('call_notifications_enabled', false);
+      // Okuma sirasinda eski ortak arama ayarina geri dusulmez...
+      expect(await incomingCallsEnabled(), isTrue);
+      // ...eski secim yalnizca bir kerelik tasimayla aktarilir.
+      await migrateNotificationPreferences();
       expect(await incomingCallsEnabled(), isFalse);
       expect(await incomingCallsEnabled(video: true), isFalse);
       await p.setBool('video_call_notifications_enabled', true);
@@ -147,7 +155,7 @@ void main() {
     },
   );
   testWidgets(
-    'All feature switches are visible independently and changing memories does not alter alarms or questions',
+    'All feature switches are visible independently and changing wishes does not alter alarms or questions',
     (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('dexterous.com/flutter/local_notifications'),
@@ -162,15 +170,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(DropdownButton<ContentNotif>), findsNothing);
-      expect(find.widgetWithText(SwitchListTile, 'Anılar'), findsOneWidget);
+      expect(
+        find.widgetWithText(SwitchListTile, 'Ortak Dilekler'),
+        findsOneWidget,
+      );
       expect(
         find.widgetWithText(SwitchListTile, 'Günün Sorusu'),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.widgetWithText(SwitchListTile, 'Anılar'));
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Anılar'));
+      await tester.ensureVisible(
+        find.widgetWithText(SwitchListTile, 'Ortak Dilekler'),
+      );
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Ortak Dilekler'));
       await tester.pumpAndSettle();
-      expect(await contentNotificationEnabled(kNotifTimeline), isFalse);
+      expect(await contentNotificationEnabled(kNotifWishes), isFalse);
       expect(await contentNotificationEnabled(kNotifQuestions), isTrue);
       expect(
         (await SharedPreferences.getInstance()).getBool(

@@ -182,6 +182,9 @@ class LocalCourseRepository extends CourseRepository {
   }
 
   Future<void> _write(Map<String, dynamic> data) async {
+    // Degisiklikten sonra ekranlar bulutu yeniden okur.
+    _cloudRead = null;
+    _cloudReadAt = null;
     if (_cloud != null) {
       final folders = <String, Map<String, dynamic>>{},
           notes = <String, Map<String, dynamic>>{};
@@ -292,6 +295,43 @@ class LocalCourseRepository extends CourseRepository {
     return decoded is Map<String, dynamic> ? decoded : {};
   }
 
+  Future<Map<String, dynamic>>? _cloudRead;
+  DateTime? _cloudReadAt;
+
+  /// Ekranlar ayni anda acildiginda buluttan tek okuma yapilir; 20 saniye
+  /// icindeki tekrar acilislar ayni sonucu kullanir. Bulutun son hali
+  /// telefondaki dosyaya da yazilir, bir sonraki acilis aninda gorunur.
+  Future<Map<String, dynamic>> _readForView() {
+    final at = _cloudReadAt;
+    final current = _cloudRead;
+    if (current != null &&
+        (at == null ||
+            DateTime.now().difference(at) < const Duration(seconds: 20))) {
+      return current;
+    }
+    _cloudReadAt = null;
+    final future = _read().then((data) async {
+      _cloudReadAt = DateTime.now();
+      if (_cloud != null) await _saveLocal(data);
+      return data;
+    });
+    _cloudRead = future;
+    future.catchError((Object _) {
+      if (identical(_cloudRead, future)) _cloudRead = null;
+      return <String, dynamic>{};
+    });
+    return future;
+  }
+
+  Future<void> _saveLocal(Map<String, dynamic> data) async {
+    try {
+      final target = File('${(await directory()).path}/courses.json');
+      final temp = File('${target.path}.view.tmp');
+      await temp.writeAsString(jsonEncode(data), flush: true);
+      await temp.rename(target.path);
+    } catch (_) {}
+  }
+
   @override
   Stream<List<LessonFolder>> folders({String? parent}) async* {
     try {
@@ -301,7 +341,7 @@ class LocalCourseRepository extends CourseRepository {
     }
     try {
       yield _foldersFrom(
-        await _read().timeout(const Duration(seconds: 6)),
+        await _readForView().timeout(const Duration(seconds: 6)),
         parent,
       );
     } catch (_) {}
@@ -316,7 +356,7 @@ class LocalCourseRepository extends CourseRepository {
     }
     try {
       yield _notesFrom(
-        await _read().timeout(const Duration(seconds: 6)),
+        await _readForView().timeout(const Duration(seconds: 6)),
         course,
       );
     } catch (_) {}

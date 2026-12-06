@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import '../../features/media/browser_files_screen.dart';
 import '../security/secure_screen.dart';
 
 Future<bool> openInAppBrowser(BuildContext context, Uri uri) async {
@@ -312,6 +311,31 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
     }
   }
 
+  /// İndirilen dosyayı açar: APK ise Android Paket Yükleyici, değilse
+  /// telefonun "başka uygulamayla aç / paylaş" penceresi.
+  Future<void> _openDownloaded(File file) async {
+    final apk = file.path.toLowerCase().endsWith('.apk');
+    try {
+      await _browserFilesChannel.invokeMethod<void>(
+        apk ? 'installApk' : 'share',
+        {'path': file.path},
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.message ??
+                (apk
+                    ? 'Android Paket Yükleyici açılamadı.'
+                    : 'Dosya açılamadı.'),
+          ),
+          showCloseIcon: true,
+        ),
+      );
+    }
+  }
+
   Future<void> _onNativeBrowserCall(MethodCall call) async {
     if (call.method != 'onDownloadStart' || call.arguments is! Map) return;
     final data = Map<Object?, Object?>.from(call.arguments as Map);
@@ -472,18 +496,17 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
-            content: Text('“$name” Dosyalarım’a indirildi ($received bayt).'),
+            content: Text('“$name” indirildi ($received bayt).'),
             action: SnackBarAction(
-              label: 'Dosyayı gör',
+              label: destination.path.toLowerCase().endsWith('.apk')
+                  ? 'Kur'
+                  : 'Aç',
               onPressed: () {
                 messenger.hideCurrentSnackBar();
-                Navigator.push<void>(
-                  context,
-                  MaterialPageRoute(builder: (_) => const BrowserFilesScreen()),
-                );
+                unawaited(_openDownloaded(destination));
               },
             ),
-            duration: const Duration(seconds: 4),
+            duration: const Duration(seconds: 8),
             dismissDirection: DismissDirection.horizontal,
           ),
         );
@@ -607,17 +630,6 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
                 }
               : null,
           icon: const Icon(Icons.arrow_forward),
-        ),
-        IconButton(
-          tooltip: 'Dosyalarım',
-          onPressed: () {
-            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-            Navigator.push<void>(
-              context,
-              MaterialPageRoute(builder: (_) => const BrowserFilesScreen()),
-            );
-          },
-          icon: const Icon(Icons.folder_open),
         ),
       ],
       bottom: PreferredSize(

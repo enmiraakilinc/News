@@ -28,8 +28,11 @@ class IncomingCallActivity : Activity() {
         val prefs=getSharedPreferences("call_notifications",Context.MODE_PRIVATE)
         val local=getSharedPreferences("FlutterSharedPreferences",Context.MODE_PRIVATE)
         if(id==null||!Regex("^[A-Za-z0-9]{20}$").matches(id)||uid!=FirebaseAuth.getInstance().currentUser?.uid||nonce==null||prefs.getString("nonce_$id",null)!=nonce||!VoiceCallBridge.enabled(this,intent.getBooleanExtra("video",false))||System.currentTimeMillis()-created !in 0..60000){finish();return}
+        val reminderOn=local.getBoolean("flutter.call_reminder_enabled",false)
+        val reminder=local.getString("flutter.call_reminder_text",null)?.trim()?.takeIf{it.isNotEmpty()}?:"Hatırlatıcı"
+        val heading=if(reminderOn)reminder else if(intent.getBooleanExtra("video",false))"Gelen görüntülü arama" else "Gelen sesli arama"
         val layout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(48,48,48,48);setBackgroundColor(Color.rgb(23,25,35))}
-        layout.addView(TextView(this).apply{text=if(intent.getBooleanExtra("video",false))"Gelen görüntülü arama" else "Gelen sesli arama";textSize=30f;setTextColor(Color.WHITE);gravity=Gravity.CENTER})
+        layout.addView(TextView(this).apply{text=heading;textSize=30f;setTextColor(Color.WHITE);gravity=Gravity.CENTER})
         val answer=Button(this).apply{text="Yanıtla"}
         val decline=Button(this).apply{text="Reddet"}
         layout.addView(answer);layout.addView(decline);setContentView(layout)

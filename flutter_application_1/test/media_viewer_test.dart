@@ -193,7 +193,9 @@ void main() {
     );
     expect(attachmentViewKind({'kind': 'file', 'name': 'photo.jpg'}), 'photo');
     expect(attachmentViewKind({'kind': 'file', 'name': 'book.pdf'}), 'file');
-    expect(chatAttachmentLimit('file'), 80 * 1024 * 1024);
+    expect(chatAttachmentLimit('file'), 100 * 1024 * 1024);
+    expect(chatAttachmentLimit('audio'), 100 * 1024 * 1024);
+    expect(chatAttachmentLimit('photo'), 100 * 1024 * 1024);
     expect(chatAttachmentLimit('video'), 100 * 1024 * 1024);
   });
   testWidgets('Pinch zoom works without invoking save consent', (tester) async {

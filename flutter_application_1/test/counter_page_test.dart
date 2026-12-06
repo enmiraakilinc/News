@@ -21,9 +21,11 @@ void main() {
   ) async {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day - 10);
+    // Sayac hesap bazli saklanir: counter_start_<uid>.
     SharedPreferences.setMockInitialValues({
-      'counter_start': start.toIso8601String(),
-      'counter_title': 'Eski başlık',
+      'my_uid': 'u1',
+      'counter_start_u1': start.toIso8601String(),
+      'counter_title_u1': 'Eski başlık',
     });
     var changes = 0;
     await tester.pumpWidget(
@@ -44,8 +46,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Yeni başlık'), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('counter_title'), 'Yeni başlık');
-    expect(prefs.getString('counter_start'), start.toIso8601String());
+    expect(prefs.getString('counter_title_u1'), 'Yeni başlık');
+    expect(prefs.getString('counter_start_u1'), start.toIso8601String());
     expect(changes, 1);
     await tester.pumpWidget(const SizedBox());
   });

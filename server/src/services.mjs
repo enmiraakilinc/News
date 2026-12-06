@@ -80,7 +80,8 @@ export class Services {
    try{
     const [,chatId,messageId]=match;
     const [chat,message]=await Promise.all([this.store.get('chats/'+chatId),this.store.get(path)]);
-    if(!message||message.scheduled?.booleanValue!==false)continue;
+    if(!message){console.warn(JSON.stringify({event:'chat_notification_message_unreadable',chatId}));continue;}
+    if(message.scheduled?.booleanValue!==false)continue;
     const recipients=members(chat).filter(uid=>uid!==auth.uid);
     const recipientDevices=await Promise.all(recipients.map(async recipientUid=>{
      const chats=await this.store.list('chatAccounts/'+recipientUid+'/chatDevices');
@@ -88,11 +89,14 @@ export class Services {
      // tokens as a fallback when the recipient disabled chat notifications.
      return {recipientUid,devices:chats};
     }));
+    let registered=0;
     for(const {recipientUid,devices} of recipientDevices){
      for(const device of devices.filter(d=>str(d,'token')).slice(0,5)){
       targets.push({token:str(device,'token'),recipientUid,chatId,messageId});
+      registered++;
      }
     }
+    if(!registered)console.warn(JSON.stringify({event:'chat_notification_no_targets',chatId,recipients:recipients.length}));
    }catch(error){
     console.error(JSON.stringify({event:'chat_notification_failed',code:String(error.code??'unknown').slice(0,50)}));
    }
@@ -105,7 +109,7 @@ export class Services {
     android:{priority:'HIGH',ttl:'60s'},
    })));
    for(const result of results)if(result.status==='rejected'||!result.value)
-    console.error(JSON.stringify({event:'chat_notification_push_failed'}));
+    console.error(JSON.stringify({event:'chat_notification_push_failed',code:String(result.reason?.code??result.reason?.message??'unavailable').slice(0,60)}));
   }
  }
  async nudge(path,body,auth,{scheduled=false}={}){

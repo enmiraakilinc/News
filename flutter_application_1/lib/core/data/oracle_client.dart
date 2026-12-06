@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'neural_endpoint.dart';
 
 Map<String, dynamic> decodeOracleResponse(Uint8List bytes) {
   final value = jsonDecode(utf8.decode(bytes));
@@ -46,14 +47,7 @@ class OracleDataClient {
     Uri? base,
     this.timeout = const Duration(seconds: 5),
   }) : _http = client ?? http.Client(),
-       base =
-           base ??
-           Uri.parse(
-             const String.fromEnvironment(
-               'NEURAL_PUBLIC_URL',
-               defaultValue: 'https://localhost',
-             ),
-           ) {
+       base = base ?? Uri.parse(kNeuralPublicUrlRaw) {
     if (this.base.scheme != 'https' ||
         this.base.userInfo.isNotEmpty ||
         this.base.query.isNotEmpty ||

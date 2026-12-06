@@ -11,7 +11,6 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
@@ -282,8 +281,7 @@ class CoupleService {
   static Future<void> _prepare({
     required bool allowAnonymousOnRestoreFailure,
   }) async {
-    await Firebase.initializeApp();
-    installOracleReadBridge();
+    await ensureOracleBridge();
     final auth = FirebaseAuth.instance;
     if (auth.currentUser != null) return;
 
@@ -451,8 +449,13 @@ class CoupleService {
     final cid = await coupleId();
     final word = await secret();
     if (cid == null || word == null) return;
+    // Kayit bir kez dogrulandiysa her acilista sunucuya yeniden sorulmaz.
+    final prefs = await SharedPreferences.getInstance();
+    final marker = 'secret_login_ok_${_loginId(word)}';
+    if (prefs.getString(marker) == cid) return;
     await ensureReady();
     await _registerSecretLogin(cid, word);
+    await prefs.setString(marker, cid);
   }
 
   static Future<void> _registerSecretLogin(String cid, String word) async {

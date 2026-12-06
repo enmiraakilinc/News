@@ -121,7 +121,7 @@ void main() {
       final repo = LocalCourseRepository('audio-limits', root: root);
       final source = File('${root.path}/large.m4a');
       final handle = await source.open(mode: FileMode.write);
-      await handle.truncate(20 * 1024 * 1024 + 1);
+      await handle.truncate(100 * 1024 * 1024 + 1);
       await handle.close();
       await expectLater(
         CourseVideo.save(

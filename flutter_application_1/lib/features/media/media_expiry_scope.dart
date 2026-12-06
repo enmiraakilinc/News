@@ -18,15 +18,19 @@ class MediaExpiryScope extends StatefulWidget {
   State<MediaExpiryScope> createState() => _MediaExpiryScopeState();
 }
 
+typedef _MediaInfo = ({Map<String, DateTime> dates, Set<String> locked});
+
 class _MediaExpiryScopeState extends State<MediaExpiryScope> {
-  late final Stream<Map<String, DateTime>>? _stream;
+  late final Stream<_MediaInfo>? _stream;
   @override
   void initState() {
     super.initState();
     final parts = widget.source.split('/');
     try {
       _stream =
-          widget.dates ??
+          widget.dates?.map(
+            (dates) => (dates: dates, locked: const <String>{}),
+          ) ??
           FirebaseFirestore.instance
               .collection('chatMedia')
               .where(
@@ -37,11 +41,17 @@ class _MediaExpiryScopeState extends State<MediaExpiryScope> {
               .limit(500)
               .snapshots()
               .map(
-                (snapshot) => {
-                  for (final doc in snapshot.docs)
-                    if (doc.data()['createdAt'] is Timestamp)
-                      doc.id: chatMediaExpiresAt(doc.data()),
-                },
+                (snapshot) => (
+                  dates: {
+                    for (final doc in snapshot.docs)
+                      if (doc.data()['createdAt'] is Timestamp)
+                        doc.id: chatMediaExpiresAt(doc.data()),
+                  },
+                  locked: {
+                    for (final doc in snapshot.docs)
+                      if (!chatMediaDownloadable(doc.data())) doc.id,
+                  },
+                ),
               );
     } catch (_) {
       _stream = null;
@@ -49,11 +59,12 @@ class _MediaExpiryScopeState extends State<MediaExpiryScope> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Map<String, DateTime>>(
+  Widget build(BuildContext context) => StreamBuilder<_MediaInfo>(
     stream: _stream,
     builder: (context, snapshot) => _MediaExpiryData(
       loaded: snapshot.hasData,
-      dates: snapshot.data ?? {},
+      dates: snapshot.data?.dates ?? const {},
+      locked: snapshot.data?.locked ?? const {},
       child: widget.child,
     ),
   );
@@ -62,9 +73,11 @@ class _MediaExpiryScopeState extends State<MediaExpiryScope> {
 class _MediaExpiryData extends InheritedWidget {
   final bool loaded;
   final Map<String, DateTime> dates;
+  final Set<String> locked;
   const _MediaExpiryData({
     required this.loaded,
     required this.dates,
+    required this.locked,
     required super.child,
   });
   @override
@@ -96,10 +109,13 @@ class MediaExpiryLabel extends StatelessWidget {
         ? 'Süre bilgisi alınamadı'
         : !date.isAfter(DateTime.now())
         ? 'Erişim süresi doldu'
+        : chatMediaUnlimited(date)
+        ? 'Erişim: süresiz'
         : 'Erişim: ${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year} · ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    final locked = scope.locked.contains(id) ? ' · İndirilemez' : '';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Text(text, style: TextStyle(fontSize: 10, color: color)),
+      child: Text('$text$locked', style: TextStyle(fontSize: 10, color: color)),
     );
   }
 }

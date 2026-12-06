@@ -78,11 +78,7 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
         ),
         for (final entry in const [
           ('camera', 'Kamera', ''),
-          (
-            'microphone',
-            'Mikrofon',
-            'Sesli not ve kabul ettiğin aramalar.',
-          ),
+          ('microphone', 'Mikrofon', 'Sesli not ve kabul ettiğin aramalar.'),
           (
             'notifications',
             'Bildirimler',
@@ -107,9 +103,7 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
           ),
         const ListTile(
           title: Text('Fotoğraf seçimi'),
-          subtitle: Text(
-            'Yalnızca seçtiğin fotoğraflar kullanılır.',
-          ),
+          subtitle: Text('Yalnızca seçtiğin fotoğraflar kullanılır.'),
         ),
         Padding(
           padding: const EdgeInsets.all(16),

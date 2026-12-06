@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../pair/couple_service.dart';
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
@@ -57,6 +56,7 @@ class ChatPresence {
 
   static Future<void> record({required bool online, String? game}) async {
     final uid = CoupleService.uid;
+    await ensureOracleBridge();
     final platform = FirebaseFirestorePlatform.instance;
     if (uid != null && platform is OracleFirestoreBridge && platform.primary) {
       await platform.primaryTransport.post('/presence', {
@@ -161,7 +161,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
 
   Future<void> _watchAuth() async {
     try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      await ensureOracleBridge();
       if (!mounted) return;
       _authChanges = FirebaseAuth.instance.authStateChanges().listen((_) {
         if (_foreground) unawaited(_record(online: true));

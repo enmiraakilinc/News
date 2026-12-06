@@ -52,7 +52,7 @@ Dosyalar taşındı. Örneğin eski `lib/wakeup_service.dart` yerine `lib/featur
 | `free-wakeup-worker/` | Cloudflare üzerinde çalışan bildirim, arama ve uyandırma sunucu kodu. Flutter uygulamasından ayrı yayınlanır. |
 | `server/` | Telefondan ayrı çalışan API. Yönetim sayfası, saat uçları, sürüm indirme ve geri alma buradadır. |
 | `admin-panel/` | Tarayıcıda `/admin` adresinden açılan yönetim sayfası. Şifre sıfırlama kayıtları ve sürüm geri alma burada. |
-| `watch_app/` | HarmonyOS saat uygulaması. Haber ve sohbet özeti sunucudaki saat uçlarından gelir. |
+| `docs/WATCH_MODULE.md` | Huawei saat desteği için ayrılmış genişleme sınırı. Saat kodu henüz yok. |
 | `tools/` | Bilgisayarda çalışan derleme, yayın, bakım ve geçmiş taşıma araçları. Telefona ekran olarak eklenmezler. |
 | `docs/` | Bu rehber, mimari açıklamalar ve sürüm notları. |
 | `artifacts/releases/` | Hazırlanmış APK'lar ve derleme raporları; her sürüm ayrı klasörde. APK burada bulunuyor diye yayınlanmış sayılmaz. |
@@ -212,7 +212,6 @@ Arama/alarm sorunlarında yalnızca Dart dosyasına bakmak yetmeyebilir: Kotlin 
 | `games/sudoku_screen.dart` | Genel bölümdeki Sudoku oyunu. |
 | `games/block_blast_screen.dart` | Blok oyununun ekranı. Kurallar `games/block_blast_logic.dart` içindedir. |
 | `games/sliding_puzzle_screen.dart` | Kaydırmalı bulmacanın ekranı. Kurallar `games/sliding_puzzle_logic.dart` içindedir. |
-| `games/game_league_screen.dart` | Oyun sıralaması ekranı. Skor kaydı `games/game_league_service.dart` içindedir. |
 | `tools/tools_screen.dart` | Yardımcı/genel araç ekranları. Bilgisayardaki kök `tools/` klasörüyle karıştırma. |
 | `tools/recipe_screen.dart` | Tarif ekranı. |
 | `settings/app_settings_screen.dart` | Uygulama ayarları ekranı. İlgili ortak izin/bildirim kodlarını kullanır. |
@@ -287,8 +286,6 @@ APK yayınlamak Worker'ı otomatik güncellemez. Worker yayınlamak da telefonda
 | `src/push_transport.mjs` | Anlık bildirimi cihaza yollar. |
 | `src/legacy_wake.mjs` | Eski hatırlatma işçisinden gelen imzalı uyanmayı doğrular. |
 | `src/updates.mjs` | Yayınlanmış APK sürümlerini listeler ve seçilen sürüme geri alır. |
-| `src/watch.mjs` | Saatin haber, sohbet ve mesaj uçları. |
-| `src/watch_news.json` | Saate giden yedi haberin metni. |
 | `src/watch_delta.mjs` | Saat bildirimini etkileyecek sohbet değişimini seçer. |
 | `src/mirror.mjs` | Firestore kopyasını PostgreSQL'de güncel tutan ayrı süreç. API'nin içinde çağrılmaz. |
 | `sql/001_documents.sql` | Belgelerin ana tablosu. |
@@ -316,11 +313,6 @@ APK yayınlamak Worker'ı otomatik güncellemez. Worker yayınlamak da telefonda
 | `admin-panel/index.html` | Yönetim sayfası. Şifre sıfırlama kayıtları ve sürüm geri alma burada durur. |
 | `admin-panel/panel.js` | Kayıtları ve sürüm listesini çeker. Eski sürüme "Önceki Sürüme Geri Dön" düğmesini bağlar. |
 | `admin-panel/panel.css` | Yönetim sayfasının görünüşü. |
-| `watch_app/config.json` | Saat paketinin adı, ekran ölçüsü ve izinleri. |
-| `watch_app/pages/index/index.js` | Saat ekranının haber, sohbet ve kısa cevap kodu. `SERVER` adresi derlemeden önce yazılır. |
-| `watch_app/pages/index/index.hml` | Saat ekranının yerleşimi. |
-| `watch_app/pages/index/index.css` | Saat ekranının görünüşü. |
-| `watch_app/README.md` | Saati DevEco Studio'da açma ve telefona kurma adımları. |
 
 ## 10. Bilgisayarda kullanılan araçlar
 
@@ -338,14 +330,8 @@ APK yayınlamak Worker'ı otomatik güncellemez. Worker yayınlamak da telefonda
 | `tools/admin/verify_media_access.py` | Medya erişimini kontrol etme aracı. |
 | `tools/admin/verify_chat_accounts.py` | Sohbet hesaplarını kontrol etme aracı. |
 | `tools/admin/fcm_send.py` | Yetkili FCM bildirim gönderme aracı. Denemek karşı tarafa gerçek bildirim gönderebilir. |
-| `tools/admin/repair_firestore_pair.py` | Eşleşme verisini onarma amaçlı yönetim aracı. Normal uygulama kullanımı için çalıştırılmaz. |
-| `tools/refactor/organize_dart.py` | Yapılan tek seferlik Dart dosya taşımasının betiği. Düzeni korumak için tekrar çalıştırılmaz. |
-| `tools/refactor/organize_workspace.py` | Yapılan tek seferlik çalışma alanı düzenlemesinin betiği. |
-| `tools/refactor/dart-path-migration.json` | Dart dosyalarının eski → yeni yol eşlemesi. Bir dosyayı bulamıyorsan buraya bak. |
-| `tools/refactor/workspace-path-migration.json` | Diğer taşınan çalışma alanı dosyalarının eski → yeni yol eşlemesi. |
 | `tools/__init__.py`, `tools/admin/__init__.py` | Python klasörlerinin paket olarak kullanılmasına yardımcı olan dosyalar. |
 | `tools/runtime_config.py` | `.env` içinden sunucu adresi, SSH, yayın klasörü ve bot dizinini okur. |
-| `tools/admin/inspect_defne_screenshot.py` | Belirli bir ekran görüntüsünü inceleyen yönetim betiği. |
 | `tools/releases/publish_primary.py` | Birincil sunucuya sürüm yayınlar. Yeni kodun eskisinden küçük olmasına izin vermez. |
 | `tools/releases/primary_cutover.py` | Onaylı birincil kesme adımları. Geri alma bu betikle yapılmaz. |
 | `tools/releases/stage_vps.py` | İmzalı APK'yı yapılandırılmış yayın klasörüne kopyalar; sürümü yayınlamaz. |

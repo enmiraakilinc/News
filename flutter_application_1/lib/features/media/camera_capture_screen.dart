@@ -258,8 +258,10 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
   Future<void> _focusAt(TapDownDetails details, Size size) async {
     final controller = _controller;
-    if (_busy || controller?.value.isInitialized != true ||
-        size.width <= 0 || size.height <= 0) {
+    if (_busy ||
+        controller?.value.isInitialized != true ||
+        size.width <= 0 ||
+        size.height <= 0) {
       return;
     }
     final local = details.localPosition;
@@ -477,15 +479,29 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                                           CameraPreview(controller),
                                           if (_focusPoint case final point?)
                                             Positioned(
-                                              left: point.dx * previewConstraints.maxWidth - 22,
-                                              top: point.dy * previewConstraints.maxHeight - 22,
+                                              left:
+                                                  point.dx *
+                                                      previewConstraints
+                                                          .maxWidth -
+                                                  22,
+                                              top:
+                                                  point.dy *
+                                                      previewConstraints
+                                                          .maxHeight -
+                                                  22,
                                               child: IgnorePointer(
                                                 child: Container(
                                                   width: 44,
                                                   height: 44,
                                                   decoration: BoxDecoration(
-                                                    border: Border.all(color: Colors.amber, width: 2),
-                                                    borderRadius: BorderRadius.circular(5),
+                                                    border: Border.all(
+                                                      color: Colors.amber,
+                                                      width: 2,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          5,
+                                                        ),
                                                   ),
                                                 ),
                                               ),

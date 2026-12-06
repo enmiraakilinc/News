@@ -15,6 +15,7 @@ import 'course_video.dart';
 import '../media/audio_file_types.dart';
 import '../media/local_audio_dialog.dart';
 import '../../core/utils/search_text.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
 import '../pair/paired_gate.dart';
 import '../media/image_util.dart';
@@ -42,6 +43,9 @@ class PersonalCoursesScreen extends StatefulWidget {
 class _PersonalCoursesScreenState extends State<PersonalCoursesScreen> {
   late Future<String> _owner = _load();
   Future<String> _load() async {
+    // Kayitli hesap kimligiyle hemen acilir; baglanti beklenmez.
+    final cached = (await SharedPreferences.getInstance()).getString('my_uid');
+    if (cached != null && cached.isNotEmpty) return cached;
     await CoupleService.ensureReady().timeout(const Duration(seconds: 6));
     final uid = CoupleService.uid;
     if (uid == null) throw Exception('Kişisel hesabın henüz hazır değil.');
@@ -348,70 +352,72 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
                   color: courseFolderColors[folders[i].color],
                   onTap: _busy
                       ? null
+                      // Acilis efekti yok: ders dogrudan acilir.
                       : () => Navigator.push<void>(
                           context,
-                          PageRouteBuilder<void>(
-                            transitionDuration: const Duration(
-                              milliseconds: 480,
-                            ),
-                            reverseTransitionDuration: const Duration(
-                              milliseconds: 420,
-                            ),
-                            pageBuilder: (_, _, _) => CourseNotesScreen(
+                          MaterialPageRoute(
+                            builder: (_) => CourseNotesScreen(
                               repository: widget.repository,
                               folder: folders[i],
                             ),
-                            transitionsBuilder: (_, animation, _, child) {
-                              final turn = CurvedAnimation(
-                                parent: animation,
-                                curve: Curves.easeInOutCubic,
-                              );
-                              return AnimatedBuilder(
-                                animation: turn,
-                                child: child,
-                                builder: (context, child) => Transform(
-                                  alignment: Alignment.centerLeft,
-                                  filterQuality: FilterQuality.medium,
-                                  transform: Matrix4.identity()
-                                    ..setEntry(3, 2, 0.0014)
-                                    ..rotateY((1 - turn.value) * 1.15),
-                                  child: child,
-                                ),
-                              );
-                            },
                           ),
                         ),
+                  // Sade gorunum: islemler tek menude toplanir.
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: widget.parent == null
-                            ? 'Ders adını düzenle'
-                            : 'Konu adını düzenle',
-                        onPressed: _busy ? null : () => _rename(folders[i]),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                      CourseFolderColorButton(
-                        repository: widget.repository,
-                        folder: folders[i],
-                        enabled: !_busy,
-                        onChanged: () => setState(() => _stream = _folders()),
-                      ),
-                      IconButton(
-                        tooltip: folders[i].pinned
-                            ? 'Sabitlemeyi kaldır'
-                            : 'Klasörü sabitle',
-                        onPressed: _busy ? null : () => _pin(folders[i]),
-                        icon: Icon(
-                          folders[i].pinned
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
+                      if (folders[i].pinned)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(Icons.push_pin, size: 18),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: 'Dersi sil',
-                        onPressed: _busy ? null : () => _remove(folders[i]),
-                        icon: const Icon(Icons.delete_outline),
+                      PopupMenuButton<String>(
+                        enabled: !_busy,
+                        tooltip: 'Klasör işlemleri',
+                        onSelected: (action) {
+                          final folder = folders[i];
+                          switch (action) {
+                            case 'rename':
+                              _rename(folder);
+                            case 'color':
+                              CourseFolderColorButton.pick(
+                                context,
+                                widget.repository,
+                                folder,
+                                () => setState(() => _stream = _folders()),
+                              );
+                            case 'pin':
+                              _pin(folder);
+                            case 'remove':
+                              _remove(folder);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'rename',
+                            child: Text(
+                              widget.parent == null
+                                  ? 'Ders adını düzenle'
+                                  : 'Konu adını düzenle',
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'color',
+                            child: Text('Rengini değiştir'),
+                          ),
+                          PopupMenuItem(
+                            value: 'pin',
+                            child: Text(
+                              folders[i].pinned
+                                  ? 'Sabitlemeyi kaldır'
+                                  : 'En üste sabitle',
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'remove',
+                            child: Text('Sil'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -508,8 +514,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       );
       if (selected == null || !mounted) return;
       final size = await selected.length();
-      if (size != null && (size < 1 || size > 20 * 1024 * 1024)) {
-        throw Exception('Ses dosyası en fazla 20 MB olabilir.');
+      if (size != null && (size < 1 || size > 100 * 1024 * 1024)) {
+        throw Exception('Ses dosyası en fazla 100 MB olabilir.');
       }
       final cache = await getTemporaryDirectory();
       pickedCopy = File(
@@ -520,8 +526,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       try {
         await for (final bytes in selected.readAsByteStream()) {
           received += bytes.length;
-          if (received > 20 * 1024 * 1024) {
-            throw Exception('Ses dosyası en fazla 20 MB olabilir.');
+          if (received > 100 * 1024 * 1024) {
+            throw Exception('Ses dosyası en fazla 100 MB olabilir.');
           }
           sink.add(bytes);
         }
@@ -762,8 +768,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         photos = await ImagePicker().pickMultiImage(requestFullMetadata: false);
         if (photos.isEmpty) return;
         for (final picked in photos) {
-          if (await picked.length() > 20 * 1024 * 1024) {
-            throw Exception('Görsel en fazla 20 MB olabilir.');
+          if (await picked.length() > 100 * 1024 * 1024) {
+            throw Exception('Görsel en fazla 100 MB olabilir.');
           }
         }
       }
@@ -873,9 +879,9 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                   _textWithLink(controller.text, linkController.text),
                 );
               } on FormatException catch (error) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(error.message)),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(error.message)));
               }
             },
             child: const Text('Kaydet'),
@@ -1112,11 +1118,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                 itemBuilder: (context, index) {
                   final note = notes[index];
                   final shown = note.text;
-                  final dark =
-                      Theme.of(context).brightness == Brightness.dark;
-                  final paper = dark
-                      ? const Color(0xff121212)
-                      : Colors.white;
+                  final dark = Theme.of(context).brightness == Brightness.dark;
+                  final paper = dark ? const Color(0xff121212) : Colors.white;
                   final ink = dark ? Colors.white : const Color(0xff111111);
                   final page = ColoredBox(
                     color: paper,
@@ -1160,179 +1163,184 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                                 data: IconThemeData(color: ink),
                                 child: Column(
                                   key: ValueKey(note.id),
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                  if (note.kind == 'announcement')
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.campaign,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.tertiary,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          const Text(
-                                            'Önemli duyuru!',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
+                                    if (note.kind == 'announcement')
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.campaign,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.tertiary,
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  Text(
-                                    note.kind == 'code'
-                                        ? 'Kod'
-                                        : note.kind == 'announcement'
-                                        ? 'Ders duyurusu'
-                                        : note.kind == 'image'
-                                        ? 'Görsel not'
-                                        : 'Not',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(color: ink),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if (note.kind == 'audio')
-                                    TextButton.icon(
-                                      onPressed:
-                                          _busy ||
-                                              courseVideoExpired(note) ||
-                                              (widget.repository.shared &&
-                                                  note.videoChunks == 0)
-                                          ? null
-                                          : () => _openAudio(note),
-                                      icon: const Icon(Icons.headphones),
-                                      label: Text(
-                                        courseVideoExpired(note)
-                                            ? 'Ses dosyasının bir haftalık süresi doldu'
-                                            : widget.repository.shared &&
-                                                  note.videoChunks == 0
-                                            ? 'Ses yükleniyor…'
-                                            : 'Sesi dinle · 1 hafta saklanır',
-                                      ),
-                                    ),
-                                  if (note.kind == 'video')
-                                    TextButton.icon(
-                                      onPressed:
-                                          _busy ||
-                                              courseVideoExpired(note) ||
-                                              (widget.repository.shared &&
-                                                  note.videoChunks == 0)
-                                          ? null
-                                          : () => _openVideo(note),
-                                      icon: const Icon(
-                                        Icons.play_circle_outline,
-                                      ),
-                                      label: Text(
-                                        courseVideoExpired(note)
-                                            ? 'Videonun bir haftalık süresi doldu'
-                                            : widget.repository.shared &&
-                                                  note.videoChunks == 0
-                                            ? 'Video yükleniyor…'
-                                            : 'Videoyu izle · 1 hafta saklanır',
-                                      ),
-                                    ),
-                                  if (note.image != null) _image(note),
-                                  if (note.image != null)
-                                    const SizedBox(height: 12),
-                                  if (note.text.isNotEmpty)
-                                    note.kind == 'code'
-                                        ? SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: SelectableText(
-                                              shown,
-                                              style: const TextStyle(
-                                                fontFamily: 'monospace',
-                                                fontSize: 14,
-                                                height: 1.5,
+                                            const SizedBox(width: 8),
+                                            const Text(
+                                              'Önemli duyuru!',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
                                               ),
                                             ),
-                                          )
-                                        : CourseNoteText(shown),
-                                  const SizedBox(height: 12),
-                                  const Divider(height: 1),
-                                  Wrap(
-                                    children: [
+                                          ],
+                                        ),
+                                      ),
+                                    Text(
+                                      note.kind == 'code'
+                                          ? 'Kod'
+                                          : note.kind == 'announcement'
+                                          ? 'Ders duyurusu'
+                                          : note.kind == 'image'
+                                          ? 'Görsel not'
+                                          : 'Not',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelLarge
+                                          ?.copyWith(color: ink),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (note.kind == 'audio')
                                       TextButton.icon(
-                                        onPressed: _busy
+                                        onPressed:
+                                            _busy ||
+                                                courseVideoExpired(note) ||
+                                                (widget.repository.shared &&
+                                                    note.videoChunks == 0)
                                             ? null
-                                            : () => _edit(note),
+                                            : () => _openAudio(note),
+                                        icon: const Icon(Icons.headphones),
+                                        label: Text(
+                                          courseVideoExpired(note)
+                                              ? 'Ses dosyasının bir haftalık süresi doldu'
+                                              : widget.repository.shared &&
+                                                    note.videoChunks == 0
+                                              ? 'Ses yükleniyor…'
+                                              : 'Sesi dinle · 1 hafta saklanır',
+                                        ),
+                                      ),
+                                    if (note.kind == 'video')
+                                      TextButton.icon(
+                                        onPressed:
+                                            _busy ||
+                                                courseVideoExpired(note) ||
+                                                (widget.repository.shared &&
+                                                    note.videoChunks == 0)
+                                            ? null
+                                            : () => _openVideo(note),
                                         icon: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 16,
+                                          Icons.play_circle_outline,
                                         ),
-                                        label: const Text('Düzenle'),
-                                      ),
-                                      IconButton(
-                                        tooltip: note.pinned
-                                            ? 'Sabitlemeyi kaldır'
-                                            : 'Notu sabitle',
-                                        onPressed: _busy
-                                            ? null
-                                            : () => _pin(note),
-                                        icon: Icon(
-                                          note.pinned
-                                              ? Icons.push_pin
-                                              : Icons.push_pin_outlined,
+                                        label: Text(
+                                          courseVideoExpired(note)
+                                              ? 'Videonun bir haftalık süresi doldu'
+                                              : widget.repository.shared &&
+                                                    note.videoChunks == 0
+                                              ? 'Video yükleniyor…'
+                                              : 'Videoyu izle · 1 hafta saklanır',
                                         ),
                                       ),
-                                      if (note.text.isNotEmpty)
-                                        TextButton.icon(
-                                          onPressed: () async {
-                                            await Clipboard.setData(
-                                              ClipboardData(text: note.text),
-                                            );
-                                            if (context.mounted) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text('Kopyalandı.'),
+                                    if (note.image != null) _image(note),
+                                    if (note.image != null)
+                                      const SizedBox(height: 12),
+                                    if (note.text.isNotEmpty)
+                                      note.kind == 'code'
+                                          ? SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: SelectableText(
+                                                shown,
+                                                style: const TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 14,
+                                                  height: 1.5,
                                                 ),
-                                              );
-                                            }
-                                          },
-                                          icon: const Icon(
-                                            Icons.copy,
-                                            size: 16,
-                                          ),
-                                          label: const Text('Kopyala'),
-                                        ),
-                                      if (!widget.repository.shared)
-                                        IconButton(
-                                          tooltip: 'Hatırlatıcı kur',
+                                              ),
+                                            )
+                                          : CourseNoteText(shown),
+                                    const SizedBox(height: 12),
+                                    const Divider(height: 1),
+                                    Wrap(
+                                      children: [
+                                        TextButton.icon(
                                           onPressed: _busy
                                               ? null
-                                              : () => ReminderService.pick(
-                                                  context,
-                                                  note.id,
-                                                ),
-                                          icon: const Icon(Icons.alarm_add),
+                                              : () => _edit(note),
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Düzenle'),
                                         ),
-                                      IconButton(
-                                        tooltip: 'Notu sil',
-                                        onPressed: _busy
-                                            ? null
-                                            : () => _delete(note),
-                                        icon: const Icon(Icons.delete_outline),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                        IconButton(
+                                          tooltip: note.pinned
+                                              ? 'Sabitlemeyi kaldır'
+                                              : 'Notu sabitle',
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _pin(note),
+                                          icon: Icon(
+                                            note.pinned
+                                                ? Icons.push_pin
+                                                : Icons.push_pin_outlined,
+                                          ),
+                                        ),
+                                        if (note.text.isNotEmpty)
+                                          TextButton.icon(
+                                            onPressed: () async {
+                                              await Clipboard.setData(
+                                                ClipboardData(text: note.text),
+                                              );
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Kopyalandı.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.copy,
+                                              size: 16,
+                                            ),
+                                            label: const Text('Kopyala'),
+                                          ),
+                                        if (!widget.repository.shared)
+                                          IconButton(
+                                            tooltip: 'Hatırlatıcı kur',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => ReminderService.pick(
+                                                    context,
+                                                    note.id,
+                                                  ),
+                                            icon: const Icon(Icons.alarm_add),
+                                          ),
+                                        IconButton(
+                                          tooltip: 'Notu sil',
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _delete(note),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
+                      ],
+                    ),
+                  );
                   return _turn(index, page);
                 },
               );

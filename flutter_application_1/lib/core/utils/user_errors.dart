@@ -17,6 +17,26 @@ String userError(
   if (error is FileSystemException) {
     return 'Dosya okunamadı veya kaydedilemedi. Dosyanın hâlâ bulunduğunu ve telefonda boş alan olduğunu kontrol et.';
   }
+  if (error is OracleApiException) {
+    final s = error.status;
+    if (s == 401) {
+      return 'Oturumun sona ermiş. Hesabına yeniden giriş yapıp dene.';
+    }
+    if (s == 403) {
+      return 'Bu işlem için iznin yok. Sohbetten çıkarılmış veya içerik silinmiş olabilir.';
+    }
+    if (s == 413) {
+      return 'Dosya çok büyük. Sesli mesaj ve dosyalar en fazla 100 MB olabilir.';
+    }
+    if (s == 429) {
+      return 'Kısa sürede çok fazla işlem yapıldı. Birkaç saniye bekleyip yeniden dene.';
+    }
+    if (s >= 500) {
+      return 'Sunucu şu an yanıt vermiyor. Gönderimler telefonda bekliyor; bağlantı gelince kendiliğinden gider.';
+    }
+    final text = error.message?.trim();
+    if (text != null && text.isNotEmpty && text.length < 180) return text;
+  }
   if (error is FormatException) {
     return 'Bu içerik okunamadı. Dosyayı veya girdiğin bilgiyi kontrol edip yeniden dene.';
   }
@@ -168,30 +188,38 @@ bool isTransientError(Object error) {
 void showUserError(BuildContext context, Object error, {String? fallback}) {
   if (!context.mounted || isTransientError(error)) return;
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        fallback == null
-            ? userError(error)
-            : userError(error, fallback: fallback),
-      ),
+    _errorBar(
+      fallback == null
+          ? userError(error)
+          : userError(error, fallback: fallback),
     ),
   );
 }
 
+/// Hata çubuğu: kendiliğinden kapanır, kapatma düğmesi ve kaydırarak kapatma
+/// her zaman çalışır; uzun metin sığmazsa kaydırılabilir.
+SnackBar _errorBar(String message) => SnackBar(
+  content: ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 160),
+    child: SingleChildScrollView(child: Text(message)),
+  ),
+  duration: const Duration(seconds: 6),
+  showCloseIcon: true,
+  dismissDirection: DismissDirection.horizontal,
+);
+
 /// Aynı kural, önceden alınmış [ScaffoldMessengerState] için.
 void showUserErrorOn(ScaffoldMessengerState messenger, Object error) {
   if (isTransientError(error)) return;
-  messenger.showSnackBar(SnackBar(content: Text(userError(error))));
+  messenger.showSnackBar(_errorBar(userError(error)));
 }
 
 /// Kullanıcının devam edemediği akışlar (ör. gizli kelime girişi) için: hata her zaman gösterilir.
 void showBlockingError(BuildContext context, Object error) {
   if (!context.mounted) return;
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(userError(error))));
+  ScaffoldMessenger.of(context).showSnackBar(_errorBar(userError(error)));
 }
 
 void showBlockingErrorOn(ScaffoldMessengerState messenger, Object error) {
-  messenger.showSnackBar(SnackBar(content: Text(userError(error))));
+  messenger.showSnackBar(_errorBar(userError(error)));
 }

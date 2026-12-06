@@ -6,7 +6,17 @@ void main() {
   test('Editing preserves both delivered and read receipts', () {
     expect(
       chatDeliveryStatus(pending: false, mine: true, edited: true, read: false),
-      '✓ İletildi · düzenlendi',
+      '✓ Gönderildi · düzenlendi',
+    );
+    expect(
+      chatDeliveryStatus(
+        pending: false,
+        mine: true,
+        edited: false,
+        read: false,
+        delivered: true,
+      ),
+      '✓✓ İletildi',
     );
     expect(
       chatDeliveryStatus(pending: false, mine: true, edited: true, read: true),

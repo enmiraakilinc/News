@@ -117,7 +117,7 @@ object BrowserFilesBridge {
                 activity.startActivity(settings)
                 result.error(
                     "install_permission",
-                    "Bu uygulama için APK yükleme iznini açıp Dosyalarım'a dönerek tekrar deneyin.",
+                    "Bu uygulama için APK yükleme iznini açıp dosyayı tarayıcıdan yeniden indirerek tekrar deneyin.",
                     null
                 )
                 return

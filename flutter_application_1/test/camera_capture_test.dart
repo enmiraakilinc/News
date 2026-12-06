@@ -262,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(camera.open, 1);
     expect(camera.audio, [false]);
-    expect(camera.resolutions.first, ResolutionPreset.veryHigh);
+    expect(camera.resolutions.first, ResolutionPreset.max);
     await tester.tap(find.byTooltip('Kamerayı değiştir'));
     await tester.pumpAndSettle();
     expect(camera.events.take(3), ['open:back', 'close', 'open:front']);

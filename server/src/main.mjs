@@ -1,8 +1,8 @@
-// HTTP kapısıdır. Yönetim paneli, saat uçları ve hesap işlemleri buradan açılır.
+// HTTP kapısıdır. Yönetim paneli ve hesap işlemleri buradan açılır.
+// Saat (Huawei Watch Fit 2) istemcisi için ayrılan genişleme sınırı: docs/WATCH_MODULE.md
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {watchNews,watchChats,watchSend} from './watch.mjs';
 import {privateUpdate,listReleases,activateRelease} from './updates.mjs';
 import {mediaBinary} from './media_binary.mjs';
 import {recordPresence} from './presence.mjs';
@@ -20,7 +20,8 @@ import pg from 'pg';
 import {ApiError,docPath,mediaPaths} from './access.mjs';
 import {authenticate} from './auth.mjs';
 import {compileQuery} from './query.mjs';
-import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,purgeAccount,purgeDefne,validatePurgeTarget} from './admin_accounts.mjs';
+import {adminLogin,adminSessionValid,cookieValue,sessionCookie,ADMIN_COOKIE} from './admin_session.mjs';
+import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,purgeAccount} from './admin_accounts.mjs';
 function loadEnv(){
  try{
   const file=readFileSync(new URL('../../.env',import.meta.url),'utf8');
@@ -190,52 +191,31 @@ const server=http.createServer(async(request,response)=>{
   const configured=process.env.NEURAL_PUBLIC_URL;
   const proto=request.socket?.encrypted?'https':'http';
   const url=new URL(request.url,configured||`${proto}://${request.headers.host||'localhost'}`);
-  if(request.method==='GET'&&url.pathname==='/api/watch/news'){send(response,200,watchNews());return;}
-  if(request.method==='GET'&&url.pathname==='/api/watch/chats'){
-   rateLimit(url.searchParams.get('token')||'',request.socket.remoteAddress);
-   send(response,200,await watchChats(pool,url.searchParams.get('token')));return;
-  }
-  if(request.method==='POST'&&url.pathname==='/api/watch/send'){
-   const body=await bodyOf(request,4096);
-   rateLimit(body?.token||'',request.socket.remoteAddress);
-   const result=await watchSend(pool,body);
-   void services.notifyChatMessages([result.path],{uid:result.uid},result.messageId).catch(()=>{});
-   send(response,200,{ok:true,messageId:result.messageId});return;
-  }
-  if(url.pathname==='/mobile-admin'||url.pathname.startsWith('/mobile-admin/')){
-   const auth=await authenticateActive(request);
-   const adminUid=process.env.NEURAL_ADMIN_UID;
-   if(!adminUid||!/^[A-Za-z0-9_-]{1,128}$/.test(adminUid))throw new ApiError(503,'unavailable','Mobil yönetici hesabı sunucuda ayarlanmamış.');
-   if(!auth.uid||auth.uid!==adminUid)throw new ApiError(404,'not-found','Bu adres bulunamadı.');
-   const route=url.pathname.slice('/mobile-admin'.length)||'/';
-   if(request.method==='GET'&&route==='/releases'){
-    send(response,200,await listReleases(services.store));return;
-   }
-   if(request.method==='POST'&&route==='/rollback'){
-    const body=await bodyOf(request,1024);
-    send(response,200,await activateRelease(services.store,body?.name));return;
-   }
-   if(request.method==='GET'&&route==='/logs'){
-    send(response,200,await listAccounts(pool));return;
-   }
-   if(request.method==='GET'&&route==='/password-reset-logs'){
-    send(response,200,await listPasswordResetLogs(pool));return;
-   }
-   if(request.method==='POST'&&route==='/accounts/purge-defne'){
-    const body=await bodyOf(request,1024);
-    validatePurgeTarget(body?.uid);
-    send(response,200,await purgeDefne(pool,getFirestore(),getAuth()));return;
-   }
-   if(request.method==='POST'&&route==='/accounts/delete'){
-    const body=await bodyOf(request,1024);
-    if(body?.uid===adminUid)throw new ApiError(400,'invalid-argument','Yönetici hesabı bu panelden silinemez.');
-    send(response,200,await purgeAccount(pool,getFirestore(),getAuth(),body?.uid));return;
-   }
-   throw new ApiError(404,'not-found','Bu adres bulunamadı.');
-  }
   if(url.pathname==='/admin'||url.pathname.startsWith('/admin/')){
-   // Yönetim paneli yalnızca sunucudaki yerel bağlantıdan (SSH tüneli) açılır; nginx üzerinden gelen istek reddedilir.
-   if(request.headers['x-real-ip']||request.headers['x-forwarded-proto'])throw new ApiError(404,'not-found','Bu adres bulunamadı.');
+   // Panel sayfalari herkese acik (veri icermez). API: SSH tuneliyle yerel baglanti
+   // veya NEURAL_PANEL_PASS ile acilan imzali oturum cerezi gerekir.
+   const proxied=Boolean(request.headers['x-real-ip']||request.headers['x-forwarded-proto']);
+   const panelSecret=process.env.NEURAL_PANEL_PASS;
+   const clientIp=String(request.headers['x-real-ip']||request.socket.remoteAddress||'unknown');
+   if(request.method==='POST'&&url.pathname==='/admin/login'){
+    const body=await bodyOf(request,1024);
+    const session=adminLogin(panelSecret,body?.password,clientIp);
+    response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessionCookie(session.value,session.maxAge)});
+    response.end(JSON.stringify({ok:true}));return;
+   }
+   if(request.method==='POST'&&url.pathname==='/admin/logout'){
+    response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessionCookie('',0)});
+    response.end(JSON.stringify({ok:true}));return;
+   }
+   if(url.pathname.startsWith('/admin/api/')){
+    const signedIn=adminSessionValid(panelSecret,cookieValue(request.headers.cookie,ADMIN_COOKIE));
+    if(proxied&&!signedIn)throw new ApiError(401,'unauthenticated','Panele giris yap.');
+    // Baska sitelerden gelen sahte istekleri engeller (ozel baslik CORS onayi ister).
+    if(request.method!=='GET'&&request.headers['x-neural-admin']!=='1')throw new ApiError(403,'permission-denied','Istek reddedildi.');
+   }
+   if(request.method==='GET'&&url.pathname==='/admin/api/session'){
+    send(response,200,{ok:true});return;
+   }
    if(request.method==='GET'&&url.pathname==='/admin/api/releases'){
     send(response,200,await listReleases(services.store));return;
    }

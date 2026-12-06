@@ -56,7 +56,7 @@ void main() {
   );
   test('20 MiB private attachment round trips across every chunk', () async {
     final original = Uint8List.fromList(
-      List.generate(maxChatMediaBytes, (i) => i % 251),
+      List.generate(20 * 1024 * 1024, (i) => i % 251),
     );
     final decoded = BytesBuilder(copy: false);
     var chunks = 0;

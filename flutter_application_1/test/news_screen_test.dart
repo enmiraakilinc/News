@@ -9,8 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/features/news/news_screen.dart';
 import 'package:flutter_application_1/core/theme/news_theme.dart';
 import 'package:flutter_application_1/core/theme/chat_theme.dart';
+import 'package:flutter_application_1/core/data/neural_endpoint.dart';
 
 void main() {
+  // Bu testler yerel (Oracle dışı) not/bildirim davranışını sınar.
+  setUpAll(() => neuralPostgresPrimaryForTesting = false);
+  tearDownAll(() => neuralPostgresPrimaryForTesting = null);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     NewsThemes.selected.value = 'dark';
@@ -57,7 +61,7 @@ void main() {
       );
       expect(
         ChatThemes.theme('orange').colorScheme.primary,
-        const Color(0xfff77737),
+        const Color(0xffd9855d),
       );
     },
   );

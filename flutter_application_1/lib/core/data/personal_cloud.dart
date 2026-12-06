@@ -11,10 +11,11 @@ import '../../features/media/chat_media.dart';
 import 'oracle_media_batch.dart';
 import '../utils/random_id.dart';
 import 'oracle_personal_store.dart';
+import 'neural_endpoint.dart';
 
 /// Account-only data. Sharing a couple secret or chat invite grants no access.
 class PersonalCloud {
-  static const enabled = bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY');
+  static bool get enabled => neuralPostgresPrimary;
   final String owner;
   PersonalCloud(this.owner, {DirectPersonalDb? store})
     : _db = store ?? DirectPersonalDb(owner);

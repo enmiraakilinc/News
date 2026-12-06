@@ -27,6 +27,7 @@ class PrivateMediaStream {
   final int size, count;
   final Future<void> Function() _authorize;
   final Future<List<Uint8List>> Function(int, int) _load;
+  final Future<void> Function()? _onClose;
   final HttpServer _server;
   final _cache = <int, Uint8List>{};
   final _pending = <int, Future<List<Uint8List>>>{};
@@ -39,6 +40,7 @@ class PrivateMediaStream {
     this._server,
     this._authorize,
     this._load,
+    this._onClose,
   );
   Uri get uri => Uri(
     scheme: 'http',
@@ -49,6 +51,30 @@ class PrivateMediaStream {
 
   static Future<PrivateMediaStream> open(String id) async {
     final scope = await ChatMedia.accessScope();
+    Future<void> sameAccount() async {
+      if (await ChatMedia.accessScope() != scope) {
+        throw const SocketException('Hesap değişti.');
+      }
+    }
+
+    // Daha once izlenen/gonderilen video telefondan oynatilir; ag kullanilmaz.
+    final local = await ChatMedia.cachedItem(id);
+    if (local != null) {
+      final bytes = local.bytes;
+      return fromChunks(
+        size: bytes.length,
+        expiresAt: local.expiresAt,
+        authorize: sameAccount,
+        load: (start, count) async => [
+          for (var i = start; i < start + count; i++)
+            Uint8List.sublistView(
+              bytes,
+              i * mediaChunkBytes,
+              min(bytes.length, (i + 1) * mediaChunkBytes),
+            ),
+        ],
+      );
+    }
     await ChatMedia.checkAccess(id);
     final data = await ChatMedia.expiryInfo(id);
     final size = data['size'] as int, count = data['chunks'] as int;
@@ -64,15 +90,14 @@ class PrivateMediaStream {
     if (await ChatMedia.accessScope() != scope) {
       throw Exception('Hesap değişti. Yeniden aç.');
     }
+    // Erisim acilista bir kez dogrulanir; her parca isteginde sunucuya
+    // tekrar sorulmaz (oynatici cok sayida aralik istegi yapar).
+    final expiresAt = chatMediaExpiresAt(data);
+    final received = <int, Uint8List>{};
     return fromChunks(
       size: size,
-      expiresAt: chatMediaExpiresAt(data),
-      authorize: () async {
-        if (await ChatMedia.accessScope() != scope) {
-          throw const SocketException('Hesap değişti.');
-        }
-        await ChatMedia.checkAccess(id);
-      },
+      expiresAt: expiresAt,
+      authorize: sameAccount,
       load: (start, count) async {
         final chunks = await ChatMedia.decodedChunks(
           id,
@@ -80,10 +105,48 @@ class PrivateMediaStream {
           count,
           secret: secret,
         );
-        if (await ChatMedia.accessScope() != scope) {
-          throw const SocketException('Hesap değişti.');
+        await sameAccount();
+        for (var i = 0; i < chunks.length; i++) {
+          received[start + i] = chunks[i];
         }
         return chunks;
+      },
+      // Kapaninca eksik parcalar tamamlanir ve video telefona kaydedilir;
+      // bir dahaki acilista yeniden indirilmez.
+      onClose: () async {
+        if (data['instantCapture'] == true) return;
+        try {
+          for (var start = 0; start < count; start += 16) {
+            final missing = [
+              for (var i = start; i < min(count, start + 16); i++)
+                if (!received.containsKey(i)) i,
+            ];
+            if (missing.isEmpty) continue;
+            final first = missing.first;
+            final chunks = await ChatMedia.decodedChunks(
+              id,
+              first,
+              missing.last - first + 1,
+              secret: secret,
+            );
+            for (var i = 0; i < chunks.length; i++) {
+              received.putIfAbsent(first + i, () => chunks[i]);
+            }
+          }
+          await sameAccount();
+          final builder = BytesBuilder(copy: false);
+          for (var i = 0; i < count; i++) {
+            builder.add(received[i]!);
+          }
+          final bytes = builder.takeBytes();
+          if (bytes.length == size) {
+            await ChatMedia.storeDownloaded(id, bytes, expiresAt);
+          }
+        } catch (_) {
+          // Kaydedilemezse bir dahaki acilista yeniden akisla oynatilir.
+        } finally {
+          received.clear();
+        }
       },
     );
   }
@@ -94,6 +157,7 @@ class PrivateMediaStream {
     required DateTime expiresAt,
     required Future<void> Function() authorize,
     required Future<List<Uint8List>> Function(int, int) load,
+    Future<void> Function()? onClose,
   }) async {
     if (size < 1 || size > maxChatVideoBytes) {
       throw const FormatException('Geçersiz video boyutu.');
@@ -115,13 +179,17 @@ class PrivateMediaStream {
       server,
       authorize,
       load,
+      onClose,
     );
     final remaining = expiresAt.difference(DateTime.now());
     if (remaining <= Duration.zero) {
       await result.close();
       throw Exception('Videonun erişim süresi dolmuş.');
     }
-    result._expiry = Timer(remaining, () => unawaited(result.close()));
+    // Suresiz eklerde zamanlayici kurulmaz (cok uzun sure tasabilir).
+    if (remaining < const Duration(days: 30)) {
+      result._expiry = Timer(remaining, () => unawaited(result.close()));
+    }
     server.listen(
       (request) => unawaited(result._serve(request)),
       onError: (_) => unawaited(result.close()),
@@ -239,5 +307,7 @@ class PrivateMediaStream {
     _cache.clear();
     _pending.clear();
     await _server.close(force: true);
+    final onClose = _onClose;
+    if (onClose != null) unawaited(onClose());
   }
 }

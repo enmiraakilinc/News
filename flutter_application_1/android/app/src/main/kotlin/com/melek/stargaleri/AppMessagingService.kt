@@ -64,30 +64,24 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         val eventId = message.data["eventId"] ?: return
         val preferences = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (preferences.getString("flutter.my_uid", null) != recipient) return
-        val enabled = preferences.getBoolean(
-            "flutter.content_notification_chats",
-            preferences.getBoolean(
-                "flutter.chat_notifications_enabled",
-                preferences.getBoolean("flutter.push_bar_enabled", false)
-            )
-        )
-        if (!enabled) return
         val seen = getSharedPreferences("chat_push_events", Context.MODE_PRIVATE)
         val eventIds = seen.getStringSet("seen", emptySet())?.toMutableList() ?: mutableListOf()
         if (eventId in eventIds) return
-        val morse = preferences.getBoolean("flutter.morse_vibration_notifications", false)
-        if (morse) {
-            MorseVibration.play(this)
-            eventIds.add(eventId)
-            seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
-            return
-        }
         val active = preferences.getString("flutter.active_chat_source", null)
         val seenAt = preferences.getLong("flutter.active_chat_at", 0L)
         val chatId = message.data["chatId"]
         val viewing = chatId != null && System.currentTimeMillis() - seenAt < 20_000 &&
             (active == chatId || active == "chat/$chatId" || active == "couple/$chatId")
         if (viewing) return
+        // "Sadece titresim" acikken bildirim gosterilmez; mesaj bildirimi anahtarindan bagimsizdir.
+        if (preferences.getBoolean("flutter.morse_vibration_notifications", false)) {
+            MorseVibration.play(this)
+            eventIds.add(eventId)
+            seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
+            return
+        }
+        // Mesaj bildirimi yalnizca kendi ayarini okur; arama/uyandirma ayarlarindan bagimsizdir.
+        if (!preferences.getBoolean("flutter.content_notification_chats", false)) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
@@ -120,6 +114,7 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVibrate(longArrayOf(0, 250, 150, 250))
             .build()
         NotificationManagerCompat.from(this).notify(898, notification)
 

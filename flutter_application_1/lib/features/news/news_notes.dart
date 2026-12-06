@@ -496,7 +496,7 @@ class _NewsNotesState extends State<NewsNotes> {
         widget.audioOnly ? 'Sesli Notlarım' : 'Kendime Notlar',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
       ),
-      const Text(
+      Text(
         PersonalCloud.enabled
             ? 'Kişisel hesabında saklanır; sohbet kişilerin göremez.'
             : 'Yalnızca bu cihazda saklanır; başkalarına gönderilmez.',

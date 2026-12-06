@@ -36,19 +36,8 @@ test('chat notification device tokens are scoped to their owner',async()=>{
  await denied(run('chatAccounts/alice/chatDevices/'+'invalid',null,token));
  await denied(run('chatAccounts/alice/chatDevices/'+'a'.repeat(32),null,{...token,extra:true}));
 });
-test('league entries are public scores but writable only by their owner and never decrease',async()=>{
- const entry={uid:'alice',displayName:'Alice',score:40,updatedAt:now};
- const path='gameLeagues/2026-Q2/games/block_blast/entries/alice';
- await run(path,null,entry);
- await run(path,entry,{...entry,score:41,updatedAt:now});
- await run(path,entry,{...entry,displayName:'Alice Updated',updatedAt:now},
-  {read:async p=>p==='chatProfiles/alice'?{name:'Alice Updated'}:source[p]});
- await denied(run(path,entry,{...entry,score:39,updatedAt:now}));
- await denied(run(path,null,{...entry,uid:'bob'},{uid:'bob'}));
- await denied(run(path,null,{...entry,score:10000001}));
- await denied(run('gameLeagues/2026-Q2/games/sudoku/entries/alice',null,
-  {...entry,score:1000001}));
- await denied(run('gameLeagues/invalid/games/block_blast/entries/alice',null,entry));
+test('removed game leagues reject writes',async()=>{
+ await denied(run('gameLeagues/2026-Q2/games/block_blast/entries/alice',null,{uid:'alice',displayName:'Alice',score:40,updatedAt:now}));
 });
 test('chat membership never grants access to another couple',async()=>{
  await run('couples/pair/letters/a',null,{cipher:'encrypted'});
@@ -127,6 +116,10 @@ test('direct chat creation checks the consumed invite in the same batch',async()
 test('video keeps 100 MiB and chunks remain bounded to the source owner',async()=>{
  await run('chatMedia/a',null,media);
  await denied(run('chatMedia/a',null,{...media,size:104857601}));
+ // Tum ek turleri 100 MB'a kadar.
+ for(const kind of ['audio','file','photo'])await run('chatMedia/a',null,{...media,kind,name:'kayit'});
+ await denied(run('chatMedia/a',null,{...media,kind:'audio',size:104857601,chunks:228}));
+ await denied(run('chatMedia/a',null,{...media,kind:'photo',size:104857601,chunks:228}));
  await denied(run('chatMedia/a',null,{...media,chunks:227}));
  const read=async p=>p==='chatMedia/a'?media:source[p];
  await run('chatMedia/a/chunks/227',null,{bytes:Buffer.from([1,2])},{read});
@@ -234,4 +227,25 @@ test('only the owner can grant last-seen visibility to named peers',async()=>{
  await denied(run(p,null,{peers:['bob']},{uid:'bob'}));
  await denied(run(p,null,{peers:['bob','bob']}));
  await denied(run(p,null,{peers:['invalid/uid']}));
+});
+
+test('downloadable flag, unlimited expiry and one-time download permission',async()=>{
+ const ready={...media,ready:true};
+ await run('chatMedia/a',null,{...media,downloadable:false});
+ await denied(run('chatMedia/a',null,{...media,downloadable:true}));
+ await denied(run('chatMedia/a',null,{...media,kind:'file',downloadable:false}));
+ // Sinirsiz sure: uzak bir tarihe uzatma kabul edilir, indirilemez icerikte de.
+ const forever=Instant.parse('9999-12-31T00:00:00Z');
+ await run('chatMedia/a',ready,{...ready,expiresAt:forever});
+ await run('chatMedia/a',{...ready,downloadable:false},{...ready,downloadable:false,expiresAt:forever});
+ const as=(m)=>({uid:'bob',read:async p=>p==='chatMedia/a'?m:source[p]});
+ const request={mediaId:'a',ownerUid:'alice',requesterUid:'bob',sourceKey:'chat/direct',status:'pending',
+  requestedAt:now,expiresAt:now.add(172800000-123)};
+ const fresh={...ready,createdAt:now.add(-123)};
+ await run('mediaDownloadRequests/a_bob',null,request,as(fresh));
+ await denied(run('mediaDownloadRequests/a_bob',null,request,as({...fresh,downloadable:false})));
+ for(const status of ['used','declined'])
+  await run('mediaDownloadRequests/a_bob',{...request,status,usedAt:now},request,as(fresh));
+ await denied(run('mediaDownloadRequests/a_bob',{...request,status:'approved'},request,as(fresh)));
+ await denied(run('mediaDownloadRequests/a_bob',{...request,status:'used'},request,as({...fresh,downloadable:false})));
 });

@@ -17,6 +17,64 @@ Future<void> extendChatAttachment(BuildContext context, String message) async {
     if (!expiry.isAfter(now)) {
       throw Exception('Dosyanın süresi dolmuş. Silinmeden önce uzatmalısın.');
     }
+    if (chatMediaUnlimited(expiry)) {
+      throw Exception('Bu dosyanın süresi zaten sınırsız.');
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Erişim süresi'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'date'),
+            child: const ListTile(
+              leading: Icon(Icons.event_outlined),
+              title: Text('Tarih ve saat seç'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'unlimited'),
+            child: const ListTile(
+              leading: Icon(Icons.all_inclusive),
+              title: Text('Sınırsız'),
+              subtitle: Text('Sen silene kadar durur.'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    if (choice == 'unlimited') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Süresiz saklansın mı?'),
+          content: const Text(
+            'Bu dosya sen silene kadar sohbette kalır ve sunucuda yer kullanır. '
+            'İndirilemez olarak gönderildiyse yine indirilemez.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sınırsız yap'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await ChatMedia.extendUntil(id, kUnlimitedMediaUntil);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dosya artık süresiz saklanıyor.')),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) return;
     final day = await showDatePicker(
       context: context,
       helpText: 'Erişimi hangi tarihe kadar uzatalım?',

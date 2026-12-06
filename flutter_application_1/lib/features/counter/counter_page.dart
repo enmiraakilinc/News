@@ -23,8 +23,19 @@ class _CounterPageState extends State<CounterPage> {
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+    _scheduleDayChange();
+  }
+
+  /// Sayac arka planda surekli calismaz: yalnizca bir sonraki gun donumunde
+  /// (00.01) bir kez uyanip gun sayisini yeniler ve bir sonrakini kurar.
+  void _scheduleDayChange() {
+    _timer?.cancel();
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1, 0, 1);
+    _timer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleDayChange();
     });
   }
 
@@ -35,14 +46,16 @@ class _CounterPageState extends State<CounterPage> {
   }
 
   Future<void> _load() async {
-    String? uid;
-    try {
-      await CoupleService.ensureReady();
-      uid = CoupleService.uid;
-    } catch (_) {}
     final p = await SharedPreferences.getInstance();
+    // Once cihazdaki hesap kimligi kullanilir; sayfa baglanti beklemeden acilir.
+    String? uid = p.getString('my_uid');
+    if (uid == null) {
+      try {
+        await CoupleService.ensureReady().timeout(const Duration(seconds: 5));
+        uid = CoupleService.uid;
+      } catch (_) {}
+    }
     if (!mounted) return;
-    uid ??= p.getString('my_uid');
     if (uid != null) await p.setString('my_uid', uid);
     String? username;
     try {

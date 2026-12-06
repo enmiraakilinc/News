@@ -1,5 +1,4 @@
 // Bildirim anahtarlarını ve Morse titreşimini yönetir.
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'notification_permission.dart';
@@ -7,22 +6,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../features/chat/chat_notification_service.dart';
+import '../data/neural_endpoint.dart';
 
 const kChatNotificationsKey = 'chat_notifications_enabled';
 const kMorseVibrationKey = 'morse_vibration_notifications';
-const kMorsePattern = <int>[
-  0,
-  120,
-  120,
-  120,
-  120,
-  120,
-  120,
-  350,
-  350,
-  150,
-  350,
-];
 const _morseChannel = MethodChannel('app/morse');
 
 Future<bool> morseVibrationEnabled() async {
@@ -31,40 +18,23 @@ Future<bool> morseVibrationEnabled() async {
   return prefs.getBool(kMorseVibrationKey) ?? false;
 }
 
+/// Bildirim gostermeden yalnizca kisa titresim verir (yerel kanal yoksa
+/// Flutter titresimine duser; hicbir durumda bildirim gostermez).
 Future<void> playMorseVibration() async {
   try {
     await _morseChannel.invokeMethod('play');
-    return;
   } catch (_) {
-    await HapticFeedback.vibrate();
+    for (var i = 0; i < 6; i++) {
+      if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 70));
+      await HapticFeedback.lightImpact();
+    }
   }
-  await FlutterLocalNotificationsPlugin().show(
-    8971,
-    '',
-    '',
-    NotificationDetails(android: morseNotificationDetails()),
-  );
 }
 
-AndroidNotificationDetails morseNotificationDetails() =>
-    AndroidNotificationDetails(
-      'morse_hm_v3',
-      'Titreşim bildirimi',
-      channelDescription: 'Mors H M titreşimi',
-      importance: Importance.defaultImportance,
-      priority: Priority.high,
-      playSound: false,
-      enableVibration: true,
-      vibrationPattern: Int64List.fromList(kMorsePattern),
-      silent: true,
-      autoCancel: true,
-      visibility: NotificationVisibility.secret,
-      timeoutAfter: 2800,
-    );
 Future<void> migrateNotificationPreferences() async {
   final p = await SharedPreferences.getInstance();
   await p.reload();
-  if (const bool.fromEnvironment('NEURAL_POSTGRES_PRIMARY')) {
+  if (neuralPostgresPrimary) {
     await applyPrivateContentDefaults(p);
   }
   final legacy = p.getBool(kPushBarKey) ?? false;
@@ -83,6 +53,15 @@ Future<void> migrateNotificationPreferences() async {
         (kind == kNotifChats || kind == kNotifLetters) ? chats : legacy,
       );
     }
+  }
+  // Sesli ve goruntulu arama kendi anahtarlarini kullanir; eski ortak
+  // 'call_notifications_enabled' secimi bir kez tasinir, sonra hic okunmaz.
+  final legacyCalls = p.getBool('call_notifications_enabled') ?? true;
+  for (final key in [
+    'voice_call_notifications_enabled',
+    'video_call_notifications_enabled',
+  ]) {
+    if (!p.containsKey(key)) await p.setBool(key, legacyCalls);
   }
 }
 
@@ -109,10 +88,8 @@ Future<void> applyPrivateContentDefaults(SharedPreferences p) async {
 Future<bool> chatNotificationsEnabled() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  return prefs.getBool('content_notification_chats') ??
-      prefs.getBool(kChatNotificationsKey) ??
-      prefs.getBool(kPushBarKey) ??
-      false;
+  // Mesaj bildirimi yalnizca kendi anahtarini okur (tasima yukarida yapilir).
+  return prefs.getBool('content_notification_chats') ?? false;
 }
 
 Future<bool> contentNotificationEnabled(ContentNotif kind) async {
@@ -142,22 +119,30 @@ class ContentNotificationSettings extends StatelessWidget {
       for (final kind
           in newsOnly
               ? [kNotifNews]
-              : [
-                  kNotifChats,
-                  ...kAllContentNotifs,
-                  kNotifUpdates,
-                  kNotifStorage,
-                ]) ...[
+              : [...kAllContentNotifs, kNotifUpdates, kNotifStorage])
         FeatureNotificationSwitch(kind: kind),
-        if (kind == kNotifChats) ...[
-          ListTile(
-            leading: const Icon(Icons.edit_notifications_outlined),
-            title: const Text('Bildirim yazısını özelleştir'),
-            onTap: () => editNotifText(context, kNotifChats),
-          ),
-          const MorseNotificationSwitch(),
-        ],
-      ],
+    ],
+  );
+}
+
+/// Mesaj bildirimleri arama ve uyandirmadan ayri tutulur: kendi anahtari,
+/// kendi Android kanali (chat_messages_v2) ve kendi yazisi vardir.
+class MessageNotificationSettings extends StatelessWidget {
+  const MessageNotificationSettings({super.key});
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const FeatureNotificationSwitch(kind: kNotifChats),
+      ListTile(
+        leading: const Icon(Icons.edit_notifications_outlined),
+        title: const Text('Mesaj bildirimi yazısı'),
+        subtitle: const Text(
+          'Bildirimde mesajın içeriği hiçbir zaman gösterilmez.',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => editNotifText(context, kNotifChats),
+      ),
+      const MorseNotificationSwitch(),
     ],
   );
 }
@@ -275,7 +260,11 @@ class _MorseNotificationSwitchState extends State<MorseNotificationSwitch> {
 
   @override
   Widget build(BuildContext context) => SwitchListTile(
-    title: const Text('Titreşim Bildirimi'),
+    title: const Text('Sadece titreşim'),
+    subtitle: const Text(
+      'Yeni mesaj ve içerikte bildirim göstermez, yalnızca kısa titreşim verir. '
+      'Telefon sessizdeyse titremez.',
+    ),
     value: _enabled ?? false,
     onChanged: _enabled == null
         ? null

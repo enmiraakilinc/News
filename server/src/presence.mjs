@@ -16,7 +16,7 @@ export async function recordPresence(pool,auth,body){
   await db.query("SELECT set_config('neural.uid',$1,true)",[auth.uid]);
   const result=await db.query(`UPDATE neural.documents SET
    document=jsonb_set(jsonb_set(jsonb_set(jsonb_set(document,'{fields}',
-    (document->'fields'-'game')||CASE WHEN $3::text IS NULL THEN '{}'::jsonb
+    (COALESCE(document->'fields','{}'::jsonb)-'game')||CASE WHEN $3::text IS NULL THEN '{}'::jsonb
       ELSE jsonb_build_object('game',jsonb_build_object('stringValue',$3::text)) END),
     '{fields,online}',jsonb_build_object('booleanValue',$2::boolean)),
     '{fields,lastSeenAt}',jsonb_build_object('timestampValue',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))),
@@ -25,7 +25,7 @@ export async function recordPresence(pool,auth,body){
    WHERE path=$1 AND document#>>'{fields,enabled,booleanValue}'='true'
    AND ($2::boolean=false OR document#>>'{fields,online,booleanValue}' IS DISTINCT FROM 'true'
     OR (document#>>'{fields,lastSeenAt,timestampValue}')::timestamptz<now()-interval '30 seconds'
-    OR document#>>'{fields,game,stringValue}' IS DISTINCT FROM $3::text)`,
+    OR COALESCE(document#>>'{fields,game,stringValue}','') IS DISTINCT FROM COALESCE($3::text,''))`,
    ['chatAccounts/'+auth.uid+'/presence/status',body.online,game]);
   await db.query('COMMIT');return{recorded:result.rowCount>0};
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}

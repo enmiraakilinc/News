@@ -38,9 +38,6 @@ void main() {
     expect(ChatAccount.usernameKey('  Adaçayı '), 'adacayi');
     expect(ChatAccount.usernameKey('ab'), isNull);
     expect(ChatAccount.emailKey('Melek@Example.com'), 'melek@example.com');
-    expect(
-      ChatAccount.emailKey('abc@accounts.neural.invalid'),
-      isNull,
-    );
+    expect(ChatAccount.emailKey('abc@accounts.neural.invalid'), isNull);
   });
 }

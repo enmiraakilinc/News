@@ -1,37 +1,53 @@
-<!-- Yönetim sayfasıdır. Şifre sıfırlama kayıtları ve sürüm geri alma burada durur. -->
+<!-- Yönetim sayfasıdır. Şifre sıfırlama kayıtları, hesaplar ve sürüm geri alma burada durur. -->
 <!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
   <title>Yönetim</title>
   <link rel="stylesheet" href="/admin/panel.css">
 </head>
 <body>
   <main>
     <h1>Yönetim</h1>
-    <h2>Sürüm Geri Alma (Rollback)</h2>
-    <table>
-      <thead>
-        <tr><th>Sürüm</th><th>Build</th><th>SHA-256</th><th>İndirme</th><th></th></tr>
-      </thead>
-      <tbody id="releases"></tbody>
-    </table>
-    <h2>Kayıtlı Hesaplar</h2>
-    <button type="button" id="refresh">Yenile</button>
-    <table>
-      <thead>
-        <tr><th>Kullanıcı adı</th><th>UID</th><th>E-posta</th><th>Profil</th><th>Oturum</th><th>Son görülme</th><th>Hesap işlemi</th></tr>
-      </thead>
-      <tbody id="accounts"></tbody>
-    </table>
-    <p id="accounts-empty">Kayıtlı hesap yok.</p>
-    <h2>Şifre Sıfırlama Kayıtları</h2>
-    <table>
-      <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>E-posta / talep</th><th>Durum</th><th>Ayrıntı</th><th>İşlem</th></tr></thead>
-      <tbody id="password-resets"></tbody>
-    </table>
-    <p id="resets-empty">Şifre sıfırlama kaydı yok.</p>
+    <p id="status" role="status"></p>
+
+    <form id="login" hidden>
+      <h2>Panele giriş</h2>
+      <label>Panel şifresi
+        <input type="password" id="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit">Giriş yap</button>
+    </form>
+
+    <section id="panel" hidden>
+      <p><button type="button" id="refresh">Yenile</button> <button type="button" id="logout">Çıkış</button></p>
+
+      <h2>Şifre Sıfırlama Talepleri</h2>
+      <table>
+        <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>E-posta / talep</th><th>Durum</th><th>Ayrıntı</th><th>İşlem</th></tr></thead>
+        <tbody id="password-resets"></tbody>
+      </table>
+      <p id="resets-empty">Şifre sıfırlama kaydı yok.</p>
+
+      <h2>Kayıtlı Hesaplar</h2>
+      <table>
+        <thead>
+          <tr><th>Kullanıcı adı</th><th>UID</th><th>E-posta</th><th>Profil</th><th>Oturum</th><th>Son görülme</th><th>Hesap işlemi</th></tr>
+        </thead>
+        <tbody id="accounts"></tbody>
+      </table>
+      <p id="accounts-empty">Kayıtlı hesap yok.</p>
+
+      <h2>Sürüm Geri Alma (Rollback)</h2>
+      <table>
+        <thead>
+          <tr><th>Sürüm</th><th>Build</th><th>SHA-256</th><th>İndirme</th><th></th></tr>
+        </thead>
+        <tbody id="releases"></tbody>
+      </table>
+    </section>
   </main>
   <script src="/admin/panel.js"></script>
 </body>

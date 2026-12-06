@@ -2,11 +2,11 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import '../core/data/oracle_firestore_bridge.dart';
 import '../features/pair/couple_service.dart';
 import '../core/notifications/notif_prefs.dart';
 import '../features/updates/update_service.dart';
@@ -31,6 +31,32 @@ final DateTime kBaslangicTarihi = DateTime.now();
 
 /// Arka plan görevinin adı — gün değişince bildirimi kendi kendine tazeler.
 const String kNotifTaskName = 'refresh_counter_notification';
+
+/// Gun donumunde (00.01) yalnizca sayac bildirimini yenileyen tek seferlik gorev.
+const String kCounterDayTaskName = 'counter_day_change';
+
+Duration _untilNextDayChange([DateTime? from]) {
+  final now = from ?? DateTime.now();
+  return DateTime(now.year, now.month, now.day + 1, 0, 1).difference(now);
+}
+
+Future<void> _scheduleCounterDayChange() => Workmanager().registerOneOffTask(
+  'counter-day-change',
+  kCounterDayTaskName,
+  initialDelay: _untilNextDayChange(),
+  existingWorkPolicy: ExistingWorkPolicy.replace,
+);
+
+/// Sayac bildirimini gunde bir kez yeniler; ayni gun icinde tekrar cizmez.
+Future<void> _refreshCounterIfDayChanged() async {
+  final prefs = await SharedPreferences.getInstance();
+  final now = DateTime.now();
+  final today = '${now.year}-${now.month}-${now.day}';
+  if (prefs.getString('counter_notification_day') == today) return;
+  await showCounterNotification();
+  await prefs.setString('counter_notification_day', today);
+}
+
 const int kNotifId = 888;
 
 /// Gerçek mod bildirim yazısının varsayılanı. Kullanıcı değiştirebilir.
@@ -259,7 +285,20 @@ Future<void> showCounterNotification() async {
 void runBackgroundDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     await initializeLocalNotifications();
-    await showCounterNotification();
+    if (task == kCounterDayTaskName) {
+      // Gun donumu: yalnizca sayac yenilenir, internete cikilmaz.
+      await showCounterNotification();
+      final now = DateTime.now();
+      await (await SharedPreferences.getInstance()).setString(
+        'counter_notification_day',
+        '${now.year}-${now.month}-${now.day}',
+      );
+      try {
+        await _scheduleCounterDayChange();
+      } catch (_) {}
+      return true;
+    }
+    await _refreshCounterIfDayChanged();
     // Uygulama kapalıyken bile yeni mektup + güncelleme kontrolü.
     try {
       await CoupleService.ensureReady();
@@ -314,6 +353,7 @@ Future<void> initializeBackground(void Function() dispatcher) async {
       frequency: const Duration(hours: 1),
       existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
     );
+    await _scheduleCounterDayChange();
   } catch (_) {}
 
   // FCM: yeni sürüm yayınlanınca anlık "güncelleme var" push'u için. Herkes
@@ -351,7 +391,7 @@ Future<void> _checkStorageWarning() async {
 @pragma('vm:entry-point')
 Future<void> handleFirebaseBackgroundMessage(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+  await ensureOracleBridge();
   await initializeLocalNotifications();
   if (message.data['type'] != 'chat') return;
   final recipient = message.data['recipientUid'];

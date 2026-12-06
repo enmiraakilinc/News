@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'game_league_service.dart';
 import '../contacts/chat_presence.dart';
 
 class SudokuPuzzle {
@@ -88,7 +87,6 @@ class _SudokuScreenState extends State<SudokuScreen>
   bool _candidateMode = false;
   bool _drawingMode = false;
   bool _completionPromptShown = false;
-  bool _leagueScoreSubmitted = false;
   int _activeSeconds = 0;
   DateTime? _tickFrom;
   Timer? _clock;
@@ -127,7 +125,7 @@ class _SudokuScreenState extends State<SudokuScreen>
       (_tickFrom == null ? 0 : DateTime.now().difference(_tickFrom!).inSeconds);
 
   void _startClock() {
-    if (_leagueScoreSubmitted || _isSolved) return;
+    if (_isSolved) return;
     _tickFrom ??= DateTime.now();
     _clock ??= Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -171,10 +169,6 @@ class _SudokuScreenState extends State<SudokuScreen>
           _puzzle = SudokuPuzzle(solution, clues);
           _board = board;
           _activeSeconds = d['elapsed'] is int ? d['elapsed'] as int : 0;
-          _leagueScoreSubmitted = List.generate(
-            81,
-            (i) => board[i] == solution[i],
-          ).every((solved) => solved);
           _candidates
             ..clear()
             ..addAll(_readCandidates(d['candidates']));
@@ -182,7 +176,7 @@ class _SudokuScreenState extends State<SudokuScreen>
             ..clear()
             ..addAll(_readDrawingStrokes(d['drawings']));
         });
-        if (!_leagueScoreSubmitted) _startClock();
+        _startClock();
       }
     } catch (_) {
       _newGame();
@@ -202,7 +196,6 @@ class _SudokuScreenState extends State<SudokuScreen>
       _candidateMode = false;
       _drawingMode = false;
       _completionPromptShown = false;
-      _leagueScoreSubmitted = false;
       _drawingStrokes.clear();
     });
     _resetClock();
@@ -302,10 +295,6 @@ class _SudokuScreenState extends State<SudokuScreen>
     _save();
     if (_isSolved) {
       _pauseClock();
-      if (!_leagueScoreSubmitted) {
-        _leagueScoreSubmitted = true;
-        unawaited(_recordLeagueScore(1000000 - _shownSeconds.clamp(1, 999999)));
-      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCompletionPrompt();
       });
@@ -361,24 +350,6 @@ class _SudokuScreenState extends State<SudokuScreen>
   String? get _selectedConflict =>
       _selected == null ? null : _conflictDescription(_selected!);
 
-  Future<void> _recordLeagueScore(int score) async {
-    try {
-      await GameLeagueService.recordBestScore(game: 'sudoku', score: score);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Lig puanı kaydedilemedi: $error'),
-            action: SnackBarAction(
-              label: 'Tekrar dene',
-              onPressed: () => unawaited(_recordLeagueScore(score)),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _restartCurrentPuzzle() async {
     final yes = await showDialog<bool>(
       context: context,
@@ -409,7 +380,6 @@ class _SudokuScreenState extends State<SudokuScreen>
       _candidateMode = false;
       _drawingMode = false;
       _completionPromptShown = false;
-      _leagueScoreSubmitted = false;
       _drawingStrokes.clear();
     });
     _resetClock();

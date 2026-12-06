@@ -12,7 +12,6 @@ import 'package:path_provider/path_provider.dart';
 import '../pair/couple_service.dart';
 import '../../core/notifications/notif_prefs.dart';
 import '../media/image_util.dart';
-import '../media/browser_files_screen.dart';
 import 'hidden_image_vault_screen.dart';
 import '../counter/counter_page.dart';
 import '../../core/theme/chat_theme.dart';
@@ -26,9 +25,10 @@ import '../../core/utils/user_errors.dart';
 import '../chat/chat_unread.dart';
 import '../settings/app_settings_screen.dart';
 import '../study/course_screen.dart';
-import '../games/game_league_screen.dart';
 
 import '../../app/app_runtime.dart';
+import '../../core/data/neural_endpoint.dart';
+import '../../core/widgets/in_app_browser.dart';
 import '../media/full_image_screen.dart';
 
 class CounterScreen extends StatefulWidget {
@@ -1004,7 +1004,6 @@ class _CounterScreenState extends State<CounterScreen> {
                     const QuestionScreen(),
                     kNotifQuestions,
                   ),
-                  _ozellikKart("🏆", "Oyun Ligleri", const GameLeagueScreen()),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1033,16 +1032,6 @@ class _CounterScreenState extends State<CounterScreen> {
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 72,
-                child: _ozellikKart(
-                  '📁',
-                  'Dosyalarım',
-                  const BrowserFilesScreen(),
-                ),
               ),
               const SizedBox(height: 16),
               const Divider(),
@@ -1233,6 +1222,18 @@ class _CounterScreenState extends State<CounterScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              // Web yönetim paneli: sayfa panel şifresiyle korunur; uygulama
+              // hiçbir oturum bilgisini adrese eklemez.
+              OutlinedButton.icon(
+                icon: const Icon(Icons.admin_panel_settings_outlined),
+                label: const Text('Web yönetim paneli'),
+                onPressed: () {
+                  final base = neuralPublicUrl();
+                  if (base == null) return;
+                  openInAppBrowser(context, Uri.parse('$base/admin/'));
+                },
               ),
 
               const Divider(height: 30),
