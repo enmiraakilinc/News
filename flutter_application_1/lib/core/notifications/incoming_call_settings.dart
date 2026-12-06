@@ -547,11 +547,14 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
               children: [MessageNotificationSettings()],
             ),
             IncomingNotificationSettings(),
-            ExpansionTile(
+            // Ayri bir acilir bolum yerine dogrudan gorunur: guncelleme ve
+            // depolama uyarilari tek dokunusla acilip kapatilir.
+            ListTile(
+              dense: true,
               leading: Icon(Icons.notifications_outlined),
-              title: Text('Diğer içerikler'),
-              children: [ContentNotificationSettings()],
+              title: Text('Diğer bildirimler'),
             ),
+            ContentNotificationSettings(),
           ],
         ),
       ),

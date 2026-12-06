@@ -93,6 +93,10 @@ async function loadAccounts() {
   }
 }
 
+function statusLabel(status) {
+  return {pending: 'Bekliyor', sent: 'Bekliyor (eski e-posta yolu)', error: 'Bekliyor (e-posta gönderilemedi)', completed: 'Tamamlandı'}[status] || status;
+}
+
 async function loadPasswordResets() {
   const body = $('#password-resets');
   body.replaceChildren();
@@ -101,18 +105,19 @@ async function loadPasswordResets() {
   $('#resets-empty').style.display = rows.length ? 'none' : 'block';
   for (const row of rows) {
     const tr = document.createElement('tr');
-    for (const value of [row.requested_at, row.username || row.display_name || row.uid, row.email, row.status, row.detail]) tr.append(cell(value));
+    for (const value of [row.requested_at, row.username || row.display_name || row.uid || '(hesap e-postadan bulunur)', row.email, statusLabel(row.status), row.detail]) tr.append(cell(value));
     const action = document.createElement('td');
-    if (row.status === 'pending' && row.uid) {
+    if (row.actionable) {
+      // Tek tikla onay: sifre 000000 olur, kullanici giriste yenisini belirler.
       const approve = document.createElement('button');
       approve.type = 'button';
-      approve.textContent = '000000 ver ve tamamla';
+      approve.className = 'approve';
+      approve.textContent = 'Onayla (şifre 000000)';
       approve.addEventListener('click', () => run(async () => {
-        if (!confirm(`${row.username || row.uid} hesabının şifresi 000000 yapılsın mı? Kullanıcı girişte yeni şifre belirleyecek.`)) return;
         approve.disabled = true;
         try {
           await api('/admin/api/password-reset-approve', {method: 'POST', body: JSON.stringify({id: row.id})});
-          showStatus('Şifre 000000 yapıldı. Kullanıcı girişte yeni şifresini belirleyecek.');
+          showStatus(`${row.username || row.email || 'Hesap'}: şifre 000000 yapıldı. Kullanıcı girişte yeni şifresini belirleyecek.`);
           await loadPasswordResets();
         } finally { approve.disabled = false; }
       }));

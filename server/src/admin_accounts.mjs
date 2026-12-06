@@ -4,46 +4,30 @@ import {str} from './service_store.mjs';
 
 
 export async function listAccounts(pool) {
- const result = await pool.query(`
-  WITH account_uids AS (
-   SELECT document_id AS uid FROM neural.documents WHERE collection_id IN
-    ('accountLoginNames','accountLoginEmails','accountLoginCodes','chatProfiles') AND parent_path=collection_id
-   UNION
-   SELECT document #>> '{fields,owner,stringValue}' AS uid FROM neural.documents
-    WHERE collection_id IN ('accountUsernames','accountEmailAliases','accountCodeAliases')
-     AND document #>> '{fields,owner,stringValue}' IS NOT NULL
-  )
-  SELECT u.uid,
-   names.document #>> '{fields,name,stringValue}' AS username,
-   profiles.document #>> '{fields,name,stringValue}' AS display_name,
-   emails.document #>> '{fields,email,stringValue}' AS email,
-   COALESCE((presence.document #>> '{fields,online,booleanValue}')::boolean,false) AS online,
-   presence.document #>> '{fields,lastSeenAt,timestampValue}' AS last_seen_at,
-   presence.document #>> '{fields,game,stringValue}' AS activity
-  FROM account_uids u
-  LEFT JOIN neural.documents names ON names.path='accountLoginNames/'||u.uid
-  LEFT JOIN neural.documents profiles ON profiles.path='chatProfiles/'||u.uid
-  LEFT JOIN neural.documents emails ON emails.path='accountLoginEmails/'||u.uid
-  LEFT JOIN neural.documents presence ON presence.path='chatAccounts/'||u.uid||'/presence/status'
-  WHERE NOT EXISTS(SELECT 1 FROM neural.deleted_accounts d WHERE d.uid=u.uid)
-  ORDER BY username NULLS LAST, display_name NULLS LAST, u.uid
-  LIMIT 1000`);
+ // Satir guvenligi API rolune hesap belgelerini gostermez; liste ayricalikli ve
+ // yalnizca bu alanlari donduren fonksiyondan okunur (sql/015_admin_account_list.sql).
+ const result = await pool.query('SELECT * FROM neural.admin_list_accounts()');
  return {rows:result.rows.map(row=>({
   uid:row.uid,username:row.username,displayName:row.display_name,email:row.email,
   status:row.online?'Çevrimiçi':'Çevrimdışı',lastSeenAt:row.last_seen_at,activity:row.activity
  }))};
 }
 
+/// Tamamlanmamis her talep onaylanabilir: yeni talepler 'pending', eski
+/// surumlerin e-posta yolundan gelenler 'sent' veya 'error' olarak kaydedilir.
+export const OPEN_RESET_STATUSES=['pending','sent','error'];
+
 export async function listPasswordResetLogs(pool) {
  await ensurePasswordResetSchema(pool);
- const logs=await pool.query(`SELECT l.id,l.uid,l.email,l.requested_at,l.status,l.detail,
-   n.document #>> '{fields,name,stringValue}' AS username,
-   p.document #>> '{fields,name,stringValue}' AS display_name
+ // Kullanici adlari satir guvenligi nedeniyle dogrudan okunamaz; hesap listesi
+ // fonksiyonundan eslenir (uid yoksa e-postadan).
+ const logs=await pool.query(`SELECT l.id,COALESCE(l.uid,a.uid) AS uid,l.email,l.requested_at,l.status,l.detail,
+   a.username,a.display_name
   FROM neural.password_reset_logs l
-  LEFT JOIN neural.documents n ON n.path='accountLoginNames/'||l.uid
-  LEFT JOIN neural.documents p ON p.path='chatProfiles/'||l.uid
-  ORDER BY (l.status='pending') DESC,l.requested_at DESC LIMIT 100`);
- return {rows:logs.rows};
+  LEFT JOIN LATERAL (SELECT * FROM neural.admin_list_accounts() x
+    WHERE x.uid=l.uid OR (l.uid IS NULL AND lower(x.email)=lower(l.email)) LIMIT 1) a ON true
+  ORDER BY (l.status=ANY($1)) DESC,l.requested_at DESC LIMIT 100`,[OPEN_RESET_STATUSES]);
+ return {rows:logs.rows.map(row=>({...row,actionable:OPEN_RESET_STATUSES.includes(row.status)}))};
 }
 
 async function ensurePasswordResetSchema(pool) {
@@ -77,15 +61,19 @@ export async function requestPasswordReset(pool,store,login,ip) {
 export async function completePasswordReset(pool,authAdmin,id) {
  await ensurePasswordResetSchema(pool);
  if(!/^\d{1,18}$/.test(String(id)))throw new ApiError(400,'invalid-argument','İstek numarası geçersiz.');
- const result=await pool.query("SELECT uid FROM neural.password_reset_logs WHERE id=$1 AND status='pending'",[id]);
- const uid=result.rows[0]?.uid;
- if(!uid)throw new ApiError(404,'not-found','Bekleyen istek bulunamadı.');
+ const result=await pool.query('SELECT uid,email FROM neural.password_reset_logs WHERE id=$1 AND status=ANY($2)',[id,OPEN_RESET_STATUSES]);
+ const row=result.rows[0];
+ if(!row)throw new ApiError(404,'not-found','Bekleyen istek bulunamadı.');
  let user;
- try {user=await authAdmin.getUser(uid);} catch {throw new ApiError(404,'not-found','İstek hesabı bulunamadı.');}
- await authAdmin.updateUser(uid,{password:'000000'});
- await authAdmin.setCustomUserClaims(uid,{...user.customClaims,passwordResetRequired:true});
- await pool.query("UPDATE neural.password_reset_logs SET status='completed',detail='temporary password issued' WHERE id=$1 AND status='pending'",[id]);
- return {completed:true,uid};
+ try {
+  // Eski kayitlarda uid yoktur; giris e-postasindan (kayitli veya hesap kodu
+  // e-postasi) hesap bulunur.
+  user=row.uid?await authAdmin.getUser(row.uid):await authAdmin.getUserByEmail(String(row.email??'').trim().toLowerCase());
+ } catch {throw new ApiError(404,'not-found','İstek hesabı bulunamadı. Kullanıcıdan uygulamadan yeniden talep göndermesini iste.');}
+ await authAdmin.updateUser(user.uid,{password:'000000'});
+ await authAdmin.setCustomUserClaims(user.uid,{...user.customClaims,passwordResetRequired:true});
+ await pool.query("UPDATE neural.password_reset_logs SET status='completed',uid=$2,detail='temporary password issued' WHERE id=$1 AND status=ANY($3)",[id,user.uid,OPEN_RESET_STATUSES]);
+ return {completed:true,uid:user.uid};
 }
 
 export async function purgeAccount(pool, firestore, auth, uid) {

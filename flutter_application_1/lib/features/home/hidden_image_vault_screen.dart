@@ -25,6 +25,7 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
   DocumentSnapshot<Map<String, dynamic>>? _cursor;
   bool _hasMore = true, _loading = false;
   int _requestGeneration = 0;
+  final Set<String> _decoding = {};
   String? _error;
 
   @override
@@ -36,7 +37,38 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
 
   Future<void> _prepareVault() async {
     unawaited(_migrateOldPhotos());
+    await _showCached();
     await _loadPage(reset: true);
+  }
+
+  /// Telefonda saklanan son resimleri sunucuyu beklemeden gosterir; her resim
+  /// cozuldukce tek tek belirir.
+  Future<void> _showCached() async {
+    final entries = await CoupleService.cachedHiddenImages(widget.coupleId);
+    if (!mounted || entries.isEmpty || _images.isNotEmpty) return;
+    setState(() {
+      _images.addAll([
+        for (final entry in entries) CoupleService.hiddenImageFrom(entry, null),
+      ]);
+      _decoding.addAll(entries.map((e) => e.id));
+    });
+    // Cozme arka planda surer; sunucu istegi bunu beklemez.
+    unawaited(() async {
+      for (final entry in entries) {
+        final bytes = await CoupleService.decodeHiddenImage(
+          entry,
+          widget.secret,
+        );
+        if (!mounted) return;
+        final index = _images.indexWhere((image) => image.id == entry.id);
+        setState(() {
+          _decoding.remove(entry.id);
+          if (index >= 0 && _images[index].image == null && bytes != null) {
+            _images[index] = CoupleService.hiddenImageFrom(entry, bytes);
+          }
+        });
+      }
+    }());
   }
 
   Future<void> _migrateOldPhotos() async {
@@ -76,7 +108,7 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
       _loading = true;
       _error = null;
       if (reset) {
-        _images.clear();
+        // Eldeki (telefondaki) resimler yenisi gelene kadar ekranda kalir.
         _cursor = null;
         _hasMore = true;
       }
@@ -90,6 +122,10 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
       );
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
+        if (reset) {
+          _images.clear();
+          _decoding.clear();
+        }
         _images.addAll(page.items);
         _cursor = page.cursor;
         _hasMore = page.hasMore;
@@ -262,6 +298,13 @@ class _HiddenImageVaultScreenState extends State<HiddenImageVaultScreen> {
                             image.image!,
                             fit: BoxFit.cover,
                             cacheWidth: 480,
+                          ),
+                        )
+                      else if (_decoding.contains(image.id))
+                        const Center(
+                          child: SizedBox.square(
+                            dimension: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                         )
                       else

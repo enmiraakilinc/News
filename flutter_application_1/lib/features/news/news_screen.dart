@@ -424,13 +424,19 @@ class _ArticlePageState extends State<_ArticlePage> {
 
   Future<void> _submit() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      // Bos kutuda sessiz kalinmaz; dugme "calismiyor" gibi gorunuyordu.
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Önce yorumunu yaz.')));
+      return;
+    }
     // PIN hiçbir zaman yorum olarak kaydedilmez veya gönderilmez. Yorumların
     // yüklenmesini beklemez; buton bu yüzden hiç soluk/basılamaz kalmaz.
+    // Klavye once kapanir, sayfa gecisini giris ekrani yapar (onComment).
+    FocusManager.instance.primaryFocus?.unfocus();
     if (widget.onComment(text)) {
-      _controller.clear();
-      FocusScope.of(context).unfocus();
-      Navigator.of(context).pop();
+      if (mounted) _controller.clear();
       return;
     }
     if (!_ready) await _loading;
@@ -449,8 +455,7 @@ class _ArticlePageState extends State<_ArticlePage> {
     if (!mounted || (!remove && text == null)) return;
     // Düzenleme yoluyla da gizli giriş kodları yorumlara kaydedilmez.
     if (!remove && widget.onComment(text!)) {
-      FocusScope.of(context).unfocus();
-      Navigator.of(context).pop();
+      FocusManager.instance.primaryFocus?.unfocus();
       return;
     }
     if (index >= _comments.length || _comments[index] != original) return;

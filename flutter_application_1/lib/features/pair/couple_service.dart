@@ -3,6 +3,7 @@ import '../../core/utils/date_format.dart';
 import '../../core/utils/open_stream.dart';
 import '../../core/utils/refresh_stream.dart';
 import '../../core/data/oracle_firestore_bridge.dart';
+import 'hidden_vault_cache.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -217,6 +218,7 @@ class CoupleService {
     await prefs.remove(_kCoupleId);
     await prefs.remove(_kSecret);
     clearStreamCache();
+    await HiddenVaultCache.clearAll();
   }
 
   static Future<void> severPair() async {
@@ -1226,7 +1228,58 @@ class CoupleService {
         .limit(limit);
     if (after != null) query = query.startAfterDocument(after);
     final snap = await query.get();
-    final decoded = await _decodeImages(snap, secret);
+    // Daha once cozulen resimler bellekten gelir; yalnizca yeni/degisenler
+    // cozulur. Ilk sayfa telefona (sifreli haliyle) yazilir: kasa bir sonraki
+    // acilista beklemeden gorunur.
+    final misses = <String, String>{};
+    final decoded = <String, Uint8List?>{};
+    for (final doc in snap.docs) {
+      final cipher = doc.data()['img'];
+      if (cipher is! String) continue;
+      final hit = HiddenVaultCache.decoded(doc.id, cipher, secret);
+      if (hit != null) {
+        decoded[doc.id] = hit;
+      } else {
+        misses[doc.id] = cipher;
+      }
+    }
+    if (misses.isNotEmpty) {
+      final fresh = await compute(decodePrivateImageBatch, {
+        'secret': secret,
+        'images': misses,
+      });
+      for (final entry in fresh.entries) {
+        decoded[entry.key] = entry.value;
+        if (entry.value != null) {
+          HiddenVaultCache.remember(
+            entry.key,
+            misses[entry.key]!,
+            secret,
+            entry.value!,
+          );
+        }
+      }
+    }
+    final me = uid;
+    if (after == null && me != null) {
+      unawaited(
+        HiddenVaultCache.save(me, coupleId, [
+          for (final doc in snap.docs)
+            if (doc.data()['img'] is String)
+              VaultEntry(
+                id: doc.id,
+                from: (doc.data()['from'] ?? '').toString(),
+                cipher: doc.data()['img'] as String,
+                reactions: {
+                  for (final e
+                      in ((doc.data()['reactions'] as Map?) ?? const {})
+                          .entries)
+                    e.key.toString(): e.value.toString(),
+                },
+              ),
+        ]),
+      );
+    }
     final items = snap.docs.map((doc) {
       final data = doc.data();
       String? mine, theirs;
@@ -1260,6 +1313,53 @@ class CoupleService {
     final ref = await _coupleRef();
     if (ref == null) return;
     await ref.collection('hiddenimages').doc(id).delete();
+    final me = uid;
+    if (me != null) await HiddenVaultCache.remove(me, ref.id, id);
+  }
+
+  /// Telefondaki kasa kopyalarini aninda gosterilecek resimlere cevirir.
+  /// Bellekte cozulmus olanlar hemen doner; digerleri [decodeHiddenImage] ile
+  /// tek tek cozulur.
+  static Future<List<VaultEntry>> cachedHiddenImages(String coupleId) async {
+    final me = uid;
+    if (me == null) return const [];
+    return HiddenVaultCache.load(me, coupleId);
+  }
+
+  static HiddenImage hiddenImageFrom(VaultEntry entry, Uint8List? bytes) {
+    String? mine, theirs;
+    entry.reactions.forEach((key, value) {
+      if (key == uid) {
+        mine = value;
+      } else {
+        theirs = value;
+      }
+    });
+    return HiddenImage(
+      id: entry.id,
+      fromMe: entry.from == uid,
+      image: bytes,
+      ownerUid: entry.from,
+      myReaction: mine,
+      partnerReaction: theirs,
+    );
+  }
+
+  static Future<Uint8List?> decodeHiddenImage(
+    VaultEntry entry,
+    String secret,
+  ) async {
+    final hit = HiddenVaultCache.decoded(entry.id, entry.cipher, secret);
+    if (hit != null) return hit;
+    final result = await compute(decodePrivateImageBatch, {
+      'secret': secret,
+      'images': {entry.id: entry.cipher},
+    });
+    final bytes = result[entry.id];
+    if (bytes != null) {
+      HiddenVaultCache.remember(entry.id, entry.cipher, secret, bytes);
+    }
+    return bytes;
   }
 
   /// Gizli resme emoji tepki bırakır. [emoji] boş/null ise tepkiyi kaldırır.

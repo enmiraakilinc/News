@@ -357,9 +357,26 @@ void main() {
       await tester.tap(find.text('Yorum yap'));
       await tester.pumpAndSettle();
       expect(received, pin);
-      expect(find.byType(TextField), findsNothing);
+      // Sayfa gecisini giris ekrani yapar (entry_pin_flow_test); burada
+      // yalnizca kutunun temizlendigi ve kaydedilmedigi denetlenir.
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getStringList('neural_comments_0'), isNull);
     });
   }
+
+  testWidgets('Bos kutuda Yorum yap uyari gosterir', (tester) async {
+    var calls = 0;
+    await openArticle(tester, (_) {
+      calls++;
+      return false;
+    });
+    await tester.tap(find.text('Yorum yap'));
+    await tester.pump();
+    expect(find.text('Önce yorumunu yaz.'), findsOneWidget);
+    expect(calls, 0);
+  });
 }

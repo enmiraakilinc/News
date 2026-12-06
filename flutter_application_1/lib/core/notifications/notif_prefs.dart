@@ -92,7 +92,16 @@ Future<bool> chatNotificationsEnabled() async {
   return prefs.getBool('content_notification_chats') ?? false;
 }
 
+/// Bildirimi kapali tutulan turler. Kod silinmedi: ileride gerekirse bu
+/// listeden cikarilinca ayar dugmesi ve bildirim yeniden calisir. Uygulama
+/// icindeki kirmizi "+N" isaretleri bundan etkilenmez.
+const Set<String> kSuspendedContentNotifs = {'wishes', 'hiddenimages', 'notes'};
+
+bool contentNotificationSuspended(ContentNotif kind) =>
+    kSuspendedContentNotifs.contains(kind.collection);
+
 Future<bool> contentNotificationEnabled(ContentNotif kind) async {
+  if (contentNotificationSuspended(kind)) return false;
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   return prefs.getBool('content_notification_${kind.collection}') ??
@@ -119,7 +128,13 @@ class ContentNotificationSettings extends StatelessWidget {
       for (final kind
           in newsOnly
               ? [kNotifNews]
-              : [...kAllContentNotifs, kNotifUpdates, kNotifStorage])
+              : [
+                  ...kAllContentNotifs.where(
+                    (kind) => !contentNotificationSuspended(kind),
+                  ),
+                  kNotifUpdates,
+                  kNotifStorage,
+                ])
         FeatureNotificationSwitch(kind: kind),
     ],
   );

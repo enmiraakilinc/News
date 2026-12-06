@@ -1,10 +1,10 @@
 // Çiftin ana sayfası ve özellik kısayollarıdır.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
 import '../contacts/contacts_screen.dart';
-import 'dart:typed_data';
 import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1234,11 +1234,13 @@ class _CounterScreenState extends State<CounterScreen> {
                   ),
                   YeniRozet(_rozet(kNotifHidden)),
                   const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.notifications_outlined),
-                    tooltip: "Bildirim yazısı",
-                    onPressed: () => editNotifText(context, kNotifHidden),
-                  ),
+                  // Bildirimi kapali (kSuspendedContentNotifs); yazi dugmesi gizli.
+                  if (!contentNotificationSuspended(kNotifHidden))
+                    IconButton(
+                      icon: const Icon(Icons.notifications_outlined),
+                      tooltip: "Bildirim yazısı",
+                      onPressed: () => editNotifText(context, kNotifHidden),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.add_a_photo),
                     onPressed: _addHiddenImage,
@@ -1260,11 +1262,12 @@ class _CounterScreenState extends State<CounterScreen> {
                   ),
                   YeniRozet(_rozet(kNotifNotes)),
                   const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.notifications_outlined),
-                    tooltip: "Bildirim yazısı",
-                    onPressed: () => editNotifText(context, kNotifNotes),
-                  ),
+                  if (!contentNotificationSuspended(kNotifNotes))
+                    IconButton(
+                      icon: const Icon(Icons.notifications_outlined),
+                      tooltip: "Bildirim yazısı",
+                      onPressed: () => editNotifText(context, kNotifNotes),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.note_add),
                     onPressed: _addNote,
@@ -1354,31 +1357,73 @@ class _CounterScreenState extends State<CounterScreen> {
   }
 
   Future<void> _changePin() async {
-    final c = TextEditingController();
-    showDialog(
+    final pin = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Yeni PIN"),
-        content: TextField(
-          controller: c,
-          keyboardType: TextInputType.number,
-          maxLength: 4,
-          obscureText: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              final nav = Navigator.of(ctx);
-              if (c.text.length == 4) {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString('real_pin', c.text);
-                nav.pop();
-              }
-            },
-            child: const Text("Kaydet"),
-          ),
-        ],
-      ),
+      builder: (_) => const PinChangeDialog(),
     );
+    if (pin == null || !isValidPin(pin)) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('real_pin', pin);
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('PIN değiştirildi.')));
+    }
   }
+}
+
+/// Giris PIN'i tam 4 rakamdir; haber yorum kutusundaki karsilastirma
+/// (pinMatches) yalnizca rakam kabul eder.
+bool isValidPin(String value) => RegExp(r'^[0-9]{4}$').hasMatch(value);
+
+/// Yeni PIN penceresi: yalnizca rakam yazilabilir, en fazla 4 hane; 4 haneden
+/// kisa giris kaydedilmez ve uyari gosterilir.
+class PinChangeDialog extends StatefulWidget {
+  const PinChangeDialog({super.key});
+  @override
+  State<PinChangeDialog> createState() => _PinChangeDialogState();
+}
+
+class _PinChangeDialogState extends State<PinChangeDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final value = _controller.text;
+    if (!isValidPin(value)) {
+      setState(() => _error = 'PIN tam 4 rakam olmalı.');
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text("Yeni PIN"),
+    content: TextField(
+      controller: _controller,
+      keyboardType: TextInputType.number,
+      obscureText: true,
+      maxLength: 4,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(4),
+      ],
+      decoration: InputDecoration(errorText: _error),
+      onSubmitted: (_) => _save(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text("Vazgeç"),
+      ),
+      FilledButton(onPressed: _save, child: const Text("Kaydet")),
+    ],
+  );
 }

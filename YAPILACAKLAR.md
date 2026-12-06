@@ -22,6 +22,63 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonra
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
 
+## Surum 1.18.4+2135 (2026-12-07)
+
+- [x] Sunucu deploy: SQL 015 (`neural.admin_list_accounts`), `admin_accounts.mjs`, `admin-panel/panel.js`.
+  Yedek: `/var/backups/neural-predeploy-20261207-011620.tgz`. API rolu 8 hesap goruyor; servis `active`.
+- [x] APK 1.18.4+2135 (46.7 MB, imza c9419e64..., sha256 44117ad3...), sunucuya aktarildi.
+- [x] Commit, push, GitHub release `v1.18.4`, guncelleme kaydi ve bildirimi.
+- [ ] Telefonda: 1703 + "Yorum yap", kasa hizi, panelde hesaplar ve sifre sifirlama onayi, ucak modu.
+
+## "Yorum yap" beyaz yanip sonme ve tepkisiz dugme - kodda (Flutter 269/269)
+
+Belirti (telefon): 1703 + "Yorum yap" -> ekran beyaz yanip sonuyor, detay sayfasinda kaliyor;
+orada tekrar "Yorum yap" hicbir sey yapmiyor. Telefon bagli degil; log alinamadi.
+- [x] Beyaz yanip sonme: klavye kapanirken pencere yeniden ciziliyor. Kutu temizleniyor, ama gecis
+  detay sayfasinin kendini kapatmasina bagliydi; kapanmazsa kullanici bos kutulu detayda kaliyordu.
+  Duzeltme: gecisi giris ekrani yapiyor (ustteki tum haber sayfalari kapanir, sayac acilir).
+- [x] Tepkisiz dugme: kutu bosken kod sessizce cikiyordu. Artik "Once yorumunu yaz." uyarisi.
+- [x] Yorum duzenleme penceresine PIN: pencerenin yazi denetleyicisi sabit 300 ms sonra yok
+  ediliyor, pencere kapanmadan yok edilirse hata olup gecis yarida kaliyordu (testte yakalandi).
+  Denetleyici artik pencereyle birlikte yok ediliyor.
+- [x] Testler: giris ekranindan 1703, duzenleme penceresinden 1703, bos kutu uyarisi, hesap
+  degisiminde gizli alanin acik kalmasi.
+- [ ] Telefonda deneme (yeni APK ile). Devam ederse adb ile log.
+- [x] PIN penceresi yalnizca 4 rakam kabul ediyor (nokta/tire/harf yazilamaz, 4'ten fazlasi kesilir,
+  eksik giriste uyari). Testli (`pin_change_test.dart`).
+
+## Bildirim gizleme, 1703 cihaz akisi, panel sifre sifirlama - kodda (Flutter 267/267, sunucu 76/76)
+
+- [x] 1. Gizli resimler / ortak dilekler / ozel gunler bildirimleri silinmedi: `kSuspendedContentNotifs`
+  ile kapali (eskiden acik olsa da), ayar dugmeleri ve "Bildirim yazisi" kalem dugmeleri gizli.
+  Listeden cikarilinca geri acilir. Kirmizi "+N" isaretleri ayni.
+- [~] 2. 1703 + "Yorum yap": telefon bagli degil (adb bos), cihaz gozlenemedi. Testte olmayan fark
+  bulundu: Sohbetlerden sifreyle hesaba giris uygulama agacini yeniden kuruyor ve kullaniciyi haber
+  sayfasina atiyordu (1703 yeniden gerekiyordu). Duzeltildi: ayni calismada gizli alan acik kalir.
+  Testli. Telefonda belirti devam ederse adb ile log alinacak.
+- [x] 3. Panel sifre sifirlama: tek kayit (6 Aralik 21:43) eski e-posta yolundan `sent` ve uid'siz;
+  buton yalnizca `pending`+uid'de cikiyordu, kullanici adi da satir guvenligi yuzunden bos. Duzeltme:
+  pending/sent/error hepsi "Bekliyor" ve tek tikla "Onayla (sifre 000000)"; uid yoksa hesap giris
+  e-postasindan bulunur; ad hesap listesi fonksiyonundan. Sunucuda geri alinan islemde denendi.
+- [x] 3b. `melek_daisy`: kodda, ayarlarda ve veritabaninda sifre yok (yalnizca sayac tasima kodu).
+  Sifreler Firebase Auth'ta geri cevrilemez ozet olarak durur; kurtarilamaz. Yol: panelden 000000.
+
+## Panel hesaplari, kasa hizi, bildirim ayarlari, 1703 akisi - kodda (Flutter 266/266, sunucu 73/73)
+
+- [x] 1. Web paneli hesap listesi bos: API veritabani rolu (`neural_api`) satir guvenligi yuzunden hesap
+  belgelerini goremiyordu (sunucuda dogrulandi: API rolu 0, yetkili rol 8 hesap). Duzeltme:
+  `server/sql/015_admin_account_list.sql` (yalnizca liste alanlarini donduren fonksiyon) +
+  `admin_accounts.mjs`. Sunucuda geri alinan islemde denendi: 8 hesap. Deploy'da SQL uygulanacak.
+- [x] 2. Gizli kasa yavas: 10 resim x ~610 KB her acilista sunucudan indiriliyor, hepsi cozulmeden
+  hic biri gosterilmiyordu. Duzeltme: sifreli kopya telefonda (`hidden_vault_cache.dart`), acilista
+  hemen gosterim, resim resim cozme, bellekte cozulmus kopya, tazeleme arka planda.
+- [ ] 3. Bildirim ayarlari: "Diger icerikler" acilir bolumu duz listeye cevrildi (guncelleme ve
+  depolama uyarilari acilip kapatilabilir). Gizli resimler / ortak dilekler / ozel gunler bildirimlerinin
+  silinmesi ONAY BEKLIYOR (silme kurali).
+- [~] 4. 1703 + "Yorum yap": kodda akis calisiyor (yeni test: sayac ekrani aciliyor, yorum kaydedilmiyor).
+  Telefonda gorulen belirti yeniden uretilemedi. Klavyenin ekledigi gorunmez karakter / farkli rakam
+  bicimi PIN'i bozmasin diye karsilastirma saglamlastirildi. Kullanicidan tam belirti istenecek.
+
 ## Surum 1.18.3+2134 (2026-12-07)
 
 - [x] Sunucu deploy: `services.mjs` ve `presence.mjs`. Yedek: `/var/backups/neural-predeploy-20261207-000058.tgz`.

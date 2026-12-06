@@ -1,6 +1,5 @@
-• Sohbetler daha hızlı açılır; son 200 mesaj ve ekleri (fotoğraf, video, belge, sesli mesaj) internet yokken de görülebilir.
-• Mesaj bildirimleri daha hızlı gelir, titreşir; mors bildirimi sohbet bildirimleri kapalıyken de çalışır.
-• Son görülme daha doğru; oyundan çıkınca durum düzelir, haber sayfasındayken "Giriste" görünür.
-• Tarayıcıda indirilen PDF uygulama içinde açılır; geri tuşu sayfada geri gider.
-• Açılıştaki hata mesajları kaldırıldı; ayarlar menüsü düzenlendi.
-• Ekran görüntüsü ve ekran kaydı koruması her ekranda her zaman açık.
+• Gizli resim kasası çok daha hızlı açılır; resimler telefonda şifreli saklanır.
+• Haberde PIN ile "Yorum yap" akışı düzeltildi; boş yorumda uyarı gösterilir.
+• Yeni PIN yalnızca 4 rakam olabilir.
+• Hesaba giriş yapınca gizli alandan çıkılmaz.
+• Bildirim ayarları sadeleştirildi; gizli resimler, ortak dilekler ve özel günler bildirimleri kapatıldı.

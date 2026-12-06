@@ -11,15 +11,23 @@ import '../../app/app_runtime.dart';
 
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key});
+
+  @visibleForTesting
+  static void resetForTesting() => _EntryScreenState._unlockedThisRun = false;
   @override
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
 class _EntryScreenState extends State<EntryScreen> {
+  /// Hesaba sifreyle giris/cikis yapilinca uygulama agaci yeniden kurulur
+  /// (ChatAccount.revision). Kullanici o sirada gizli alandaysa haber
+  /// sayfasina atilmaz; uygulama yeniden baslatilinca bu bilgi sifirlanir.
+  static bool _unlockedThisRun = false;
+
   final DateTime _baslangicTarihi = kBaslangicTarihi;
 
   String _gercekSifre = "1703";
-  bool _counterOpen = false;
+  late bool _counterOpen = _unlockedThisRun;
 
   bool _isNotificationActive = false;
   bool _isDisguised = false;
@@ -30,7 +38,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _loadData();
     ChatThemes.load();
     // Haber sayfasi acikken karsi taraf "Giriste" gorur.
-    ChatPresence.setEntry(true);
+    ChatPresence.setEntry(!_counterOpen);
   }
 
   Future<void> _loadData() async {
@@ -68,14 +76,21 @@ class _EntryScreenState extends State<EntryScreen> {
         onBack: () {
           _loadData();
           ChatPresence.setEntry(true);
+          _unlockedThisRun = false;
           setState(() => _counterOpen = false);
         },
       );
     }
     return NewsScreen(
       onComment: (value) {
-        if (value == _gercekSifre) {
+        if (pinMatches(value, _gercekSifre)) {
           ChatPresence.setEntry(false);
+          _unlockedThisRun = true;
+          // Gecisi giris ekrani yapar: PIN hangi haber sayfasindan (detay,
+          // yorum duzenleme) yazilirsa yazilsin ustteki tum sayfalar kapanir.
+          // Detay sayfasinin kendini kapatmasina guvenilmez; kapanmazsa
+          // kullanici kutusu bosalmis detay sayfasinda kaliyordu.
+          Navigator.of(context).popUntil((route) => route.isFirst);
           setState(() => _counterOpen = true);
           return true;
         }
@@ -88,3 +103,29 @@ class _EntryScreenState extends State<EntryScreen> {
 // ─────────────────────────────────────────
 //  GİZLİ EKRAN
 // ─────────────────────────────────────────
+
+/// Yorum kutusuna yazilan PIN'i karsilastirir. Bazi klavyeler gorunmez
+/// karakter (bosluk, sifir genislikli karakter) veya farkli rakam bicimi
+/// (Arapca-Hint, tam genislik) ekler; bunlar PIN'i bozmasin.
+bool pinMatches(String typed, String pin) {
+  final buffer = StringBuffer();
+  for (final rune in typed.runes) {
+    if (rune >= 0x30 && rune <= 0x39) {
+      buffer.writeCharCode(rune);
+    } else if (rune >= 0x660 && rune <= 0x669) {
+      buffer.writeCharCode(0x30 + rune - 0x660);
+    } else if (rune >= 0x6F0 && rune <= 0x6F9) {
+      buffer.writeCharCode(0x30 + rune - 0x6F0);
+    } else if (rune >= 0xFF10 && rune <= 0xFF19) {
+      buffer.writeCharCode(0x30 + rune - 0xFF10);
+    } else if (RegExp(
+      r'[\s\u200B-\u200F\u2060\uFEFF]',
+    ).hasMatch(String.fromCharCode(rune))) {
+      continue;
+    } else {
+      return false;
+    }
+  }
+  final value = buffer.toString();
+  return value.isNotEmpty && value == pin;
+}

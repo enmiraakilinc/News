@@ -206,11 +206,12 @@ class _WishesScreenState extends State<WishesScreen> {
       appBar: AppBar(
         title: const Text("Ortak Dilekler"),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            tooltip: "Bildirim yazısı",
-            onPressed: () => editNotifText(context, kNotifWishes),
-          ),
+          if (!contentNotificationSuspended(kNotifWishes))
+            IconButton(
+              icon: const Icon(Icons.notifications_outlined),
+              tooltip: "Bildirim yazısı",
+              onPressed: () => editNotifText(context, kNotifWishes),
+            ),
         ],
       ),
       floatingActionButton: _paired

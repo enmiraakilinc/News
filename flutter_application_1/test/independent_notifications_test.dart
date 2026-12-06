@@ -155,12 +155,17 @@ void main() {
     },
   );
   testWidgets(
-    'All feature switches are visible independently and changing wishes does not alter alarms or questions',
+    'Suspended kinds are hidden and stay off; remaining switches work independently',
     (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('dexterous.com/flutter/local_notifications'),
         (_) async => null,
       );
+      final p = await SharedPreferences.getInstance();
+      // Eskiden acik birakilmis olsa da kapali sayilir.
+      for (final kind in [kNotifWishes, kNotifHidden, kNotifNotes]) {
+        await p.setBool('content_notification_${kind.collection}', true);
+      }
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -169,22 +174,33 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(DropdownButton<ContentNotif>), findsNothing);
-      expect(
-        find.widgetWithText(SwitchListTile, 'Ortak Dilekler'),
-        findsOneWidget,
-      );
-      expect(
-        find.widgetWithText(SwitchListTile, 'Günün Sorusu'),
-        findsOneWidget,
-      );
+      for (final label in [
+        'Ortak Dilekler',
+        'Gizli Resimler',
+        'Özel Günler & Notlar',
+      ]) {
+        expect(find.widgetWithText(SwitchListTile, label), findsNothing);
+      }
+      for (final kind in [kNotifWishes, kNotifHidden, kNotifNotes]) {
+        expect(await contentNotificationEnabled(kind), isFalse);
+      }
+      for (final label in [
+        'Mektuplar',
+        'Günün Sorusu',
+        kNotifUpdates.label,
+        kNotifStorage.label,
+      ]) {
+        expect(find.widgetWithText(SwitchListTile, label), findsOneWidget);
+      }
+      final before = await contentNotificationEnabled(kNotifQuestions);
       await tester.ensureVisible(
-        find.widgetWithText(SwitchListTile, 'Ortak Dilekler'),
+        find.widgetWithText(SwitchListTile, kNotifStorage.label),
       );
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Ortak Dilekler'));
+      await tester.tap(
+        find.widgetWithText(SwitchListTile, kNotifStorage.label),
+      );
       await tester.pumpAndSettle();
-      expect(await contentNotificationEnabled(kNotifWishes), isFalse);
-      expect(await contentNotificationEnabled(kNotifQuestions), isTrue);
+      expect(await contentNotificationEnabled(kNotifQuestions), before);
       expect(
         (await SharedPreferences.getInstance()).getBool(
           'alarm_notifications_enabled',

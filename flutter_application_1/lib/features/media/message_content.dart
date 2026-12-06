@@ -775,35 +775,53 @@ Future<String?> editMessage(
   BuildContext context,
   String text, {
   String title = 'Mesajı düzenle',
-}) async {
-  final controller = TextEditingController(text: text);
-  final result = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: controller,
-        minLines: 2,
-        maxLines: 8,
-        autofocus: true,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Vazgeç'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (controller.text.trim().isNotEmpty) {
-              Navigator.pop(ctx, controller.text.trim());
-            }
-          },
-          child: const Text('Kaydet'),
-        ),
-      ],
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _EditMessageDialog(text: text, title: title),
+);
+
+/// Yazi denetleyicisi pencereyle birlikte yasar ve pencere agactan kalkinca
+/// yok edilir. Onceden sabit 300 ms sonra yok ediliyordu; pencere kapanirken
+/// ayni anda sayfa gecisi olursa (yorum kutusuna PIN) hata verip gecisi
+/// yarida birakabiliyordu.
+class _EditMessageDialog extends StatefulWidget {
+  const _EditMessageDialog({required this.text, required this.title});
+  final String text, title;
+  @override
+  State<_EditMessageDialog> createState() => _EditMessageDialogState();
+}
+
+class _EditMessageDialogState extends State<_EditMessageDialog> {
+  late final _controller = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _controller,
+      minLines: 2,
+      maxLines: 8,
+      autofocus: true,
     ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Vazgeç'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_controller.text.trim().isNotEmpty) {
+            Navigator.pop(context, _controller.text.trim());
+          }
+        },
+        child: const Text('Kaydet'),
+      ),
+    ],
   );
-  await Future<void>.delayed(const Duration(milliseconds: 300));
-  controller.dispose();
-  return result;
 }
