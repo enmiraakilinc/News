@@ -1,5 +1,4 @@
-• Gizli resim kasası çok daha hızlı açılır; resimler telefonda şifreli saklanır.
-• Haberde PIN ile "Yorum yap" akışı düzeltildi; boş yorumda uyarı gösterilir.
-• Yeni PIN yalnızca 4 rakam olabilir.
-• Hesaba giriş yapınca gizli alandan çıkılmaz.
-• Bildirim ayarları sadeleştirildi; gizli resimler, ortak dilekler ve özel günler bildirimleri kapatıldı.
+• Haberde PIN yazıp "Yorum yap"a basınca gizli alana geçiş düzeltildi; bir süre sonra çalışmama sorunu giderildi.
+• Habere çift dokununca iki yorum sayfası açılmaz; gizli alandayken yorum sayfası öne gelmez.
+• Haber sayfaları beyaz yanıp sönmeden açılır.
+• Ayarlar > "Son kapanma nedenleri": uygulama kapandıysa veya bir düğme çalışmadıysa nedenini gösterir.

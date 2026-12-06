@@ -13,7 +13,11 @@ class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key});
 
   @visibleForTesting
-  static void resetForTesting() => _EntryScreenState._unlockedThisRun = false;
+  static void resetForTesting() {
+    _EntryScreenState._unlockedThisRun = false;
+    privateAreaOpen.value = false;
+  }
+
   @override
   State<EntryScreen> createState() => _EntryScreenState();
 }
@@ -32,13 +36,24 @@ class _EntryScreenState extends State<EntryScreen> {
   bool _isNotificationActive = false;
   bool _isDisguised = false;
 
+  /// Ekranda olan giris ekrani (uygulama yeniden kurulursa yenisi).
+  static _EntryScreenState? _live;
+
+  @override
+  void dispose() {
+    if (identical(_live, this)) _live = null;
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _live = this;
     _loadData();
     ChatThemes.load();
     // Haber sayfasi acikken karsi taraf "Giriste" gorur.
     ChatPresence.setEntry(!_counterOpen);
+    privateAreaOpen.value = _counterOpen;
   }
 
   Future<void> _loadData() async {
@@ -77,26 +92,30 @@ class _EntryScreenState extends State<EntryScreen> {
           _loadData();
           ChatPresence.setEntry(true);
           _unlockedThisRun = false;
+          privateAreaOpen.value = false;
           setState(() => _counterOpen = false);
         },
       );
     }
-    return NewsScreen(
-      onComment: (value) {
-        if (pinMatches(value, _gercekSifre)) {
-          ChatPresence.setEntry(false);
-          _unlockedThisRun = true;
-          // Gecisi giris ekrani yapar: PIN hangi haber sayfasindan (detay,
-          // yorum duzenleme) yazilirsa yazilsin ustteki tum sayfalar kapanir.
-          // Detay sayfasinin kendini kapatmasina guvenilmez; kapanmazsa
-          // kullanici kutusu bosalmis detay sayfasinda kaliyordu.
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          setState(() => _counterOpen = true);
-          return true;
-        }
-        return false;
-      },
-    );
+    // Yorum sayfasi eski bir giris ekranina bagli kalmis olsa bile PIN her
+    // zaman ekrandaki (canli) giris ekranina iletilir.
+    return NewsScreen(onComment: (value) => (_live ?? this)._unlock(value));
+  }
+
+  bool _unlock(String value) {
+    if (!pinMatches(value, _gercekSifre)) return false;
+    ChatPresence.setEntry(false);
+    _unlockedThisRun = true;
+    // Gecisi giris ekrani yapar: PIN hangi haber sayfasindan (detay, yorum
+    // duzenleme) yazilirsa yazilsin ustteki tum sayfalar kapanir. Uygulamanin
+    // ana gezgini kullanilir; eski bir sayfanin baglamina guvenilmez.
+    final navigator =
+        appNavigatorKey.currentState ??
+        (mounted ? Navigator.maybeOf(context) : null);
+    navigator?.popUntil((route) => route.isFirst);
+    privateAreaOpen.value = true;
+    if (mounted) setState(() => _counterOpen = true);
+    return true;
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app/app_shell.dart';
 import 'app/app_runtime.dart';
 import 'core/data/oracle_firestore_bridge.dart';
+import 'core/diagnostics/error_log.dart';
 export 'app/app_shell.dart';
 export 'app/app_runtime.dart';
 export 'features/home/entry_screen.dart';
@@ -16,6 +17,7 @@ export 'features/media/full_image_screen.dart';
 void callbackDispatcher() => runBackgroundDispatcher();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorLog.install();
   FirebaseMessaging.onBackgroundMessage(handleFirebaseBackgroundMessage);
   // Köprü açılışta kurulur: ilk karede Firestore'a dokunulan hiçbir yol
   // native Firestore'a okuma veya yazma yapmaz.

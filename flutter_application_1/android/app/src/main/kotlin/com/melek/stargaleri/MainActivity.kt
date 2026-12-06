@@ -267,6 +267,30 @@ class MainActivity : FlutterActivity() {
         BrowserFilesBridge.attach(this, flutterEngine)
         // Internetsiz kullanim icin onceden indirme: mobil veride (olculu baglanti)
         // yalnizca kucuk ekler indirilir.
+        // Android'in uygulamayi neden kapattigi (bellek, cokme, donma...). Ayarlarda
+        // gosterilir; uygulama kendiliginden haber sayfasina dondugunde sebebi
+        // telefonda gormek icin. Yalnizca bu uygulamanin kendi kayitlari okunur.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/diagnostics")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "exitReasons") {
+                    result.notImplemented()
+                } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    result.success(emptyList<Map<String, Any>>())
+                } else {
+                    val manager = getSystemService(android.app.ActivityManager::class.java)
+                    val rows = manager?.getHistoricalProcessExitReasons(packageName, 0, 8)
+                        ?.map {
+                            mapOf(
+                                "reason" to it.reason,
+                                "time" to it.timestamp,
+                                "importance" to it.importance,
+                                "pss" to it.pss,
+                                "description" to (it.description ?: ""),
+                            )
+                        } ?: emptyList()
+                    result.success(rows)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/network")
             .setMethodCallHandler { call, result ->
                 if (call.method == "metered") {

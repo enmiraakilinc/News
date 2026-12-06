@@ -22,6 +22,58 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonra
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
 
+## Surum 1.18.5+2136 (2026-12-07)
+
+- [x] Sunucu deploy gerekmedi (sunucu degisikligi yok).
+- [x] APK 1.18.5+2136 (46.7 MB, imza c9419e64..., sha256 79939e1d...), sunucuya aktarildi.
+- [x] Commit, push, GitHub release `v1.18.5`, guncelleme kaydi ve bildirimi.
+- [ ] Telefonda: PIN + "Yorum yap" (bir sure gizli alanda kaldiktan sonra da), beyaz yanip sonme yok,
+  Ayarlar > "Son kapanma nedenleri" ve "Son hatalar" bolumu.
+
+## Beyaz yanip sonme, bir sure sonra habere atilma, PIN tepkisiz - kodda (Flutter 279/279, Kotlin OK)
+
+Belirti (telefon, 1.18.4): habere/yorumlara basinca beyaz yanip sonme ve "baska sayfaya gecer gibi";
+guncellemeden hemen sonra duzgun, bir sure gizli alanda kalinca haber sayfasina atiyor, sonra PIN +
+"Yorum yap" tepki vermiyor. Kullanici: "sayac falan mi kurdun?"
+- [x] Kontrol: gizli alanda bekleyince habere donduren zamanlayici/kod yolu YOK (sayacin tek
+  zamanlayicisi gece 00.01'de gun sayisini yeniler). Ekranin bastan kurulmasi yalnizca hesaba
+  giris/cikista (orada gizli alan acik kaliyor). Habere atilmanin en olasi sebebi: Android
+  uygulamayi kapatip yeniden baslatiyor (bellek, cokme, arka plan); yeniden baslayan uygulama
+  her zaman haberden acilir.
+- [x] Teshis: Ayarlar > "Son kapanma nedenleri" (Android'in kendi kaydi: bellek / cokme / donma /
+  kullanici). Kullanici habere atildiginda buna bakacak.
+- [x] Beyaz yanip sonme / "yeniden yukleniyor gibi": Android pencere arka plani koyu (#171923), beyaz
+  oradan gelmiyor. Varsayilan sayfa gecisi (yakinlasma) arkayi uygulamanin acik temasinin yuzey
+  rengiyle ciziyor ve sayfanin anlik goruntusunu gosterip sonra canli sayfaya geciyordu. Haber
+  sayfalari artik yalnizca haber temasinin rengiyle kayarak acilir; haber resimleri onceden
+  bellege alinir. Testli. Not: kullanicinin telefonundaki 1.18.4'te bu duzeltme yok (APK bekliyor).
+- [x] PIN tepkisiz: PIN artik her zaman ekrandaki (canli) giris ekranina iletilir ve gecis uygulamanin
+  ana gezginiyle yapilir; eski bir sayfaya/giris ekranina bagli kalmis yorum sayfasindan da calisir.
+  Testli.
+- [x] Asil sorun (kullanici): PIN yazip "Yorum yap" hicbir sey yapmiyor. 1.18.4 kodunda bulunan yol:
+  gecis, yorum sayfasini acan ESKI giris ekraninin baglamiyla yapiliyordu; o ekran artik agacta
+  degilse gezgin bulunamiyor, hata atiliyor, klavye kapaniyor ama kutu temizlenmiyor ve gecis
+  olmuyor ("basilmiyor" gibi). 1.18.4'ten sonra duzeltildi (canli giris ekrani + ana gezgin).
+- [x] Guvence: gecis hata verirse "Islem tamamlanamadi. Yeniden dene." uyarisi; hata telefonda
+  saklanir (`ErrorLog`, hicbir yere gonderilmez) ve Ayarlar > "Son kapanma nedenleri" > "Son hatalar"
+  bolumunde gorunur. Testli.
+- [ ] Telefonda deneme (1.18.5); calismazsa "Son kapanma nedenleri" penceresindeki kayitlar bildirilecek.
+- [ ] Karar: Android uygulamayi kapatip actiginda gizli alan acik kalsin mi (ornek: 10 dakika)? Su an
+  her yeniden baslangicta PIN isteniyor (bilincli gizlilik).
+
+## Gizli ekrandayken yorum sayfasina atilma - kodda (Flutter 276/276)
+
+Belirti (telefon): gizli ekrandayken yorum yap sayfasi one geliyor; PIN yazip "Yorum yap" gitmiyor.
+Telefon bagli degil; tam uygulama yapisiyla test edildi, tek yorum sayfasinda akis calisiyor.
+- [x] Sebep (en olasi): haber kartina hizli iki dokunus iki yorum sayfasi aciyordu; PIN biriyle
+  kapaninca digeri gizli ekranin ustunde kaliyordu. Duzeltme: kart bir yorum sayfasi acikken
+  ikinciyi acmaz.
+- [x] Guvence: gizli alan acikken ekranda kalan her yorum sayfasi kendini kapatir
+  (`privateAreaOpen`); PIN ile gecis zaten tum haber sayfalarini kapatiyor (1.18.4).
+- [x] Testler: cift dokunusta tek sayfa + PIN ile sayac; ustte kalan yorum sayfasinin kapanmasi.
+- [ ] Telefonda: yuklu surumun 1.18.4 oldugu kontrol edilmeli (1.18.3'te gecisi yorum sayfasi
+  yapiyordu). Devam ederse USB hata ayiklama ile log.
+
 ## Surum 1.18.4+2135 (2026-12-07)
 
 - [x] Sunucu deploy: SQL 015 (`neural.admin_list_accounts`), `admin_accounts.mjs`, `admin-panel/panel.js`.

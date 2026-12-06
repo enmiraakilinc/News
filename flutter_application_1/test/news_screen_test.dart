@@ -10,6 +10,7 @@ import 'package:flutter_application_1/features/news/news_screen.dart';
 import 'package:flutter_application_1/core/theme/news_theme.dart';
 import 'package:flutter_application_1/core/theme/chat_theme.dart';
 import 'package:flutter_application_1/core/data/neural_endpoint.dart';
+import 'package:flutter_application_1/core/diagnostics/error_log.dart';
 
 void main() {
   // Bu testler yerel (Oracle dışı) not/bildirim davranışını sınar.
@@ -378,5 +379,28 @@ void main() {
     await tester.pump();
     expect(find.text('Önce yorumunu yaz.'), findsOneWidget);
     expect(calls, 0);
+  });
+  testWidgets('Haber sayfasi beyaz yakinlasma gecisi kullanmaz', (
+    tester,
+  ) async {
+    await openArticle(tester, (_) => false);
+    final route = ModalRoute.of(tester.element(find.text('Yorum yap')));
+    expect(route, isA<PageRouteBuilder<void>>());
+    expect(route, isNot(isA<MaterialPageRoute<void>>()));
+  });
+  testWidgets('PIN gecisi hata verirse uyari cikar ve hata kaydedilir', (
+    tester,
+  ) async {
+    await openArticle(tester, (_) => throw StateError('eski ekran'));
+    await tester.enterText(find.byType(TextField), '1703');
+    await tester.tap(find.text('Yorum yap'));
+    await tester.pump();
+    expect(find.text('İşlem tamamlanamadı. Yeniden dene.'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    final errors = await ErrorLog.entries();
+    expect(errors.first['where'], 'yorum PIN');
+    expect('${errors.first['error']}', contains('eski ekran'));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('neural_comments_0'), isNull);
   });
 }

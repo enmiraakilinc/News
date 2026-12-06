@@ -11,14 +11,47 @@ import '../games/sudoku_screen.dart';
 import '../games/sliding_puzzle_screen.dart';
 import '../games/block_blast_screen.dart';
 import '../../core/notifications/notif_prefs.dart';
+import '../../core/diagnostics/error_log.dart';
+import 'dart:async';
 import '../study/course_screen.dart';
 import '../../core/notifications/incoming_call_settings.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-Route<T> _newsRoute<T>({required WidgetBuilder builder}) =>
-    MaterialPageRoute<T>(
-      builder: (_) => NewsThemeScope(child: Builder(builder: builder)),
+/// Haber sayfalari arasi gecis. Varsayilan Android gecisi (yakinlasma),
+/// arkada uygulamanin genel acik temasinin yuzeyini cizer; koyu haber
+/// temasinda bu beyaz bir yanip sonme olarak gorunuyordu. Bu gecis yalnizca
+/// haber temasinin rengini kullanir.
+Route<T> _newsRoute<T>({required WidgetBuilder builder}) => PageRouteBuilder<T>(
+  transitionDuration: const Duration(milliseconds: 220),
+  reverseTransitionDuration: const Duration(milliseconds: 180),
+  pageBuilder: (_, _, _) => NewsThemeScope(
+    child: ColoredBox(
+      color: NewsThemes.current.scaffoldBackgroundColor,
+      child: Builder(builder: builder),
+    ),
+  ),
+  transitionsBuilder: (_, animation, _, child) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
     );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0.06, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      ),
+    );
+  },
+);
+
+/// Gizli alan (sayac) acik mi. Giris ekrani PIN dogrulaninca true yapar.
+/// Acikken ustte kalmis bir haber/yorum sayfasi kendini kapatir; boylece
+/// gizli ekrandayken kullanici yorum sayfasina "atilmaz".
+final privateAreaOpen = ValueNotifier<bool>(false);
 
 const _articles = [
   (
@@ -103,6 +136,24 @@ class _NewsScreen extends StatefulWidget {
 
 class _NewsScreenState extends State<_NewsScreen> {
   String? _category;
+
+  /// Habere hizli iki kez dokunmak iki yorum sayfasi aciyordu; PIN biriyle
+  /// kapaninca digeri gizli ekranin ustunde kaliyordu.
+  bool _articleOpen = false;
+  bool _imagesWarm = false;
+
+  /// Haber resimleri (toplam ~700 KB) once bellege alinir: yorum sayfasi
+  /// acilinca resim sonradan belirip sayfa "yeniden yukleniyor" gibi gorunmez.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_imagesWarm) return;
+    _imagesWarm = true;
+    for (final article in _articles) {
+      precacheImage(AssetImage(article.$7), context).catchError((Object _) {});
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -306,17 +357,23 @@ class _NewsScreenState extends State<_NewsScreen> {
                   margin: const EdgeInsets.only(bottom: 18),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      _newsRoute(
-                        builder: (_) => Theme(
-                          data: newsTheme,
-                          child: _ArticlePage(
-                            index: i,
-                            onComment: widget.onComment,
-                          ),
-                        ),
-                      ),
-                    ),
+                    onTap: () {
+                      if (_articleOpen) return;
+                      _articleOpen = true;
+                      Navigator.of(context)
+                          .push(
+                            _newsRoute(
+                              builder: (_) => Theme(
+                                data: newsTheme,
+                                child: _ArticlePage(
+                                  index: i,
+                                  onComment: widget.onComment,
+                                ),
+                              ),
+                            ),
+                          )
+                          .whenComplete(() => _articleOpen = false);
+                    },
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
@@ -410,6 +467,17 @@ class _ArticlePageState extends State<_ArticlePage> {
   void initState() {
     super.initState();
     _loading = _load();
+    privateAreaOpen.addListener(_closeIfPrivate);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _closeIfPrivate());
+  }
+
+  /// Gizli alan acikken bu sayfa ekranda kalmaz (ustte veya altta olsun).
+  void _closeIfPrivate() {
+    if (!privateAreaOpen.value || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   Future<void> _load() async {
@@ -435,7 +503,20 @@ class _ArticlePageState extends State<_ArticlePage> {
     // yüklenmesini beklemez; buton bu yüzden hiç soluk/basılamaz kalmaz.
     // Klavye once kapanir, sayfa gecisini giris ekrani yapar (onComment).
     FocusManager.instance.primaryFocus?.unfocus();
-    if (widget.onComment(text)) {
+    bool handled;
+    try {
+      handled = widget.onComment(text);
+    } catch (error, stack) {
+      // Gecis hata verirse dugme sessiz kalmaz; hata Ayarlar'da gorulur.
+      unawaited(ErrorLog.record(error, stack, where: 'yorum PIN'));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('İşlem tamamlanamadı. Yeniden dene.')),
+        );
+      }
+      return;
+    }
+    if (handled) {
       if (mounted) _controller.clear();
       return;
     }
@@ -472,6 +553,7 @@ class _ArticlePageState extends State<_ArticlePage> {
 
   @override
   void dispose() {
+    privateAreaOpen.removeListener(_closeIfPrivate);
     _controller.dispose();
     super.dispose();
   }

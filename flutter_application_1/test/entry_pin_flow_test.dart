@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/features/home/entry_screen.dart';
 import 'package:flutter_application_1/features/home/private_home.dart';
 import 'package:flutter_application_1/features/contacts/chat_presence.dart';
+import 'package:flutter_application_1/features/news/news_screen.dart';
+import 'package:flutter_application_1/features/settings/exit_reasons.dart';
 
 void main() {
   setUp(() {
@@ -44,6 +46,96 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('neural_comments_0'), isNull);
     // Arka plandaki sohbet okumalari bitsin.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('double tap on a news card opens a single comment page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => ChatPresenceSession(child: child!),
+        home: const EntryScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.text('Webb, gezegen çarpışmalarının izlerini araştırdı');
+    await tester.tap(card);
+    await tester.tap(card, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '1703');
+    await tester.tap(find.text('Yorum yap'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(CounterScreen), findsOneWidget);
+    expect(find.text('Yorum yap'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('PIN from a page tied to an old entry screen still unlocks', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => ChatPresenceSession(child: child!),
+        home: const EntryScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Eski giris ekranindan kalmis bir yorum sayfasi: yalnizca onComment'i
+    // ayni tutulur, giris ekrani yeniden kurulur.
+    late bool Function(String) staleOnComment;
+    staleOnComment = tester
+        .widget<NewsScreen>(find.byType(NewsScreen))
+        .onComment;
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        builder: (context, child) => ChatPresenceSession(child: child!),
+        home: const EntryScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(staleOnComment('1703'), isTrue);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CounterScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  test('exit reasons are explained in plain words', () {
+    expect(exitReasonText(3), contains('belleği'));
+    expect(exitReasonText(4), contains('çöktü'));
+    expect(exitReasonText(10), contains('Kullanıcı'));
+    expect(exitReasonText(99), 'Bilinmiyor');
+  });
+
+  testWidgets('a comment page left above the private area closes itself', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        builder: (context, child) => ChatPresenceSession(child: child!),
+        home: const EntryScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Webb, gezegen çarpışmalarının izlerini araştırdı'),
+    );
+    await tester.pumpAndSettle();
+    // Ornek: baska bir yoldan gizli alan acildi, yorum sayfasi ustte kaldi.
+    privateAreaOpen.value = true;
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Yorum yap'), findsNothing);
+    expect(navigator.currentState!.canPop(), isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   });

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/notifications/incoming_call_settings.dart';
 import '../storage/storage_monitor.dart';
 import '../../core/security/feature_access.dart';
+import 'exit_reasons.dart';
 
 class AppSettingsScreen extends StatelessWidget {
   const AppSettingsScreen({super.key});
@@ -20,6 +21,7 @@ class AppSettingsScreen extends StatelessWidget {
         const _SettingsHeader('Uygulama'),
         const StorageStatusCard(),
         const UpdateCheckTile(),
+        const ExitReasonsTile(),
         ListTile(
           leading: const Icon(Icons.verified_user_outlined),
           title: const Text('İzinler'),
