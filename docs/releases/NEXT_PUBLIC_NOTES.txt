@@ -1,12 +1,8 @@
-• Uygulama açıkken gereksiz mesaj bildirimi ve titreşim gelmez; arka planda ve kapalıyken bildirimler gelir. Mesaj bildirimi daha güvenilir.
-• Art arda gelen mesajlarda bildirim ve titreşim artık kesilmez; her yeni mesajda yeniden uyarır. Ayarlar > İzinler'deki "Pil kısıtlaması" kaldırılırsa telefon uykudayken de gecikmeden gelir.
-• Mesajlar yalnızca sohbet ekranı açıkken "Okundu" olur; tarayıcı, haberler veya başka bir ekrandayken gelenler okunmamış kalır.
-• Kişi ayrıntılarında "Beni haberlere gönderebilir" izni: izin verdiğin kişi seni tek dokunuşla haber sayfasına gönderebilir.
-• Sohbette yazarken yaşanan takılma giderildi.
-• "İfade bırak" hızlı barı: en fazla 8 sık kullanılan emoji, kalemle kolayca düzenlenir.
-• Fotoğraf ve video gönderirken önizlemede "İndirilebilir / İndirilemez" seçilir; önizleme tam ekran açılıp büyütülebilir.
-• Fotoğraflar gönderilmeden önce kalite korunarak küçültülür; daha az internet harcanır.
-• Görüntülü aramada arka plan bulanıklaştırma çalışır (yıldıza dokun). Bağlanınca karşı taraf tam ekran, kendi görüntün küçük pencerede; kontroller alttaki ince çizgiden açılır. Görüntülü arama daha az internet harcar.
-• Temalar sadeleşti: tema listesinde "Aydınlık Temalar" (Leylak) ve "Karanlık Temalar" (siyah zeminli; Love koyu bordo, Turuncu yeni tonunda) başlıkları var. "Özel renk" için renk kodu ve Karanlık / Aydınlık seçimi. Kaldırılan bir temayı kullanıyorsan en yakın temaya otomatik geçilir. "✓✓ Okundu" her temada belirgin.
-• Ders notlarına PDF, Word, Excel, PowerPoint ve metin belgeleri eklenebilir; PDF uygulama içinde açılır.
-• Uygulama, son kullanılan uygulamalar ekranında artık iki ayrı kart olarak görünmez.
+• Web paneldeki "Uygulamaya geç" butonu uygulamayı artık doğrudan açar.
+• Temalar: Turuncu daha yumuşak ve okunur; Aşk teması Ay ışığı düzeninde koyu kan kırmızısı. Karanlık temalarda yazılar beyaz, aydınlıkta siyah; gönder oku da yazı renginde.
+• Özel temalar adıyla kaydedilir ve tema menüsünde görünür; kalemle düzenlenir veya silinir. Renk, kodla veya görsel renk seçiciyle seçilir.
+• Kişi ayrıntılarında "Cevapsız aramaları sohbete yaz" seçeneği: açılmayan aramalar sohbete "Cevapsız arama" olarak yazılır.
+• Haber menüsü açıkken sol üstteki geri okuyla kapatılabilir.
+• Ders notlarında görseller galeriye kaydedilir, belgeler telefona indirilir, bağlantılar tek dokunuşla kopyalanır.
+• Sohbete video gönderimi daha hızlı ve akıcı; yükleme sürerken mesajlar beklemeden gider.
+Build code: 2140

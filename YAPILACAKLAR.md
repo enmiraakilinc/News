@@ -7,24 +7,33 @@ Guncel 1.18.8+2139 APK derlendi (`artifacts/releases/1.18.8/`, SHA-256 9a83228a.
 imza dogrulandi). Commit/push yapildi (onayli, 7 Aralik 2026, `origin main`; APK'lar commit'e
 girmedi). Sunucu kurali (`server/src/write_policy.mjs`) yayinlandi (onayli, 7 Aralik 2026 21:00).
 GitHub release `v1.18.8` acildi (onayli, 7 Aralik 2026; universal + arm64 APK).
-Uygulama ici guncelleme kaydi ve bildirimi onay bekliyor.
-Sonrasinda gelen istekler (Uygulamaya gec, temalar, panel Reddet/Sil, menu, cevapsiz arama,
-ders notu indirme) kodda; yeni surum icin APK ve yayin adimlari ayri onay bekliyor.
+1.18.9+2140 tamamen yayinlandi (7 Aralik 2026): APK, commit/push, sunucu+panel deploy, GitHub
+release `v1.18.9`, uygulama ici guncelleme kaydi ve bildirimi. 1.18.8 icin ayri guncelleme
+bildirimi yapilmadi; kullanicilar dogrudan 1.18.9'a gecer. Telefonda deneme bekliyor.
 
 Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
 "Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 5).
 
 ## Aktif isler
 
-### Sonraki surum 1.18.9+2140 - kodda (Flutter 327/327, analiz temiz, Kotlin OK, sunucu 88/88)
+### 1.18.9+2140 - yayinlandi (Flutter 327/327, analiz temiz, Kotlin OK, sunucu 88/88)
 - [x] APK derlendi (onayli, 7 Aralik 2026): `artifacts/releases/1.18.9/`, 47096251 bayt,
   SHA-256 ba80f1e6...dc2f9b745, imza sertifikasi dogrulandi (c9419e64...), versionCode 2140,
   arm64 + x86_64. arm64 dosyasi universal ile ayni. Telefonda henuz denenmedi.
 - [x] Commit/push yapildi (onayli, 7 Aralik 2026): `08ca0a5`, `origin main`; APK'lar commit'e
   girmedi.
 - [x] Sunucu + panel deploy yapildi (onayli, 7 Aralik 2026; ayrinti: "Web panel sifre sifirlama").
-- [ ] GitHub release `v1.18.9` ve uygulama ici guncelleme kaydi/bildirimi: her biri ayri onay
-  bekliyor. Yerelde commitlenmemis: `YAPILACAKLAR.md`, `tools/server/deploy_password_reset_actions.py`.
+- [x] Deploy kaydi ve betigi commit/push (onayli): `c175631`, `origin main`.
+- [x] GitHub release `v1.18.9` acildi (onayli, 7 Aralik 2026): hedef `c175631`, universal + arm64
+  APK (47096251 bayt, SHA-256 ba80f1e6...dc2f9b745, GitHub ozetiyle ayni), notlar
+  `docs/releases/NEXT_PUBLIC_NOTES.txt` ("Build code: 2140").
+- [x] Uygulama ici guncelleme kaydi ve bildirimi (onayli, 7 Aralik 2026): `stage_vps.py --version
+  1.18.9` (sunucuya aktarilan APK ozeti ayni) ve `publish_primary.py --version 1.18.9`. Firestore ve
+  Postgres `config/private_app_version` = 1.18.9 / 2140 (SHA-256 ba80f1e6...), sunucuda
+  `active.json` = 1.18.9 (rollback yok), 19 uyenin guncelleme erisimi korundu, guncelleme
+  bildirimi gonderildi. GitHub `v1.18.9` "latest". `neural-api` active. Yedek:
+  `private/backups/primary-release-before-1.18.9.json`. 1.18.8 icin ayri kayit/bildirim yapilmadi;
+  1.18.9 onun yerine gecti.
 "Uygulamaya gec" uygulamayi acmiyor (yeni istek):
 - [x] Kok sebep: uygulama ici tarayici (WebView) `intent://...;scheme=neuralscope` baglantisini
   disari veremeyince yedek sayfayi (`#uygulama-acilamadi`) kendi icinde aciyordu: "Uygulama
@@ -87,7 +96,7 @@ Sohbete video yukleme hizi (yeni istek):
   Veri miktari degismedi.
 - 720p sikistirma ve base64'suz (ikili) yukleme: karar geregi beklemede ("Bekletilen").
 
-### 1.18.8 (APK, commit/push, sunucu kurali, GitHub release yapildi; guncelleme kaydi/bildirimi onay bekliyor)
+### 1.18.8 (APK, commit/push, sunucu kurali, GitHub release yapildi; uygulama ici guncelleme 1.18.9 ile yapildi)
 Son kullanilanlarda tek kart (yeni istek):
 - [x] Kok sebep: web paneldeki "Uygulamaya gec" (`neuralscope://open`) tarayicidan acilinca
   MainActivity (singleTop) tarayicinin gorevi icinde ikinci bir kopya olarak basliyordu; son
