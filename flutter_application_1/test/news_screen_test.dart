@@ -62,7 +62,7 @@ void main() {
       );
       expect(
         ChatThemes.theme('orange').colorScheme.primary,
-        const Color(0xffd9855d),
+        const Color(0xffff7f3f),
       );
     },
   );

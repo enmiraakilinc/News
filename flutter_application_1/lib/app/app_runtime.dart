@@ -211,7 +211,7 @@ const List<String> kNotEmojileri = [
 /// Bildirim eklentisini başlatır (hem ön planda hem arka plan izolatında çağrılır).
 Future<void> initializeLocalNotifications() async {
   const AndroidInitializationSettings androidInit =
-      AndroidInitializationSettings('@mipmap/ic_neural');
+      AndroidInitializationSettings('@drawable/ic_stat_neural');
   const InitializationSettings settings = InitializationSettings(
     android: androidInit,
   );

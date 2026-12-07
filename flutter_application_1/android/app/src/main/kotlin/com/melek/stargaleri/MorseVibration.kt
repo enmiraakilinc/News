@@ -2,9 +2,11 @@ package com.melek.stargaleri
 
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -34,15 +36,30 @@ object MorseVibration {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
+        // Kok sebep (titresim gelmiyordu): kullanim turu verilmeyen titresimi Android,
+        // uygulama arka plandayken (FCM servisi) sessizce yok sayar ("process is
+        // background"). Bildirim turu arka planda izinlidir; telefonun bildirim
+        // titresimi ayarina ve Rahatsiz Etmeyin moduna da uyar.
+        @Suppress("DEPRECATION")
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (vibrator.hasAmplitudeControl()) {
-                vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            val effect = if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(timings, amplitudes, -1)
             } else {
-                vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
+                VibrationEffect.createWaveform(timings, -1)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, attributes)
             }
         } else {
             @Suppress("DEPRECATION")
-            vibrator.vibrate(timings, -1)
+            vibrator.vibrate(timings, -1, attributes)
         }
     }
 

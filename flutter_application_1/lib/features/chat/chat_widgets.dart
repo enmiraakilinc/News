@@ -2,6 +2,7 @@
 import '../media/media_expiry_dialog.dart';
 import '../media/media_expiry_scope.dart';
 import 'conversation_style.dart';
+import 'delivery_status.dart';
 import '../media/chat_media.dart';
 import 'message_selection.dart';
 import 'dart:async';
@@ -351,13 +352,36 @@ class MessageBubble extends StatelessWidget {
                     color: foreground.withValues(alpha: .75),
                   ),
                   if (starred) const Icon(Icons.star, size: 14),
-                  Text(
-                    '$time${status == null ? '' : '  ${status!}'}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: foreground.withValues(alpha: .75),
+                  if (chatStatusIsRead(status))
+                    Text.rich(
+                      TextSpan(
+                        text: '$time  ',
+                        children: [
+                          TextSpan(
+                            text: chatReadLabel,
+                            style: TextStyle(
+                              color: colors.read,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          TextSpan(
+                            text: status!.substring(chatReadLabel.length),
+                          ),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: foreground.withValues(alpha: .75),
+                      ),
+                    )
+                  else
+                    Text(
+                      '$time${status == null ? '' : '  ${status!}'}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: foreground.withValues(alpha: .75),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -971,8 +995,9 @@ class _ChatComposerState extends State<ChatComposer>
         sendWithId ?? (text, date, _) => legacySend(text, date);
     final delivery = _TextDelivery(text, _scheduled, messageId, send);
     _text.clear();
-    setState(() => _scheduled = null);
-    widget.onCancelReply?.call();
+    if (_scheduled != null) setState(() => _scheduled = null);
+    // Yanit yoksa ust ekran bosuna yeniden kurulmaz (gonderirken takilma).
+    if (widget.replyPreview != null) widget.onCancelReply?.call();
     await _deliverText(delivery);
   }
 
@@ -986,241 +1011,236 @@ class _ChatComposerState extends State<ChatComposer>
         delivery.messageId,
       );
       if (!mounted) return;
-      setState(() => _failedTexts.remove(delivery));
+      // Tek yeniden kurulum: basarili gonderimde liste ve durum birlikte guncellenir.
+      setState(() {
+        _failedTexts.remove(delivery);
+        delivery.retrying = false;
+      });
     } catch (_) {
       if (mounted) {
         setState(() {
           if (!_failedTexts.contains(delivery)) _failedTexts.add(delivery);
+          delivery.retrying = false;
         });
       }
     } finally {
-      if (mounted) setState(() => delivery.retrying = false);
+      delivery.retrying = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(
-          top: false,
-          bottom: keyboard == 0,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_mediaStatus != null) Text(_mediaStatus!),
-                if (!_downloadable)
-                  Text(
-                    'Fotoğraf ve videolar indirilemez gönderiliyor',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                if (_failedTexts.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 100),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final delivery in _failedTexts)
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.error_outline),
-                            title: const Text('Gönderilemedi'),
-                            subtitle: Text(
-                              messagePreview(delivery.text),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: TextButton(
-                              onPressed: delivery.retrying
-                                  ? null
-                                  : () => _deliverText(delivery),
-                              child: Text(
-                                delivery.retrying
-                                    ? 'Bekleniyor…'
-                                    : 'Tekrar gönder',
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                if (widget.replyPreview != null)
-                  Row(
-                    children: [
-                      const Icon(Icons.reply, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          messagePreview(widget.replyPreview!),
-                          maxLines: 2,
+    // Klavye animasyonunda her karede yalnizca _KeyboardInset yeniden kurulur;
+    // yazma kutusunun geri kalani ayni kalir (takilma hissini azaltir).
+    return _KeyboardInset(
+      color: Theme.of(context).colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_mediaStatus != null) Text(_mediaStatus!),
+            if (!_downloadable)
+              Text(
+                'Fotoğraf ve videolar indirilemez gönderiliyor',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            if (_failedTexts.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 100),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final delivery in _failedTexts)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.error_outline),
+                        title: const Text('Gönderilemedi'),
+                        subtitle: Text(
+                          messagePreview(delivery.text),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      IconButton(
-                        onPressed: widget.onCancelReply,
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Yanıtı kaldır',
-                      ),
-                    ],
-                  ),
-                if (widget.coupleId != null && _scheduled != null)
-                  Row(
-                    children: [
-                      const Icon(Icons.schedule, size: 16),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Açılış: ${_scheduled!.day}.${_scheduled!.month}.${_scheduled!.year} ${_scheduled!.hour.toString().padLeft(2, '0')}:${_scheduled!.minute.toString().padLeft(2, '0')}',
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _sending
-                            ? null
-                            : () => setState(() => _scheduled = null),
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Şimdi gönder',
-                      ),
-                    ],
-                  ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (widget.coupleId != null)
-                      IconButton(
-                        onPressed: _sending ? null : _schedule,
-                        icon: const Icon(Icons.schedule_outlined),
-                        tooltip: 'Geleceğe gönder',
-                      ),
-                    Expanded(
-                      child: TextField(
-                        focusNode: _focus,
-                        controller: _text,
-                        onChanged: _onTextChanged,
-                        minLines: 1,
-                        maxLines: MediaQuery.viewInsetsOf(context).bottom > 0
-                            ? 3
-                            : 5,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: const TextStyle(fontSize: 15),
-                        decoration: InputDecoration(
-                          hintText: 'Mesajını yaz…',
-                          hintMaxLines: 1,
-                          hintStyle: const TextStyle(fontSize: 14),
-                          isDense: true,
-                          filled: true,
-                          fillColor: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerLowest,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide.none,
+                        trailing: TextButton(
+                          onPressed: delivery.retrying
+                              ? null
+                              : () => _deliverText(delivery),
+                          child: Text(
+                            delivery.retrying ? 'Bekleniyor…' : 'Tekrar gönder',
                           ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      onPressed: _sending ? null : _attach,
-                      icon: const Icon(Icons.attach_file),
-                      tooltip: 'Dosya gönder',
-                    ),
-                    PopupMenuButton<String>(
-                      requestFocus: false,
-                      onOpened: _hideComposerKeyboard,
-                      onCanceled: () => _focus.canRequestFocus = true,
-                      enabled: !_sending,
-                      tooltip: 'Fotoğraf, video veya konum',
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      onSelected: _selectMedia,
-                      itemBuilder: (_) => [
-                        CheckedPopupMenuItem(
-                          value: 'downloadable',
-                          checked: _downloadable,
-                          child: const Text('İndirilebilir'),
-                        ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: 'voice',
-                          child: ConversationMenuLabel(
-                            icon: Icons.mic_none_rounded,
-                            label: 'Sesli mesaj kaydet',
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'photo',
-                          child: ConversationMenuLabel(
-                            icon: Icons.photo_camera_outlined,
-                            label: 'Fotoğraf çek',
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'video',
-                          child: ConversationMenuLabel(
-                            icon: Icons.videocam_outlined,
-                            label: 'Video çek',
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'galleryPhoto',
-                          child: ConversationMenuLabel(
-                            icon: Icons.photo_library_outlined,
-                            label: 'Galeriden fotoğraf seç',
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'galleryVideo',
-                          child: ConversationMenuLabel(
-                            icon: Icons.video_library_outlined,
-                            label: 'Galeriden video seç',
-                          ),
-                        ),
-                        if (widget.onShareLocation != null)
-                          const PopupMenuItem(
-                            value: 'location',
-                            child: ConversationMenuLabel(
-                              icon: Icons.location_on_outlined,
-                              label: 'Konum paylaş · 1 saat',
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 2),
-                    ConversationPressFeedback(
-                      child: IconButton.filled(
-                        onPressed: _sending ? null : _send,
-                        tooltip: 'Gönder',
-                        style: IconButton.styleFrom(
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.onPrimaryContainer,
-                        ),
-                        icon: _sending
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.send_rounded),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+            if (widget.replyPreview != null)
+              Row(
+                children: [
+                  const Icon(Icons.reply, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      messagePreview(widget.replyPreview!),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: widget.onCancelReply,
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Yanıtı kaldır',
+                  ),
+                ],
+              ),
+            if (widget.coupleId != null && _scheduled != null)
+              Row(
+                children: [
+                  const Icon(Icons.schedule, size: 16),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Açılış: ${_scheduled!.day}.${_scheduled!.month}.${_scheduled!.year} ${_scheduled!.hour.toString().padLeft(2, '0')}:${_scheduled!.minute.toString().padLeft(2, '0')}',
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _sending
+                        ? null
+                        : () => setState(() => _scheduled = null),
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Şimdi gönder',
+                  ),
+                ],
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (widget.coupleId != null)
+                  IconButton(
+                    onPressed: _sending ? null : _schedule,
+                    icon: const Icon(Icons.schedule_outlined),
+                    tooltip: 'Geleceğe gönder',
+                  ),
+                Expanded(
+                  child: _KeyboardOpenBuilder(
+                    builder: (context, keyboardOpen) => TextField(
+                      focusNode: _focus,
+                      controller: _text,
+                      onChanged: _onTextChanged,
+                      minLines: 1,
+                      maxLines: keyboardOpen ? 3 : 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: const TextStyle(fontSize: 15),
+                      decoration: InputDecoration(
+                        hintText: 'Mesajını yaz…',
+                        hintMaxLines: 1,
+                        hintStyle: const TextStyle(fontSize: 14),
+                        isDense: true,
+                        filled: true,
+                        fillColor: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerLowest,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _sending ? null : _attach,
+                  icon: const Icon(Icons.attach_file),
+                  tooltip: 'Dosya gönder',
+                ),
+                PopupMenuButton<String>(
+                  requestFocus: false,
+                  onOpened: _hideComposerKeyboard,
+                  onCanceled: () => _focus.canRequestFocus = true,
+                  enabled: !_sending,
+                  tooltip: 'Fotoğraf, video veya konum',
+                  icon: const Icon(Icons.camera_alt_outlined),
+                  onSelected: _selectMedia,
+                  itemBuilder: (_) => [
+                    CheckedPopupMenuItem(
+                      value: 'downloadable',
+                      checked: _downloadable,
+                      child: const Text('İndirilebilir'),
+                    ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'voice',
+                      child: ConversationMenuLabel(
+                        icon: Icons.mic_none_rounded,
+                        label: 'Sesli mesaj kaydet',
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'photo',
+                      child: ConversationMenuLabel(
+                        icon: Icons.photo_camera_outlined,
+                        label: 'Fotoğraf çek',
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'video',
+                      child: ConversationMenuLabel(
+                        icon: Icons.videocam_outlined,
+                        label: 'Video çek',
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'galleryPhoto',
+                      child: ConversationMenuLabel(
+                        icon: Icons.photo_library_outlined,
+                        label: 'Galeriden fotoğraf seç',
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'galleryVideo',
+                      child: ConversationMenuLabel(
+                        icon: Icons.video_library_outlined,
+                        label: 'Galeriden video seç',
+                      ),
+                    ),
+                    if (widget.onShareLocation != null)
+                      const PopupMenuItem(
+                        value: 'location',
+                        child: ConversationMenuLabel(
+                          icon: Icons.location_on_outlined,
+                          label: 'Konum paylaş · 1 saat',
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 2),
+                ConversationPressFeedback(
+                  child: IconButton.filled(
+                    onPressed: _sending ? null : _send,
+                    tooltip: 'Gönder',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
+                      foregroundColor: Theme.of(
+                        context,
+                      ).colorScheme.onPrimaryContainer,
+                    ),
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                  ),
                 ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -1290,5 +1310,48 @@ class _AttachmentPickerScreenState extends State<AttachmentPickerScreen> {
         ],
       ),
     ),
+  );
+}
+
+/// Klavye yuksekligi kadar bosluk birakir. Klavye animasyonunda yalnizca bu
+/// widget her karede yeniden kurulur; [child] ayni nesne kaldigi icin Flutter
+/// onu yeniden kurmaz. Klavyenin acik/kapali durumu yalnizca degistiginde
+/// [_KeyboardOpenBuilder] ile alt widget'lara iletilir.
+class _KeyboardInset extends StatelessWidget {
+  final Color color;
+  final Widget child;
+  const _KeyboardInset({required this.color, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ColoredBox(
+        color: color,
+        child: SafeArea(
+          top: false,
+          bottom: keyboard == 0,
+          child: _KeyboardOpen(open: keyboard > 0, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _KeyboardOpen extends InheritedWidget {
+  final bool open;
+  const _KeyboardOpen({required this.open, required super.child});
+  @override
+  bool updateShouldNotify(_KeyboardOpen oldWidget) => oldWidget.open != open;
+}
+
+class _KeyboardOpenBuilder extends StatelessWidget {
+  final Widget Function(BuildContext context, bool keyboardOpen) builder;
+  const _KeyboardOpenBuilder({required this.builder});
+  @override
+  Widget build(BuildContext context) => builder(
+    context,
+    context.dependOnInheritedWidgetOfExactType<_KeyboardOpen>()?.open ?? false,
   );
 }

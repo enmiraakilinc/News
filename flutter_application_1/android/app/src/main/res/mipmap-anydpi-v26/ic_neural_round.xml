@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8+: launcher hangi sekli (daire, kare, yuvarlatilmis) kullanirsa
+     kullansin icerik 66dp guvenli alanda kalir; koseler zemin rengiyle dolar. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_neural_background"/>
+    <foreground android:drawable="@mipmap/ic_neural_foreground"/>
+    <monochrome android:drawable="@drawable/ic_stat_neural_inset"/>
+</adaptive-icon>

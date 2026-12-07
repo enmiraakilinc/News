@@ -90,7 +90,7 @@ class VoiceMessageReceiver : BroadcastReceiver() {
         val decline = PendingIntent.getBroadcast(context, VoiceCallBridge.notificationId(id),
             Intent(context, VoiceCallDeclineReceiver::class.java).putExtra("callId",id).putExtra("uid",uid), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if(Build.VERSION.SDK_INT>=26) Notification.Builder(context,ringtoneChannel) else Notification.Builder(context)
-        builder.setSmallIcon(com.melek.stargaleri.R.mipmap.ic_neural)
+        builder.setSmallIcon(com.melek.stargaleri.R.drawable.ic_stat_neural)
             .setContentTitle(if(reminderEnabled)reminderText else callTitle)
             .setContentText(callBody).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
             .setPriority(Notification.PRIORITY_HIGH)
@@ -178,7 +178,7 @@ class VoiceOngoingService : Service() {
             manager.createNotificationChannel(channel)
         }
         val builder=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,"background_activity_v2")else Notification.Builder(this)
-        val notification=builder.setSmallIcon(R.mipmap.ic_neural)
+        val notification=builder.setSmallIcon(R.drawable.ic_stat_neural)
             .setVisibility(Notification.VISIBILITY_SECRET).setOngoing(true)
             .setPriority(Notification.PRIORITY_MIN).setOnlyAlertOnce(true)
             .build()

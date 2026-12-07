@@ -10,9 +10,15 @@ String? chatDeliveryStatus({
   if (pending) return 'Gönderiliyor…';
   if (!mine) return edited ? 'düzenlendi' : null;
   final state = read
-      ? '✓✓ Okundu'
+      ? chatReadLabel
       : delivered
       ? '✓✓ İletildi'
       : '✓ Gönderildi';
   return '$state${edited ? ' · düzenlendi' : ''}';
 }
+
+const chatReadLabel = '✓✓ Okundu';
+
+/// Durum yazısı "okundu" ile mi başlıyor? (Balonda ayrı renkle gösterilir.)
+bool chatStatusIsRead(String? status) =>
+    status != null && status.startsWith(chatReadLabel);

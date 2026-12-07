@@ -21,6 +21,8 @@ test('new immediate chat messages push only a generic event to recipient devices
  });
  assert.equal(sent[0].data.text,undefined);
  assert.equal(sent[0].android.priority,'HIGH');
+ // Telefon Doze/cevrimdisi kalsa bile bildirim 1 saat bekletilir (Worker izin listesiyle ayni).
+ assert.equal(sent[0].android.ttl,'3600s');
 });
 
 test('scheduled and non-chat documents do not send push notifications',async()=>{

@@ -815,6 +815,10 @@ class _ConversationScreenState extends State<ConversationScreen>
   // Son 200 mesaj acilir ve telefona yazilir: internetsiz de gorunur.
   int _messageLimit = 200;
   List<ChatMessage> _visibleMessages = [];
+  List<ChatMessage>? _derivedFor;
+  List<String> _photoMessages = const [];
+  Map<String, ChatMessage> _byId = const {};
+  int? _unreadDivider;
   final _listScroll = ScrollController();
   bool _showJumpDown = false;
   void _onListScroll() {
@@ -987,12 +991,20 @@ class _ConversationScreenState extends State<ConversationScreen>
         if (messages.isEmpty && !snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final photoMessages = [
-          for (final message in messages.reversed)
-            if (message.unlocked) message.text,
-        ];
-        final byId = {for (final message in messages) message.id: message};
-        final unreadDivider = unreadDividerIndex(messages);
+        // Klavye/yazma kutusu yuzunden yeniden cizimde ayni liste icin
+        // bu hesaplar tekrarlanmaz; yalnizca yeni mesaj listesi gelince yapilir.
+        if (!identical(messages, _derivedFor)) {
+          _derivedFor = messages;
+          _photoMessages = [
+            for (final message in messages.reversed)
+              if (message.unlocked) message.text,
+          ];
+          _byId = {for (final message in messages) message.id: message};
+          _unreadDivider = unreadDividerIndex(messages);
+        }
+        final photoMessages = _photoMessages;
+        final byId = _byId;
+        final unreadDivider = _unreadDivider;
         final hasMoreMessages = messages.length >= _messageLimit;
         if (messages.isEmpty) {
           return const Center(child: Text('İlk mesajını aşağıdan gönder.'));
@@ -1044,7 +1056,9 @@ class _ConversationScreenState extends State<ConversationScreen>
                   );
                 }
                 final message = messages[messageIndex];
-                if (message.unlocked) {
+                if (message.unlocked &&
+                    !message.mine &&
+                    !message.readBy.contains(CoupleService.uid)) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _read(message);
                   });

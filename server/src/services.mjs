@@ -110,7 +110,7 @@ export class Services {
    const results=await Promise.allSettled(batch.map(target=>this.push({
     token:target.token,
     data:{type:'chat',recipientUid:target.recipientUid,chatId:target.chatId,messageId:target.messageId,eventId:requestId+'_'+target.messageId},
-    android:{priority:'HIGH',ttl:'60s'},
+    android:{priority:'HIGH',ttl:'3600s'},
    })));
    results.forEach((result,i)=>{
     if(result.status!=='rejected'&&result.value)return;

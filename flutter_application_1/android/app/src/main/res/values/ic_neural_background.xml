@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Uyarlanabilir simgenin zemin rengi (assets/icon.png kenar rengi). -->
+    <color name="ic_neural_background">#0C1726</color>
+    <!-- Bildirim ikonunun vurgu rengi (simgedeki turkuaz). -->
+    <color name="notification_accent">#2BB7D9</color>
+</resources>

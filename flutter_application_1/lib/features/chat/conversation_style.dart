@@ -19,6 +19,44 @@ class ConversationColors {
       : panel;
   Color get onReceived => scheme.onSurface;
   Color get line => scheme.outlineVariant.withValues(alpha: .45);
+
+  /// "✓✓ Okundu" rengi (WhatsApp mavisi gibi). Gönderilen balon koyuysa açık,
+  /// açıksa koyu mavi denenir; yeterince okunmazsa (önce 4.5, sonra 3 kontrast aranır) daha uç mavi
+  /// tona geçilir, o da olmazsa balon yazı rengi kullanılır.
+  Color get read => readColorOn(sent, fallback: onSent);
+
+  /// Hepsi mavi tonlari (WhatsApp hissi); zemine gore en okunur olani secilir.
+  static const readCandidates = [
+    Color(0xff7fd4ff), // acik mavi: koyu zemin
+    Color(0xff0a63b8), // koyu mavi: acik zemin
+    Color(0xff003a75), // lacivert: orta tonlu acik zemin
+    Color(0xffd2efff), // buz mavisi: orta tonlu koyu zemin
+  ];
+
+  static double contrast(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+  }
+
+  static Color readColorOn(Color background, {required Color fallback}) {
+    final dark = background.computeLuminance() < .18;
+    final preferred = dark
+        ? [readCandidates[0], readCandidates[3]]
+        : [readCandidates[1], readCandidates[2]];
+    // Yazi kucuk (10 pt): once 4.5, yoksa 3 kontrast saglayan ilk mavi.
+    for (final minimum in [4.5, 3.0]) {
+      for (final candidate in preferred) {
+        if (contrast(candidate, background) >= minimum) return candidate;
+      }
+    }
+    var best = readCandidates.first;
+    for (final candidate in readCandidates) {
+      if (contrast(candidate, background) > contrast(best, background)) {
+        best = candidate;
+      }
+    }
+    return contrast(best, background) >= 3 ? best : fallback;
+  }
 }
 
 class ConversationAction {

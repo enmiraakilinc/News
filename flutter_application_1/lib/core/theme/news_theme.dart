@@ -5,7 +5,7 @@ import 'chat_theme.dart';
 
 /// Public appearance preference stays independent from the private area.
 class NewsThemes {
-  static final selected = ValueNotifier<String>('dark');
+  static final selected = ThemeSelection('dark');
   static Future<void>? _loading;
   static ThemeData get current => ChatThemes.theme(selected.value);
   static Future<void> load() => _loading ??= () async {
@@ -38,9 +38,16 @@ Future<void> showNewsThemePicker(BuildContext context) => showDialog<void>(
     children: [
       for (final entry in ChatThemes.names.entries)
         SimpleDialogOption(
-          onPressed: () {
-            NewsThemes.choose(entry.key);
+          onPressed: () async {
             Navigator.pop(ctx);
+            if (entry.key == 'custom') {
+              final color = await showCustomColorDialog(context);
+              if (color == null) return;
+              await ChatThemes.chooseCustomColor(color);
+            }
+            await NewsThemes.choose(entry.key);
+            // Özel renk zaten seçiliyse yalnızca renk değişti; yine de yenilenir.
+            NewsThemes.selected.refresh();
           },
           child: Text(
             '${NewsThemes.selected.value == entry.key ? '✓ ' : ''}${entry.value}',

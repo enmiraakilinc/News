@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.RemoteMessage
 import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService
 
@@ -26,13 +27,14 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Hiz: bildirim once gosterilir; varis zamani kaydi (yalnizca teshis) sonra yazilir.
+        if (message.data["type"] == "chat") showChatNotification(message)
         rememberChatPushReceipt(message)
         val receiver = when (message.data["type"]) {
             "wake" -> WakeMessageReceiver::class.java
             "voice_call", "voice_call_end" -> VoiceMessageReceiver::class.java
             else -> null
         }
-        if (message.data["type"] == "chat") showChatNotification(message)
         if (receiver != null) {
             val wake = Intent(this, receiver)
             message.data.forEach { (key, value) -> wake.putExtra(key, value) }
@@ -100,13 +102,16 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             // v2 "varsayilan" onemdeydi: ustte acilmiyor, bazi telefonlarda sessizce
             // listeye dusuyordu. Kanal onemi sonradan degistirilemedigi icin yeni kanal.
-            manager.deleteNotificationChannel("chat_messages_v2")
-            manager.createNotificationChannel(
-                NotificationChannel("chat_messages_v3", "Mesajlar", NotificationManager.IMPORTANCE_HIGH).apply {
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 250, 150, 250)
-                }
-            )
+            // Kanal yalnizca yoksa kurulur; her mesajda silip kurmak gereksiz is yapiyordu.
+            if (manager.getNotificationChannel("chat_messages_v3") == null) {
+                manager.deleteNotificationChannel("chat_messages_v2")
+                manager.createNotificationChannel(
+                    NotificationChannel("chat_messages_v3", "Mesajlar", NotificationManager.IMPORTANCE_HIGH).apply {
+                        enableVibration(true)
+                        vibrationPattern = longArrayOf(0, 250, 150, 250)
+                    }
+                )
+            }
         }
 
         val customText = preferences.getString("flutter.tmpl_chat_messages", null)?.trim()
@@ -120,7 +125,8 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, "chat_messages_v3")
-            .setSmallIcon(R.mipmap.ic_neural)
+            .setSmallIcon(R.drawable.ic_stat_neural)
+            .setColor(ContextCompat.getColor(this, R.color.notification_accent))
             .setContentTitle("Yeni mesaj")
             .setContentText(body)
             .setContentIntent(openApp)

@@ -1,6 +1,6 @@
 # Yapilacaklar
 
-Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonrasi isler eklendi).
+Son guncelleme: 7 Aralik 2026 (1.18.7+2138: Worker ve sunucu deploy edildi, kod `main` dalina gonderildi; APK onay bekliyor).
 
 ## Tamamlananlar (1.18.2)
 
@@ -21,6 +21,150 @@ Son guncelleme: 6 Aralik 2026 (surum 1.18.2+2133 yayinlandi; telefon testi sonra
 - [x] Yedek env dosyasi silindi.
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
+
+## 1.18.7+2138 hazirligi - kodda (Flutter 292/292, analiz temiz, sunucu 86/86, Worker 19/19)
+
+Worker ve sunucu deploy edildi (7 Aralik 18:20). Kod commit edilip `origin main` dalina gonderildi.
+APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
+
+### Commit/push (7 Aralik 2026) - yapildi
+- [x] Surum `1.18.6+2137` -> `1.18.7+2138` (`pubspec.yaml`).
+- [x] Kullaniciya gosterilecek notlar `docs/releases/NEXT_PUBLIC_NOTES.txt` icinde (yayin araci
+  GitHub ve uygulama guncelleme ekraninda bu metni kullanir). Admin panel degisiklikleri yalnizca
+  yoneticiyi ilgilendirdigi icin genel notlara yazilmadi.
+- [x] Commit'e onceki oturumdaki simge, bildirim ikonu, titresim ve bildirim hizi isleri de girdi
+  (daha once commit edilmemislerdi).
+- [ ] Sonraki adim (onayla): APK. JDK 21 ile (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk`), imzali ARM64,
+  `--dart-define=NEURAL_POSTGRES_PRIMARY=true`; sonra GitHub release `v1.18.7` ve sunucu yayini.
+
+### Deploy (7 Aralik 2026) - yapildi ve dogrulandi
+- [x] Once canli Worker ayarlari okundu: degiskenler, Durable Object, cron ve uyumluluk tarihi
+  `wrangler.toml` ile ayni. `wrangler deploy` -> surum `e11d7d33-04ec-4804-9d99-0015fab2a195`.
+  Canli kodda `["45s", "60s", "3600s"]` var; 3 gizli anahtar (GITHUB_RELEASE_TOKEN,
+  NEURAL_PUSH_SECRET, SERVICE_ACCOUNT_JSON) duruyor; `/internal/push` GET -> 405 (beklenen).
+- [x] Sunucu: `python3 tools/server/deploy_admin_panel_bans.py`. Once veritabani yedegi
+  (`neural-backup`) alindi, eski dosyalar `/var/lib/neural-backups/admin-panel-bans-before-20261207182032`
+  altina kopyalandi. Deploy oncesi sunucudaki dosyalarin son commit ile ayni oldugu kontrol edildi.
+  Gonderilenler: `server/src/{main,admin_session,admin_accounts,services}.mjs`,
+  `admin-panel/{index.html,panel.css,panel.js,app-link.js}`, SQL 016 (iki yeni tablo, bos).
+- [x] Dogrulama: 8 dosyanin SHA-256 ozeti yerelle ayni; `neural-api` active, yeniden baslama 0,
+  kayitta hata yok. Disaridan: `/v1/capabilities` 200, `/admin/` 200 (yeni bolumler var),
+  `/admin/app-link.js` 200, oturumsuz `/admin/api/{session,bans,password,accounts/ban}` -> 401,
+  `/admin/logout` cerezi `Max-Age=0` ile siliyor.
+- [ ] Deploy sonrasi uygulamadan henuz istek gelmedi; uygulamanin normal calismasi (engel kontrolu
+  eklenen giris dogrulamasi) telefonda bir kez acilarak gorulmeli.
+- [ ] Panel ilk giris: hala `NEURAL_PANEL_PASS`. Panelden sifre degistirince yalnizca yeni sifre gecer.
+- Not: `neural-sync` deploy oncesinde de `inactive` idi; dokunulmadi. Sunucudaki kullanilmayan
+  `src/admin.mjs` karar geregi birakildi.
+- Geri alma gerekirse: yedek klasordeki dosyalar ayni yerlere kopyalanip `neural-api` yeniden
+  baslatilir; Worker icin Cloudflare'de onceki surume donulur.
+
+### Salt-okunur kontroller (sunucu ve Cloudflare'de hicbir sey degismedi)
+- [x] Canli Worker (`neural-wakeup`, son yukleme 1 Aralik) indirildi: 9 dosyanin 8'i depoyla ayni.
+  Yalnizca `internal_push.mjs` farkli ve canli surum daha yeniydi (hata kodlari, kayitlar,
+  FCM "cihaz kayitli degil" -> 410). Depodaki eski surum deploy edilseydi sunucunun olu cihaz
+  temizligi (`services.mjs` 410 bekler) bozulurdu.
+- [x] Sunucudaki `/opt/neural/server/src` dosyalari SHA-256 ile karsilastirildi: `services.mjs`
+  dahil 20 dosya depoyla birebir ayni. Fark: sunucuda depoda olmayan `src/admin.mjs`
+  (15 Kasim, 271 satir) var; hicbir dosya onu yuklemiyor (artik dosya). Silinmedi; silmek icin
+  ayrica karar gerekir.
+- [x] Veritabaninda eski engelleme yapisi bulundu: `neural.admin_apply('ban')` ve `admin_banned()`
+  (`accountBans/` belgeleri). Ne uygulama ne sunucu kullaniyor, 0 kayit var. Dokunulmadi.
+
+### Worker ve sohbet bildirim omru (TTL)
+- [x] Canli `internal_push.mjs` depoya alindi; izin listesine `'3600s'` eklendi
+  (`45s`, `60s`, `3600s`; daha uzunu 400 ile reddedilir).
+- [x] `server/src/services.mjs`: yalnizca sohbet push'u `ttl: '3600s'`. Arama ve uyandirma `60s` kaldi.
+- [x] Testler: Worker'a 3600s kabul / 7200s red ve UNREGISTERED -> 410 testi; sunucuya sohbet TTL testi.
+- [x] Deploy sirasi uygulandi: once Worker, sonra sunucu.
+
+### Web admin panel
+- [x] Sifre degistirme: mevcut sifre + yeni sifre (en az 10 karakter, iki kez). Yeni sifrenin scrypt
+  ozeti `neural.admin_panel_auth` tablosuna yazilir (duz sifre saklanmaz). Degisince butun panel
+  oturumlari kapanir; giris yalnizca yeni sifreyle olur, `NEURAL_PANEL_PASS` artik giris icin gecmez.
+- [x] Her giriste sifre: cerez artik tarayici oturumu cerezi (en fazla 2 saat). Ayrica her yeni
+  sekme/acilista panel eski oturumu kapatip sifre ister; ayni sekmede sayfa yenilemek oturumu korur.
+  Cikista cerez silinir.
+- [x] Engelleme: hesaplarda "Engelle" (istege bagli sebep), "Engellenen Hesaplar" listesi ve
+  "Engeli kaldir". Engellenen hesap: sunucu API'si 401 doner, Firebase hesabi devre disi kalir ve
+  acik oturum anahtarlari iptal edilir. Veriler silinmez. Yonetici hesabi engellenemez.
+  Yeni tablo `neural.banned_accounts` (`server/sql/016_admin_panel_auth_and_bans.sql`; sunucu
+  ilk kullanimda kendisi de olusturur).
+- [x] Telefona uyum: 900px altinda tablolar karta donusur, yana kaydirma yok. Firefox ile 390px ve
+  1000/1200px genislikte ekran goruntusu alinarak kontrol edildi.
+- [ ] Telefonda: panel girisi, sifre degistirme, engelle/kaldir, engellenen hesapla uygulama.
+
+### Uygulamaya gec butonu
+- [x] Bulgu: sunucuda herkese acik tek web sayfasi admin paneli; ayri bir "web menusu" sayfasi yok.
+  Buton admin paneline eklendi (`admin-panel/app-link.js`, tekrar kullanilabilir).
+- [x] Android: `neuralscope://open` baglantisi eklendi (AndroidManifest, uygulamayi yalnizca acar,
+  veri tasimaz; Flutter'a rota iletilmez). Chrome'da `intent://` adresi kullanilir; uygulama yoksa
+  sayfa "Uygulama acilamadi ... Son surum" bilgisini gosterir. Masaustu/iPhone'da acma denenmez,
+  aciklama gosterilir. Bos ekranda kalinmaz.
+- [x] Manifest birlestirme JDK 21 ile dogrulandi. Not: sistemdeki varsayilan JDK 27 ile Gradle
+  calismiyor ("27.0.1.1" hatasi); APK icin `JAVA_HOME=/usr/lib/jvm/java-21-openjdk` kullanilmali.
+- [ ] Buton yalnizca 1.18.7 APK'si yuklu telefonda uygulamayi acar (eski surumde bilgi mesaji cikar).
+- [x] Karar: ayri harici site yok; admin paneldeki buton yeterli.
+
+### Temalar ve okundu isareti
+- [x] Turuncu tema Instagram'in canli sicak turuncusuna yaklastirildi: vurgu `#FF7F3F`, gonderilen
+  balon `#C2410C` (beyaz yazi okunur). Eski soluk `#D9855D` kaldirildi.
+- [x] Soft temalar: Seftali, Nane, Leylak (acik zemin, ton soluklasmadan).
+- [x] Ozel renk: tema listesinde "Ozel renk" -> hex kodu (`#FF9A76`, `#F97`) veya hazir 6 soft renk;
+  gecersiz kodda "Uygula" kapali. Koyu renk secilirse koyu tema kurulur. Renk telefonda saklanir.
+  Sohbet ve haber tema secicisinde var.
+- [x] "Okundu": `✓✓ Okundu` WhatsApp gibi mavi ve kalin. Her temada gonderilen balona gore mavi tonu
+  secilir; butun temalarda kontrast en az 4.5 (testle denetleniyor). Gonderildi/Iletildi eski renkte.
+- [ ] Telefonda: turuncu ve soft temalar, ozel renk, okundu rengi.
+
+### Mesaj ekraninda klavye ve gonderme akiciligi
+- [x] Klavye animasyonunda her karede butun yazma kutusu yeniden kuruluyordu; artik yalnizca
+  klavye boslugunu veren kucuk parca kuruluyor (satir siniri yalnizca klavye acilip kapaninca degisir).
+- [x] Gonderirken yanit yokken bile butun sohbet ekrani yeniden kuruluyordu; kaldirildi.
+  Basarili gonderimde 3 yerine 1 yeniden kurulum.
+- [x] Mesaj listesi: fotograf listesi, mesaj haritasi ve "okunmamis" cizgisi yalnizca yeni mesaj
+  listesi gelince hesaplanir; okunmus/kendi mesajlar icin her cizimde okundu kaydi denenmez.
+- [ ] Olcum telefonsuz yapilamadi; telefonda klavye acma/kapama ve gonderme hissi denenmeli.
+
+## Simge, bildirim ikonu, mesaj bildirimi hizi - kodda (Flutter 285/285, analiz temiz, Kotlin + kaynak derlemesi OK)
+
+APK uretilmedi, sunucuya deploy yapilmadi (onay bekliyor). Ayrinti: `docs/APP_ICON.md`.
+- [x] Uygulama simgesi: eskiden yalnizca duz PNG vardi (uyarlanabilir simge yoktu, koseler beyaz).
+  Daire/damla seklinde launcher'lar resmi kucultup beyaz cerceveye koyuyor ya da kenari kesiyordu.
+  Simdi Android 8+ icin uyarlanabilir simge: koyu zemin + amblem ve "NEURALSCOPE" yazisi 66dp guvenli
+  alanin icinde (daire, kare, yuvarlatilmis kare onizlemeleriyle kontrol edildi). Android 13+ temali
+  simge icin tek renk katman. Android 7 icin seffaf koseli kare ve ayri yuvarlak simge
+  (`roundIcon` artik `ic_neural_round`). Uretim betigi: `tools/app_icon/make_launcher_icons.py`.
+- [x] Bildirim ikonu (kok sebep): kucuk ikon olarak renkli, tamamen opak kare simge
+  (`@mipmap/ic_neural`) veriliyordu. Android kucuk ikonu yalnizca saydamliktan cizdigi icin cubukta
+  bos/beyaz kare gibi gorunuyordu. Simdi tum bildirimler (mesaj, arama, Dart tarafi yerel bildirimler)
+  beyaz, saydam zeminli vektor `@drawable/ic_stat_neural` kullanir, vurgu rengi turkuaz.
+  FCM varsayilan ikon/renk ayari manifeste eklendi. Kanallar ve ayarlar degismedi.
+- [x] Mesaj hizi karsilastirmasi (HesapMakinesi yalnizca okundu): onlarda push `notification` yuklu
+  gidiyor, sistem uygulamayi hic baslatmadan gosteriyor; omur (ttl) varsayilan (4 hafta); Firebase
+  dogrudan FCM'e gonderiyor. Bizde: yalnizca veri (data-only) push, uygulamanin servisi baslayip
+  gosteriyor; `ttl` 60 sn (telefon 60 sn'den uzun Doze/cevrimdisi kalirsa bildirim hic gelmiyor);
+  her push sunucu -> Cloudflare Worker -> FCM ek atlamasi ve her push icin yeni Durable Object.
+  Sunucuda bekletme/zamanlayici/toplama YOK; push mesaj kaydedilir kaydedilmez gonderiliyor.
+- [x] Telefon tarafi hizlandirma (davranis degismeden): bildirim artik varis kaydindan once
+  gosteriliyor; "Mesajlar" kanali her mesajda silinip yeniden kurulmuyor, yalnizca yoksa kuruluyor.
+- [x] Sohbet `ttl` 60 sn -> 1 saat: kodda yapildi (1.18.7 bolumune bak). Deploy onay bekliyor.
+- [ ] Karar bekliyor (daha buyuk degisiklik): HesapMakinesi gibi `notification` yuklu push. Hizli ama
+  "sohbet aciksa gosterme", "sadece titresim" ve mesaj bildirimi anahtari telefonda uygulanamaz hale
+  gelir; bu kurallar sunucuya tasinmadan yapilmamali.
+- [ ] Not: mesaj bildirimi sabit numarayla (898) gosteriliyor; yeni mesaj oncekinin yerine geciyor.
+- [ ] Telefonda: simge (ana ekran, uygulama cekmecesi, temali simge), mesaj ve arama bildiriminde
+  cubuktaki ikon, mesaj bildiriminin gelis suresi.
+- [x] "Sadece titresim" calismiyor (kok sebep): titresim kullanim turu belirtilmeden caliniyordu.
+  Android, arka plandaki uygulamanin (mesaj push'u gelince calisan servis) boyle titresimini
+  sessizce yok sayar. Uygulama aciksa titriyor, kapali/arka plandaysa titremiyordu.
+  `MorseVibration.kt` artik "bildirim" turunde titresir (Android 13+ VibrationAttributes, eskilerde
+  AudioAttributes). Telefonun bildirim titresimi ayarina ve Rahatsiz Etmeyin moduna uyar. Kotlin OK.
+- [ ] Karar bekliyor: mesaj disi icerikler (mektup vb. arka plan kontrolu) Dart arka plan
+  isleminden `app/morse` kanalini cagiriyor; bu kanal yalnizca acik uygulamada (MainActivity) kayitli.
+  Arka planda kanal bulunamiyor, yedek `HapticFeedback` arka planda titretmiyor. Cozum: kanali tum
+  Flutter motorlarina kaydeden kucuk yerel eklenti (MainActivity'deki kayit oraya tasinir).
+- [ ] Telefonda: uygulama kapaliyken "Sadece titresim" acik, karsidan mesaj -> titremeli.
 
 ## Surum 1.18.6+2137 (2026-12-07)
 

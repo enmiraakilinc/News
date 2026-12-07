@@ -1,4 +1,7 @@
-• "Bu işlem için gerekli izin kapalı" hatası düzeltildi: sayaç, PIN değiştirme, gizli kelime, aramalar ve sohbet bildirimleri yeniden çalışır.
-• Bozulan ayar kaydı uygulama açılırken kendiliğinden onarılır; PIN ve ayarlar korunur.
-• Gerçek izin uyarılarında "Ayarlar" düğmesi izin sayfasını açar.
-• Sayfalar alttaki üç düğmeli menünün altında kalmaz.
+• Turuncu tema daha canlı ve sıcak bir tona geçti; Şeftali, Nane ve Leylak adlı yumuşak temalar eklendi.
+• Tema listesinde "Özel renk": renk kodunu (ör. #FF9A76) yazarak veya hazır renklerden seçerek kendi temanı oluşturabilirsin.
+• Okunan mesajlarda "✓✓ Okundu" artık her temada belirgin mavi renkte görünür.
+• Mesaj ekranında klavye açılıp kapanırken ve mesaj gönderirken takılmalar azaltıldı.
+• Mesaj bildirimleri, telefon bir süre çevrimdışı kalsa da bir saate kadar ulaşır.
+• Uygulama simgesi her telefonda düzgün görünür; bildirim çubuğunda artık boş kare yerine uygulama simgesi çıkar.
+• Uygulama kapalıyken de "Sadece titreşim" ayarı çalışır.

@@ -1,4 +1,4 @@
-<!-- Yönetim sayfasıdır. Şifre sıfırlama kayıtları, hesaplar ve sürüm geri alma burada durur. -->
+<!-- Yönetim sayfasıdır. Şifre sıfırlama kayıtları, hesaplar, engellenenler, panel şifresi ve sürüm geri alma burada durur. -->
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -10,11 +10,16 @@
 </head>
 <body>
   <main>
-    <h1>Yönetim</h1>
+    <header class="top">
+      <h1>Yönetim</h1>
+      <button type="button" class="secondary" data-open-app>Uygulamaya geç</button>
+    </header>
+    <p id="app-link-info" class="info" role="status" hidden></p>
     <p id="status" role="status"></p>
 
     <form id="login" hidden>
       <h2>Panele giriş</h2>
+      <p class="hint">Güvenlik için panel her açılışta şifre ister.</p>
       <label>Panel şifresi
         <input type="password" id="password" autocomplete="current-password" required>
       </label>
@@ -22,33 +27,63 @@
     </form>
 
     <section id="panel" hidden>
-      <p><button type="button" id="refresh">Yenile</button> <button type="button" id="logout">Çıkış</button></p>
+      <p class="toolbar">
+        <button type="button" id="refresh">Yenile</button>
+        <button type="button" id="show-password" class="secondary" aria-expanded="false" aria-controls="password-form">Şifreyi değiştir</button>
+        <button type="button" id="logout" class="secondary">Çıkış</button>
+      </p>
+
+      <form id="password-form" hidden>
+        <h2>Panel şifresini değiştir</h2>
+        <p class="hint">Değişince bütün açık panel oturumları kapanır; yeni şifrenle tekrar giriş yaparsın.</p>
+        <label>Mevcut şifre
+          <input type="password" id="current-password" autocomplete="current-password" required>
+        </label>
+        <label>Yeni şifre (en az 10 karakter)
+          <input type="password" id="new-password" autocomplete="new-password" minlength="10" maxlength="200" required>
+        </label>
+        <label>Yeni şifre (tekrar)
+          <input type="password" id="new-password-again" autocomplete="new-password" minlength="10" maxlength="200" required>
+        </label>
+        <p class="toolbar">
+          <button type="submit">Şifreyi değiştir</button>
+          <button type="button" id="cancel-password" class="secondary">Vazgeç</button>
+        </p>
+      </form>
 
       <h2>Şifre Sıfırlama Talepleri</h2>
-      <table>
+      <table class="cards">
         <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>E-posta / talep</th><th>Durum</th><th>Ayrıntı</th><th>İşlem</th></tr></thead>
         <tbody id="password-resets"></tbody>
       </table>
-      <p id="resets-empty">Şifre sıfırlama kaydı yok.</p>
+      <p id="resets-empty" class="hint">Şifre sıfırlama kaydı yok.</p>
 
       <h2>Kayıtlı Hesaplar</h2>
-      <table>
+      <table class="cards">
         <thead>
           <tr><th>Kullanıcı adı</th><th>UID</th><th>E-posta</th><th>Profil</th><th>Oturum</th><th>Son görülme</th><th>Hesap işlemi</th></tr>
         </thead>
         <tbody id="accounts"></tbody>
       </table>
-      <p id="accounts-empty">Kayıtlı hesap yok.</p>
+      <p id="accounts-empty" class="hint">Kayıtlı hesap yok.</p>
+
+      <h2>Engellenen Hesaplar</h2>
+      <table class="cards">
+        <thead><tr><th>Kullanıcı</th><th>UID</th><th>Sebep</th><th>Engellenme zamanı</th><th>İşlem</th></tr></thead>
+        <tbody id="bans"></tbody>
+      </table>
+      <p id="bans-empty" class="hint">Engellenen hesap yok.</p>
 
       <h2>Sürüm Geri Alma (Rollback)</h2>
-      <table>
+      <table class="cards">
         <thead>
-          <tr><th>Sürüm</th><th>Build</th><th>SHA-256</th><th>İndirme</th><th></th></tr>
+          <tr><th>Sürüm</th><th>Build</th><th>SHA-256</th><th>İndirme</th><th>İşlem</th></tr>
         </thead>
         <tbody id="releases"></tbody>
       </table>
     </section>
   </main>
+  <script type="module" src="/admin/app-link.js"></script>
   <script src="/admin/panel.js"></script>
 </body>
 </html>

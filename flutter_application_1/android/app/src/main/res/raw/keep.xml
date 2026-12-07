@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dart tarafindan ad ile kullanilan bildirim ikonu kaynak kucultmede silinmesin. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_neural,@drawable/ic_stat_neural_inset,@mipmap/ic_neural_foreground" />

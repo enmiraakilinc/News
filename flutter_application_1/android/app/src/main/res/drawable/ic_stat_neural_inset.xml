@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ temali (tek renk) simge: 108dp katmanin guvenli alanina sigar. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_stat_neural"
+    android:inset="28%" />
