@@ -20,17 +20,19 @@ class ConversationColors {
   Color get onReceived => scheme.onSurface;
   Color get line => scheme.outlineVariant.withValues(alpha: .45);
 
-  /// "✓✓ Okundu" rengi (WhatsApp mavisi gibi). Gönderilen balon koyuysa açık,
-  /// açıksa koyu mavi denenir; yeterince okunmazsa (önce 4.5, sonra 3 kontrast aranır) daha uç mavi
-  /// tona geçilir, o da olmazsa balon yazı rengi kullanılır.
+  /// "✓✓ Okundu" rengi (WhatsApp mavisi gibi): gönderilen balonun zeminine
+  /// göre en az 4.5 kontrastlı mavi seçilir; normal durum yazısından belirgin
+  /// biçimde ayrılır.
   Color get read => readColorOn(sent, fallback: onSent);
 
-  /// Hepsi mavi tonlari (WhatsApp hissi); zemine gore en okunur olani secilir.
+  /// Hepsi mavi tonlari; tercih sirasina gore (WhatsApp mavisi once).
   static const readCandidates = [
+    Color(0xff53bdeb), // WhatsApp mavisi
     Color(0xff7fd4ff), // acik mavi: koyu zemin
     Color(0xff0a63b8), // koyu mavi: acik zemin
+    Color(0xffb3e5ff), // buz mavisi: orta tonlu koyu zemin
     Color(0xff003a75), // lacivert: orta tonlu acik zemin
-    Color(0xffd2efff), // buz mavisi: orta tonlu koyu zemin
+    Color(0xff00224a), // gece mavisi: canli orta tonlu zemin
   ];
 
   static double contrast(Color a, Color b) {
@@ -39,23 +41,13 @@ class ConversationColors {
   }
 
   static Color readColorOn(Color background, {required Color fallback}) {
-    final dark = background.computeLuminance() < .18;
-    final preferred = dark
-        ? [readCandidates[0], readCandidates[3]]
-        : [readCandidates[1], readCandidates[2]];
-    // Yazi kucuk (10 pt): once 4.5, yoksa 3 kontrast saglayan ilk mavi.
+    // Yazi kucuk (10 pt): once 4.5, olmazsa 3 kontrast saglayan ilk mavi.
     for (final minimum in [4.5, 3.0]) {
-      for (final candidate in preferred) {
+      for (final candidate in readCandidates) {
         if (contrast(candidate, background) >= minimum) return candidate;
       }
     }
-    var best = readCandidates.first;
-    for (final candidate in readCandidates) {
-      if (contrast(candidate, background) > contrast(best, background)) {
-        best = candidate;
-      }
-    }
-    return contrast(best, background) >= 3 ? best : fallback;
+    return fallback;
   }
 }
 
@@ -154,43 +146,59 @@ class _ConversationActionsState extends State<_ConversationActions> {
               borderRadius: BorderRadius.circular(28),
               child: Padding(
                 padding: const EdgeInsets.all(6),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final emoji
-                        in (snapshot.data ?? const <String>[]).take(6))
+                child: FittedBox(
+                  // Dar ekranda bar iki satira dusmez, gerekirse hafifce kuculur.
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Kaydedilen hizli ifadelerin hepsi (en fazla 8) ve sonda
+                      // duzenleme kalemi; HesapMakinesi'ndeki tepsiyle ayni duzen.
+                      for (final emoji in snapshot.data ?? const <String>[])
+                        ConversationPressFeedback(
+                          child: IconButton(
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(38, 44),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            tooltip: '$emoji ifadesini bırak',
+                            onPressed: () =>
+                                Navigator.pop(context, 'emoji:$emoji'),
+                            icon: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 22),
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 38,
+                              minHeight: 44,
+                            ),
+                            padding: const EdgeInsets.all(5),
+                          ),
+                        ),
                       ConversationPressFeedback(
                         child: IconButton(
+                          key: const Key('quick-reaction-edit'),
                           style: IconButton.styleFrom(
-                            minimumSize: const Size(40, 44),
+                            minimumSize: const Size(38, 44),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          tooltip: '$emoji ifadesini bırak',
+                          tooltip: 'Hızlı ifadeleri düzenle',
                           onPressed: () =>
-                              Navigator.pop(context, 'emoji:$emoji'),
-                          icon: Text(
-                            emoji,
-                            style: const TextStyle(fontSize: 23),
+                              Navigator.pop(context, 'reaction-edit'),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 19,
+                            color: scheme.onSurfaceVariant,
                           ),
                           constraints: const BoxConstraints(
-                            minWidth: 40,
+                            minWidth: 38,
                             minHeight: 44,
                           ),
-                          padding: const EdgeInsets.all(6),
+                          padding: const EdgeInsets.all(5),
                         ),
                       ),
-                    ConversationPressFeedback(
-                      child: IconButton.filledTonal(
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(40, 44),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        tooltip: 'Diğer ifadeler',
-                        onPressed: () => Navigator.pop(context, 'reaction'),
-                        icon: const Icon(Icons.add, size: 20),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

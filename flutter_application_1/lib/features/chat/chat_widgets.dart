@@ -246,6 +246,8 @@ class MessageBubble extends StatelessWidget {
                         }
                       case 'star':
                         stars!.toggle(starMessageId!, !starred);
+                      case 'reaction-edit':
+                        await showQuickReactionEditor(context);
                       case 'reaction':
                         final emoji = await chooseReaction(context);
                         if (emoji != null && context.mounted) {
@@ -479,7 +481,9 @@ class _ChatComposerState extends State<ChatComposer>
       if (!mounted || _text.text.trim().isEmpty) return;
       _typing = true;
       unawaited(_writeTyping(true));
-      _typingRefresh = Timer.periodic(const Duration(seconds: 3), (_) {
+      // Karsi taraf "yaziyor"u 8 sn gecerli sayar; 5 sn'de bir tazelemek yeterli
+      // (3 sn'ye gore %40 daha az yazma).
+      _typingRefresh = Timer.periodic(const Duration(seconds: 5), (_) {
         unawaited(_writeTyping(true));
       });
     });
@@ -665,9 +669,13 @@ class _ChatComposerState extends State<ChatComposer>
       }
       parts = video ? await VideoParts.prepare(file) : [file];
       if (!mounted) return;
+      final downloadable = ValueNotifier(_downloadable);
       final names = await navigator.push<List<String>>(
         MaterialPageRoute(
           builder: (_) => MediaNamesScreen(
+            files: [for (final part in parts) part.path],
+            video: video,
+            downloadable: downloadable,
             names: parts.length == 1
                 ? [datedMediaName(video: video)]
                 : List.generate(
@@ -678,7 +686,11 @@ class _ChatComposerState extends State<ChatComposer>
           ),
         ),
       );
+      final choice = downloadable.value;
+      downloadable.dispose();
       if (names == null) return;
+      // Onizlemede yapilan secim bu sohbette sonraki gonderimler icin de kalir.
+      if (mounted) setState(() => _downloadable = choice);
       for (var i = 0; i < parts.length; i++) {
         if (mounted) {
           setState(
@@ -695,7 +707,7 @@ class _ChatComposerState extends State<ChatComposer>
           chatId: chatId,
           coupleId: coupleId,
           instantCapture: !gallery && !video,
-          downloadable: _downloadable,
+          downloadable: choice,
           onProgress: (value) {
             if (!mounted) return;
             final percent = (value * 100).round();
@@ -783,13 +795,23 @@ class _ChatComposerState extends State<ChatComposer>
         );
       }
       if (!mounted) return;
+      final downloadable = ValueNotifier(_downloadable);
       final edited = await Navigator.push<List<String>>(
         context,
         MaterialPageRoute(
-          builder: (_) => MediaNamesScreen(names: names, splitVideo: false),
+          builder: (_) => MediaNamesScreen(
+            names: names,
+            splitVideo: false,
+            files: [for (final part in prepared) part.path],
+            video: video,
+            downloadable: downloadable,
+          ),
         ),
       );
+      final choice = downloadable.value;
+      downloadable.dispose();
       if (edited == null || !mounted) return;
+      setState(() => _downloadable = choice);
       for (var i = 0; i < prepared.length; i++) {
         if (!mounted) return;
         setState(
@@ -801,7 +823,7 @@ class _ChatComposerState extends State<ChatComposer>
           video ? 'video' : 'photo',
           chatId: widget.chatId,
           coupleId: widget.coupleId,
-          downloadable: _downloadable,
+          downloadable: choice,
         );
         await widget.onSend(content, _scheduled);
         sent++;

@@ -11,6 +11,7 @@ import '../wakeup/wakeup_service.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/notifications/notif_prefs.dart';
 import 'shared_contact_label.dart';
+import 'news_send.dart';
 import '../calls/voice_call.dart';
 import '../media/shared_conversation_media_screen.dart';
 
@@ -298,6 +299,13 @@ class ContactDetailsScreen extends StatelessWidget {
                 trailing: ChatThemeButton(),
               ),
               LastSeenSwitch(source: sourceKey, peer: userId),
+              if (members == null &&
+                  NewsSend.chatIdOf(sourceKey) != null &&
+                  userId != null)
+                NewsSendTiles(
+                  chatId: NewsSend.chatIdOf(sourceKey)!,
+                  peer: userId,
+                ),
               if (members == null) ...[
                 ListTile(
                   leading: const Icon(Icons.videocam_outlined),

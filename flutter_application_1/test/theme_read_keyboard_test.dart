@@ -28,9 +28,16 @@ void main() {
     expect(ChatThemes.hexOf(0xffff9a76), '#FF9A76');
   });
 
-  test('orange theme is the vivid warm Instagram-like orange', () {
+  test('orange theme uses #D46F11 with a matching readable bubble', () {
     final scheme = ChatThemes.theme('orange').colorScheme;
-    expect(scheme.primary, const Color(0xffff7f3f));
+    expect(scheme.primary, const Color(0xffd46f11));
+    expect(
+      ConversationColors.contrast(
+        scheme.onPrimaryContainer,
+        scheme.primaryContainer,
+      ),
+      greaterThanOrEqualTo(4.5),
+    );
     final hsv = HSVColor.fromColor(scheme.primaryContainer);
     expect(hsv.hue, inInclusiveRange(15, 30));
     expect(hsv.saturation, greaterThan(.85));
@@ -39,7 +46,7 @@ void main() {
   test(
     'soft themes are light and the custom theme follows the chosen color',
     () async {
-      for (final name in ['peach', 'mint', 'lilac']) {
+      for (final name in ['lilac']) {
         expect(
           ChatThemes.theme(name).colorScheme.brightness,
           Brightness.light,
@@ -72,7 +79,7 @@ void main() {
         );
         expect(
           ConversationColors.contrast(colors.read, colors.sent),
-          greaterThanOrEqualTo(3),
+          greaterThanOrEqualTo(4.5),
           reason: '$name read on sent bubble',
         );
         // Okundu, siradan durum yazisindan farkli gorunur.
@@ -80,6 +87,56 @@ void main() {
       }
     },
   );
+
+  test('removed themes move saved choices to the nearest remaining one', () {
+    expect(ChatThemes.lightThemes, {'lilac'});
+    for (final removed in ['dark', 'light', 'purple', 'peach', 'mint']) {
+      expect(ChatThemes.names.containsKey(removed), isFalse, reason: removed);
+    }
+    expect(ChatThemes.validTheme('dark'), 'blue');
+    expect(ChatThemes.validTheme('purple'), 'moon');
+    for (final light in ['light', 'peach', 'mint', 'mist']) {
+      expect(ChatThemes.validTheme(light), 'lilac', reason: light);
+    }
+    expect(ChatThemes.validTheme('love'), 'love');
+    expect(ChatThemes.validTheme('nope'), isNull);
+  });
+
+  test('saved removed theme is rewritten on load', () async {
+    SharedPreferences.setMockInitialValues({'neural_chat_theme': 'peach'});
+    await ChatThemes.reloadForTest();
+    expect(ChatThemes.selected.value, 'lilac');
+    expect(
+      (await SharedPreferences.getInstance()).getString('neural_chat_theme'),
+      'lilac',
+    );
+  });
+
+  test('only the chosen light themes stay light; love is dark bordeaux', () {
+    for (final name in ChatThemes.names.keys.where((n) => n != 'custom')) {
+      final scheme = ChatThemes.theme(name).colorScheme;
+      expect(
+        scheme.brightness,
+        ChatThemes.lightThemes.contains(name)
+            ? Brightness.light
+            : Brightness.dark,
+        reason: name,
+      );
+      if (!ChatThemes.lightThemes.contains(name) && name != 'love') {
+        expect(scheme.surface, const Color(0xff0d0d0e), reason: name);
+      }
+      // Yazilar zeminde rahat okunur.
+      expect(
+        ConversationColors.contrast(scheme.onSurface, scheme.surface),
+        greaterThanOrEqualTo(7),
+        reason: name,
+      );
+    }
+    expect(
+      ChatThemes.theme('love').colorScheme.surface,
+      const Color(0xff2b0608),
+    );
+  });
 
   testWidgets('read status is drawn in the read color, sent status is not', (
     tester,
@@ -159,8 +216,10 @@ void main() {
     expect(field().maxLines, 5);
   });
 
-  testWidgets('custom color dialog only applies a valid code', (tester) async {
-    int? result;
+  testWidgets('custom color dialog: hex only, dark or light, valid code', (
+    tester,
+  ) async {
+    CustomThemeChoice? result;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -174,6 +233,8 @@ void main() {
     );
     await tester.tap(find.text('aç'));
     await tester.pumpAndSettle();
+    // Hazir renk onerisi yok.
+    expect(find.byType(CircleAvatar), findsOneWidget);
     await tester.enterText(find.byKey(const Key('custom-color-hex')), '#zz');
     await tester.pump();
     final apply = find.widgetWithText(FilledButton, 'Uygula');
@@ -183,9 +244,17 @@ void main() {
       find.byKey(const Key('custom-color-hex')),
       '#B9A6E8',
     );
+    await tester.tap(find.text('Karanlık'));
     await tester.pump();
     await tester.tap(apply);
     await tester.pumpAndSettle();
-    expect(result, 0xffb9a6e8);
+    expect(result!.color, 0xffb9a6e8);
+    expect(result!.dark, isTrue);
+
+    await ChatThemes.chooseCustomColor(result!.color, dark: result!.dark);
+    expect(ChatThemes.theme('custom').colorScheme.brightness, Brightness.dark);
+    await ChatThemes.chooseCustomColor(0xffb9a6e8, dark: false);
+    expect(ChatThemes.theme('custom').colorScheme.brightness, Brightness.light);
+    await ChatThemes.chooseCustomColor(ChatThemes.defaultCustomColor);
   });
 }

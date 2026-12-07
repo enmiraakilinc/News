@@ -26,34 +26,33 @@ void main() {
       );
       await tester.longPress(find.text('Merhaba'));
       await tester.pumpAndSettle();
-      // The supplied design now exposes personalized quick reactions above
-      // the selected message, while the full editor remains a separate action.
+      // Hizli ifade bari mesajin ustunde; sonda duzenleme kalemi var.
       expect(find.text('❤️'), findsOneWidget);
-      await tester.tap(find.text('İfade bırak'));
+      await tester.tap(find.byKey(const Key('quick-reaction-edit')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Emojileri düzenle'));
+      // Duzenleyicide dokunarak cikar / ekle; secim hemen kaydedilir.
+      await tester.tap(find.text('❤️').first);
       await tester.pumpAndSettle();
-      final chip = find.widgetWithText(InputChip, '❤️');
-      await tester.tap(
-        find.descendant(of: chip, matching: find.byTooltip('Listeden çıkar')),
-      );
+      await tester.tap(find.text('🥰').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Emoji ekle (en fazla 12)'));
+      Navigator.of(tester.element(find.text('Hızlı ifadeler'))).pop();
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), '🥰');
-      await tester.tap(find.text('Kaydet'));
+
+      await tester.longPress(find.text('Merhaba'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tamam'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('🥰'));
+      expect(find.byTooltip('🥰 ifadesini bırak'), findsOneWidget);
+      expect(find.byTooltip('❤️ ifadesini bırak'), findsNothing);
+      await tester.tap(find.byTooltip('🥰 ifadesini bırak'));
       await tester.pumpAndSettle();
       expect(reacted, '🥰');
+
+      // "Ifade birak" penceresi de ayni listeyi ve klavye secenegini gosterir.
       await tester.longPress(find.text('Merhaba'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('İfade bırak'));
       await tester.pumpAndSettle();
-      expect(find.text('🥰'), findsOneWidget);
-      expect(find.text('❤️'), findsNothing);
+      expect(find.text('Klavyeden emoji seç'), findsOneWidget);
+      expect(find.text('Hızlı ifadeleri düzenle'), findsOneWidget);
     },
   );
 }

@@ -382,6 +382,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
 
   bool _speakerOn = false;
   bool _videoControlsOpen = false;
+  RTCRtpSender? _videoSender;
   bool _selfLarge = false;
   bool _pipDragged = false;
   Offset? _localVideoPosition;
@@ -618,7 +619,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       await _peer!.addTrack(track, _microphone!);
     }
     for (final track in _microphone!.getVideoTracks()) {
-      await _peer!.addTrack(track, _microphone!);
+      _videoSender = await _peer!.addTrack(track, _microphone!);
+      await limitCallVideoSender(_videoSender!);
     }
     if (widget.video) {
       _localVideo.srcObject = _microphone;
@@ -668,11 +670,16 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
         _disconnectTimeout?.cancel();
         if (!_connected) {
           _connectedAt = DateTime.now();
+          // Bazi telefonlarda sinir ancak baglantidan sonra uygulanabiliyor.
+          final sender = _videoSender;
+          if (sender != null) unawaited(limitCallVideoSender(sender));
           if (_backgroundStarted) {
             unawaited(CallBackground.connected(widget.reference.id));
           }
         }
         setState(() {
+          // WhatsApp gibi: baglaninca karsi taraf buyuk, kendi goruntun kucuk.
+          if (!_connected) _selfLarge = false;
           _connected = true;
           _status = 'Görüşme sürüyor';
         });
@@ -1389,7 +1396,14 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       }
     },
     onSwitchCamera: _switchCamera,
+    backgroundBlur: _videoBackgroundEffect == 'blur',
+    onBlur: widget.video ? _toggleBlur : null,
+    onBackgroundOptions: widget.video ? _showVideoBackgroundOptions : null,
   );
+
+  /// Yildiza dokununca: bulanik arka plan acilir/kapanir.
+  Future<void> _toggleBlur() =>
+      _setVideoBackground(_videoBackgroundEffect == 'blur' ? 'off' : 'blur');
 
   Future<void> _showVideoBackgroundOptions() async {
     final effect = await showModalBottomSheet<String>(
@@ -1432,6 +1446,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
         return;
       }
     }
+    await _setVideoBackground(effect, imageBytes: imageBytes);
+  }
+
+  Future<void> _setVideoBackground(
+    String effect, {
+    Uint8List? imageBytes,
+  }) async {
     if (!Platform.isAndroid) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1471,9 +1492,125 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     onTap: () => Navigator.pop(context, value),
   );
 
+  Future<void> _hangUp(BuildContext context) async {
+    await _finish(
+      widget.incoming && _started == null
+          ? 'Arama reddedildi.'
+          : 'Arama sona erdi.',
+      reason: widget.incoming && _started == null
+          ? 'rejected'
+          : (!widget.incoming && _started == null
+                ? 'caller_cancelled'
+                : 'call_ended'),
+    );
+    if (context.mounted) Navigator.pop(context);
+  }
+
+  /// Baglanti sonrasi alt panel: kapaliyken yalnizca ince bir tutamak
+  /// (ekrani daraltmaz), dokununca veya yukari kaydirinca acilir.
+  Widget _videoPanel(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    void setOpen(bool open) {
+      if (_videoControlsOpen != open) {
+        setState(() => _videoControlsOpen = open);
+      }
+    }
+
+    final handle = GestureDetector(
+      key: const Key('call-controls-handle'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setOpen(!_videoControlsOpen),
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -50) setOpen(true);
+        if (velocity > 50) setOpen(false);
+      },
+      child: Semantics(
+        button: true,
+        label: _videoControlsOpen ? 'Kontrolleri gizle' : 'Kontrolleri aç',
+        child: SizedBox(
+          height: 22,
+          width: double.infinity,
+          child: Center(
+            child: Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: _videoControlsOpen
+                    ? scheme.onSurfaceVariant
+                    : Colors.white.withValues(alpha: .85),
+                borderRadius: BorderRadius.circular(3),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black45, blurRadius: 4),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: _videoControlsOpen
+            ? scheme.surface.withValues(alpha: .94)
+            : Colors.transparent,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          handle,
+          ClipRect(
+            child: AnimatedAlign(
+              alignment: Alignment.topCenter,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              heightFactor: _videoControlsOpen ? 1 : 0,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _callControls(),
+                    if (_receiveMuted)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Karşı tarafın sesi bu telefonda kapalı.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xffbf2c35),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 30,
+                          vertical: 16,
+                        ),
+                      ),
+                      icon: const Icon(Icons.call_end),
+                      onPressed: () => _hangUp(context),
+                      label: const Text('Aramayı bitir'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final showVideo = widget.video && _renderersReady && !_closing && !_ended;
+    // Baglanti kurulunca WhatsApp duzeni: ust cubuk yok, goruntu tam ekran,
+    // kontroller altta ince tutamakla acilan panelde. Baglanti oncesi ekran ayni.
+    final connectedVideo = showVideo && _connectedAt != null;
     Widget identity({bool overlay = false}) => Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -1504,26 +1641,16 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     return PopScope(
       canPop: _ended,
       onPopInvokedWithResult: (popped, _) async {
-        if (!popped) {
-          await _finish(
-            widget.incoming && _started == null
-                ? 'Arama reddedildi.'
-                : 'Arama sona erdi.',
-            reason: widget.incoming && _started == null
-                ? 'rejected'
-                : (!widget.incoming && _started == null
-                      ? 'caller_cancelled'
-                      : 'call_ended'),
-          );
-          if (context.mounted) Navigator.pop(context);
-        }
+        if (!popped) await _hangUp(context);
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.video ? 'Görüntülü arama' : 'Sesli arama'),
-        ),
+        appBar: connectedVideo
+            ? null
+            : AppBar(
+                title: Text(widget.video ? 'Görüntülü arama' : 'Sesli arama'),
+              ),
         body: SafeArea(
-          top: false,
+          top: connectedVideo,
           child: Column(
             children: [
               Expanded(
@@ -1543,17 +1670,27 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                               Positioned(
                                 top: 12,
                                 right: 12,
-                                child: Material(
-                                  color: Colors.black.withValues(alpha: 0.5),
-                                  shape: const CircleBorder(),
-                                  child: IconButton(
-                                    tooltip: 'Arka plan efekti',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: _showVideoBackgroundOptions,
-                                    color: Colors.white,
-                                    icon: const Icon(
-                                      Icons.auto_awesome,
-                                      size: 20,
+                                // Yildiz: dokun = bulanik arka plan ac/kapat,
+                                // basili tut = diger arka plan secenekleri.
+                                child: GestureDetector(
+                                  onLongPress: _showVideoBackgroundOptions,
+                                  child: Material(
+                                    color: Colors.black.withValues(alpha: 0.5),
+                                    shape: const CircleBorder(),
+                                    child: IconButton(
+                                      key: const Key('call-blur-star'),
+                                      tooltip: _videoBackgroundEffect == 'blur'
+                                          ? 'Bulanıklığı kapat'
+                                          : 'Arka planı bulanıklaştır',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: _toggleBlur,
+                                      color: _videoBackgroundEffect == 'blur'
+                                          ? Colors.amber
+                                          : Colors.white,
+                                      icon: const Icon(
+                                        Icons.auto_awesome,
+                                        size: 20,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1601,11 +1738,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                 builder: (context) {
                                   final previewHeight =
                                       (constraints.maxHeight * 0.35)
-                                          .clamp(0, 112)
+                                          .clamp(0, connectedVideo ? 150 : 112)
                                           .toDouble();
-                                  final maxLeft = (constraints.maxWidth - 82)
-                                      .clamp(0, double.infinity)
-                                      .toDouble();
+                                  final previewWidth = connectedVideo
+                                      ? 112.0
+                                      : 82.0;
+                                  final maxLeft =
+                                      (constraints.maxWidth - previewWidth)
+                                          .clamp(0, double.infinity)
+                                          .toDouble();
                                   final maxTop =
                                       (constraints.maxHeight - previewHeight)
                                           .clamp(0, double.infinity)
@@ -1619,7 +1760,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                     bottom: _localVideoPosition == null
                                         ? 12
                                         : null,
-                                    width: 82,
+                                    width: previewWidth,
                                     height: previewHeight,
                                     child: GestureDetector(
                                       onPanStart: (_) => _pipDragged = false,
@@ -1667,6 +1808,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                   );
                                 },
                               ),
+                              if (connectedVideo)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: _videoPanel(context),
+                                ),
                             ],
                           ),
                         ),
@@ -1695,109 +1843,124 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                         ),
                       ),
               ),
-              if (widget.incoming && !_ended && _started == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xff247344),
-                      foregroundColor: Colors.white,
+              if (!connectedVideo) ...[
+                if (widget.incoming && !_ended && _started == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xff247344),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _busy ? null : _accept,
+                      icon: const Icon(Icons.call),
+                      label: const Text('Aramayı kabul et'),
                     ),
-                    onPressed: _busy ? null : _accept,
-                    icon: const Icon(Icons.call),
-                    label: const Text('Aramayı kabul et'),
                   ),
-                ),
-              if (!_ended && _microphone != null)
-                widget.video
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ClipRect(
-                            child: AnimatedAlign(
-                              alignment: Alignment.bottomCenter,
-                              duration: const Duration(milliseconds: 240),
-                              curve: Curves.easeOutCubic,
-                              heightFactor: _videoControlsOpen ? 1 : 0,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  8,
-                                  12,
-                                  0,
+                if (!_ended && _microphone != null)
+                  widget.video
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ClipRect(
+                              child: AnimatedAlign(
+                                alignment: Alignment.bottomCenter,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutCubic,
+                                heightFactor: _videoControlsOpen ? 1 : 0,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    8,
+                                    12,
+                                    0,
+                                  ),
+                                  child: _callControls(),
                                 ),
-                                child: _callControls(),
                               ),
                             ),
-                          ),
-                          IconButton(
-                            tooltip: _videoControlsOpen
-                                ? 'Kontrolleri gizle'
-                                : 'Kontrolleri aç',
-                            onPressed: () => setState(
-                              () => _videoControlsOpen = !_videoControlsOpen,
+                            IconButton(
+                              tooltip: _videoControlsOpen
+                                  ? 'Kontrolleri gizle'
+                                  : 'Kontrolleri aç',
+                              onPressed: () => setState(
+                                () => _videoControlsOpen = !_videoControlsOpen,
+                              ),
+                              icon: Icon(
+                                _videoControlsOpen
+                                    ? Icons.expand_more
+                                    : Icons.expand_less,
+                              ),
                             ),
-                            icon: Icon(
-                              _videoControlsOpen
-                                  ? Icons.expand_more
-                                  : Icons.expand_less,
-                            ),
+                          ],
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
                           ),
-                        ],
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
+                          child: _callControls(),
                         ),
-                        child: _callControls(),
-                      ),
-              if (_receiveMuted && !_ended)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Text(
-                    'Karşı tarafın sesi bu telefonda kapalı.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _ended ? null : const Color(0xffbf2c35),
-                    foregroundColor: _ended ? null : Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 30,
-                      vertical: 18,
+                if (_receiveMuted && !_ended)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Text(
+                      'Karşı tarafın sesi bu telefonda kapalı.',
+                      textAlign: TextAlign.center,
                     ),
                   ),
-                  icon: Icon(_ended ? Icons.close : Icons.call_end),
-                  onPressed: () async {
-                    await _finish(
-                      widget.incoming && _started == null
-                          ? 'Arama reddedildi.'
-                          : 'Arama sona erdi.',
-                      reason: widget.incoming && _started == null
-                          ? 'rejected'
-                          : (!widget.incoming && _started == null
-                                ? 'caller_cancelled'
-                                : 'call_ended'),
-                    );
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  label: Text(
-                    _ended
-                        ? 'Kapat'
-                        : widget.incoming && _started == null
-                        ? 'Reddet'
-                        : 'Aramayı bitir',
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _ended ? null : const Color(0xffbf2c35),
+                      foregroundColor: _ended ? null : Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 30,
+                        vertical: 18,
+                      ),
+                    ),
+                    icon: Icon(_ended ? Icons.close : Icons.call_end),
+                    onPressed: () => _hangUp(context),
+                    label: Text(
+                      _ended
+                          ? 'Kapat'
+                          : widget.incoming && _started == null
+                          ? 'Reddet'
+                          : 'Aramayı bitir',
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Goruntulu aramada giden video icin ust sinir: 640x480 / 15 karede bu hiz
+/// net goruntu verir; sinirsiz birakildiginda WebRTC 1.5-2.5 Mbit'e cikabiliyor.
+/// Ag zayiflarsa WebRTC hizi kendisi daha da dusurur.
+const kCallVideoMaxBitrate = 600000;
+const kCallVideoMaxFramerate = 15;
+
+RTCRtpParameters limitCallVideoParameters(RTCRtpParameters parameters) {
+  for (final encoding in parameters.encodings ?? const <RTCRtpEncoding>[]) {
+    encoding.maxBitrate = kCallVideoMaxBitrate;
+    encoding.maxFramerate = kCallVideoMaxFramerate;
+  }
+  parameters.degradationPreference = RTCDegradationPreference.BALANCED;
+  return parameters;
+}
+
+Future<void> limitCallVideoSender(RTCRtpSender sender) async {
+  try {
+    final parameters = sender.parameters;
+    if (parameters.encodings?.isEmpty ?? true) return;
+    await sender.setParameters(limitCallVideoParameters(parameters));
+  } catch (_) {
+    // Sinir uygulanamazsa arama yine calisir; yalnizca veri tasarrufu olmaz.
   }
 }

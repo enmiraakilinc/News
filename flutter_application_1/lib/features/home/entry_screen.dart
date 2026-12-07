@@ -5,6 +5,7 @@ import 'private_home.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
 import '../contacts/chat_presence.dart';
+import '../contacts/news_send.dart';
 import '../../core/theme/chat_theme.dart';
 
 import '../../app/app_runtime.dart';
@@ -39,10 +40,40 @@ class _EntryScreenState extends State<EntryScreen> {
   /// Ekranda olan giris ekrani (uygulama yeniden kurulursa yenisi).
   static _EntryScreenState? _live;
 
+  /// Gizli alan acikken "Haberlere gonder" sinyalini dinler.
+  Future<void> Function()? _stopNewsSend;
+
+  void _watchNewsSend() {
+    _stopNewsSend ??= NewsSend.watch(() {
+      if (mounted && _counterOpen) _backToNews();
+    });
+  }
+
+  void _stopWatchingNewsSend() {
+    _stopNewsSend?.call();
+    _stopNewsSend = null;
+  }
+
   @override
   void dispose() {
+    _stopWatchingNewsSend();
     if (identical(_live, this)) _live = null;
     super.dispose();
+  }
+
+  /// Gizli alandan cikip haber sayfasina doner (geri tusu veya karsi
+  /// tarafin izinli "Haberlere gonder" istegi). Ustteki tum sayfalar kapanir.
+  void _backToNews() {
+    _stopWatchingNewsSend();
+    final navigator =
+        appNavigatorKey.currentState ??
+        (mounted ? Navigator.maybeOf(context) : null);
+    navigator?.popUntil((route) => route.isFirst);
+    _loadData();
+    ChatPresence.setEntry(true);
+    _unlockedThisRun = false;
+    privateAreaOpen.value = false;
+    if (mounted) setState(() => _counterOpen = false);
   }
 
   @override
@@ -54,6 +85,7 @@ class _EntryScreenState extends State<EntryScreen> {
     // Haber sayfasi acikken karsi taraf "Giriste" gorur.
     ChatPresence.setEntry(!_counterOpen);
     privateAreaOpen.value = _counterOpen;
+    if (_counterOpen) _watchNewsSend();
   }
 
   Future<void> _loadData() async {
@@ -88,13 +120,7 @@ class _EntryScreenState extends State<EntryScreen> {
           });
           _updateNotification();
         },
-        onBack: () {
-          _loadData();
-          ChatPresence.setEntry(true);
-          _unlockedThisRun = false;
-          privateAreaOpen.value = false;
-          setState(() => _counterOpen = false);
-        },
+        onBack: _backToNews,
       );
     }
     // Yorum sayfasi eski bir giris ekranina bagli kalmis olsa bile PIN her
@@ -114,6 +140,7 @@ class _EntryScreenState extends State<EntryScreen> {
         (mounted ? Navigator.maybeOf(context) : null);
     navigator?.popUntil((route) => route.isFirst);
     privateAreaOpen.value = true;
+    _watchNewsSend();
     if (mounted) setState(() => _counterOpen = true);
     return true;
   }

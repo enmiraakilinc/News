@@ -61,6 +61,7 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
     with WidgetsBindingObserver {
   static const _channel = MethodChannel('app/permissions');
   Map<String, dynamic>? _status;
+  bool? _battery;
   @override
   void initState() {
     super.initState();
@@ -83,6 +84,10 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
     try {
       final status = await _channel.invokeMapMethod<String, dynamic>('status');
       if (mounted) setState(() => _status = status);
+    } catch (_) {}
+    try {
+      final battery = await _channel.invokeMethod<bool>('batteryUnrestricted');
+      if (mounted) setState(() => _battery = battery);
     } catch (_) {}
   }
 
@@ -123,6 +128,27 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
                   : 'İzin yok',
             ),
           ),
+        ListTile(
+          key: const Key('battery-unrestricted'),
+          title: const Text('Pil kısıtlaması'),
+          subtitle: const Text(
+            'Kısıtlama kaldırılırsa mesaj bildirimi ve titreşim telefon uykudayken de gecikmeden gelir.',
+          ),
+          trailing: Text(
+            _battery == null
+                ? '—'
+                : _battery!
+                ? 'Kısıtlama yok'
+                : 'Kaldır',
+          ),
+          onTap: _battery == false
+              ? () async {
+                  try {
+                    await _channel.invokeMethod('requestBatteryUnrestricted');
+                  } catch (_) {}
+                }
+              : null,
+        ),
         const ListTile(
           title: Text('Fotoğraf seçimi'),
           subtitle: Text('Yalnızca seçtiğin fotoğraflar kullanılır.'),

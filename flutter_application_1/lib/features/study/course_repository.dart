@@ -20,9 +20,48 @@ class LessonFolder {
   const LessonFolder(this.id, this.title, {this.pinned = false, this.color});
 }
 
+/// Ders notuna eklenebilen belge turleri (uzanti -> MIME).
+const courseDocumentTypes = {
+  'pdf': 'application/pdf',
+  'doc': 'application/msword',
+  'docx':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'xls': 'application/vnd.ms-excel',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'ppt': 'application/vnd.ms-powerpoint',
+  'pptx':
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'odt': 'application/vnd.oasis.opendocument.text',
+  'ods': 'application/vnd.oasis.opendocument.spreadsheet',
+  'odp': 'application/vnd.oasis.opendocument.presentation',
+  'rtf': 'application/rtf',
+  'txt': 'text/plain',
+  'csv': 'text/csv',
+};
+
+/// Dosya adindan desteklenen belge uzantisi; desteklenmiyorsa null.
+String? courseDocumentExtension(String? name) {
+  final parts = (name ?? '').trim().toLowerCase().split('.');
+  if (parts.length < 2) return null;
+  return courseDocumentTypes.containsKey(parts.last) ? parts.last : null;
+}
+
+/// Dosyali notun (video, ses, belge) telefondaki uzantisi.
+String courseMediaExtension(Map note) => switch (note['kind']) {
+  'audio' => AudioFileTypes.extension(
+    'file.${note['audioExtension'] ?? 'm4a'}',
+  ),
+  'document' => courseDocumentExtension(note['fileName'] as String?) ?? 'pdf',
+  _ => 'mp4',
+};
+
+/// Dosyasi parca parca saklanan not turleri.
+const courseFileKinds = {'video', 'audio', 'document'};
+
 class LessonNote {
   final String id, kind, text;
   final String? image;
+  final String? fileName;
   final String? albumId;
   final int videoChunks;
   final String audioExtension;
@@ -36,6 +75,7 @@ class LessonNote {
     this.albumId,
     this.videoChunks = 0,
     this.audioExtension = 'm4a',
+    this.fileName,
     required this.created,
     this.pinned = false,
   });
@@ -45,8 +85,9 @@ class LessonNote {
     'text': text,
     if (image != null) 'image': image,
     if (albumId != null) 'albumId': albumId,
-    if (kind == 'video' || kind == 'audio') 'videoChunks': videoChunks,
+    if (courseFileKinds.contains(kind)) 'videoChunks': videoChunks,
     if (kind == 'audio') 'audioExtension': audioExtension,
+    if (fileName != null) 'fileName': fileName,
     'created': created.toIso8601String(),
     'pinned': pinned,
   };
@@ -58,6 +99,7 @@ class LessonNote {
     albumId: d['albumId'] as String?,
     videoChunks: (d['videoChunks'] as num?)?.toInt() ?? 0,
     audioExtension: d['audioExtension'] as String? ?? 'm4a',
+    fileName: d['fileName'] as String?,
     created: DateTime.parse(d['created'] as String),
     pinned: d['pinned'] == true,
   );
@@ -210,7 +252,7 @@ class LocalCourseRepository extends CourseRepository {
         if (note['image'] is String) {
           await _cloud.removeFile('course_image_${note['image']}');
         }
-        if (['video', 'audio'].contains(note['kind'])) {
+        if (courseFileKinds.contains(note['kind'])) {
           await _cloud.removeFile('course_media_${note['id']}');
         }
       }
@@ -232,14 +274,15 @@ class LocalCourseRepository extends CourseRepository {
       }
       await _cloud!.saveFile('course_image_$image', file);
     }
-    if (['video', 'audio'].contains(note['kind'])) {
-      final expiry = DateTime.parse(
-        note['created'] as String,
-      ).add(const Duration(days: 7));
-      if (!expiry.isAfter(DateTime.now())) return;
-      final extension = note['kind'] == 'audio'
-          ? AudioFileTypes.extension('file.${note['audioExtension'] ?? 'm4a'}')
-          : 'mp4';
+    if (courseFileKinds.contains(note['kind'])) {
+      // Kisisel belgeler kalicidir; video ve ses 1 hafta saklanir.
+      final expiry = note['kind'] == 'document'
+          ? null
+          : DateTime.parse(
+              note['created'] as String,
+            ).add(const Duration(days: 7));
+      if (expiry != null && !expiry.isAfter(DateTime.now())) return;
+      final extension = courseMediaExtension(note);
       final file = File('${(await directory()).path}/${note['id']}.$extension');
       if (!await file.exists()) {
         throw StateError('Ders dosyası bulunamadı; aktarım tamamlanamadı.');
@@ -468,13 +511,9 @@ class LocalCourseRepository extends CourseRepository {
     (row['notes'] as List).removeWhere((e) => (e as Map)['id'] == note);
     await _write(data);
     for (final entry in old) {
-      if (['video', 'audio'].contains((entry as Map)['kind']) &&
+      if (courseFileKinds.contains((entry as Map)['kind']) &&
           RegExp(r'^[a-f0-9-]{36}$').hasMatch(note)) {
-        final ext = entry['kind'] == 'audio'
-            ? AudioFileTypes.extension(
-                'file.${entry['audioExtension'] ?? 'm4a'}',
-              )
-            : 'mp4';
+        final ext = courseMediaExtension(entry);
         final video = File('${(await directory()).path}/$note.$ext');
         if (await video.exists()) await video.delete();
       }
@@ -504,13 +543,9 @@ class LocalCourseRepository extends CourseRepository {
     await _write(data);
     for (final old in removed) {
       for (final note in (old?['notes'] as List?) ?? []) {
-        if (['video', 'audio'].contains((note as Map)['kind']) &&
+        if (courseFileKinds.contains((note as Map)['kind']) &&
             RegExp(r'^[a-f0-9-]{36}$').hasMatch(note['id'] as String)) {
-          final ext = note['kind'] == 'audio'
-              ? AudioFileTypes.extension(
-                  'file.${note['audioExtension'] ?? 'm4a'}',
-                )
-              : 'mp4';
+          final ext = courseMediaExtension(note);
           final video = File('${(await directory()).path}/${note['id']}.$ext');
           if (await video.exists()) await video.delete();
         }

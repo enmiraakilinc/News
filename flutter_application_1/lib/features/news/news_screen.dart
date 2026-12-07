@@ -165,8 +165,13 @@ class _NewsScreenState extends State<_NewsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final previous = prefs.getInt(kNotifNews.seenKey);
     await prefs.setInt(kNotifNews.seenKey, _articles.length);
+    // Bu ekran aciksa haberler zaten gorunuyor: bildirim/titresim verilmez.
+    final visible =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     if (previous != null &&
         previous < _articles.length &&
+        !visible &&
         await contentNotificationEnabled(kNotifNews)) {
       if (await morseVibrationEnabled()) {
         await playMorseVibration();

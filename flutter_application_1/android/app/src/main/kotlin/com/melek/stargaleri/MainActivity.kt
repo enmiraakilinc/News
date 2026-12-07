@@ -32,6 +32,9 @@ class MainActivity : FlutterActivity() {
         microphoneStartAllowed = true
     }
     override fun onPause() { microphoneStartAllowed = false; super.onPause() }
+    // Uygulama gorunurken sohbet bildirimi/titresimi gosterilmez (AppMessagingService).
+    override fun onStart() { super.onStart(); AppVisibility.mark(this, true) }
+    override fun onStop() { AppVisibility.mark(this, false); super.onStop() }
 
     private lateinit var videoParts: VideoParts
     private val secureChannel = "app/secure_screen"
@@ -212,6 +215,18 @@ class MainActivity : FlutterActivity() {
         getSharedPreferences("counter_widget", Context.MODE_PRIVATE).edit().clear().apply()
         // Flutter ayarlari okumadan once bozuk liste kayitlari onarilir.
         FlutterPrefsRepair.repair(this)
+        // Bilinen Android durumu: kurulum/guncelleme ekranindaki "Ac" ile acilan uygulama,
+        // sonra ana ekran simgesine basilinca ayni gorevde ikinci bir kopya baslatir.
+        // Gorevin kokunde degilsek ve bu bir ana ekran acilisiysa mevcut kopya one gelir,
+        // yenisi kapanir (son kullanilanlarda tek kart, tek Flutter motoru).
+        val launch = intent
+        if (!isTaskRoot && launch?.action == android.content.Intent.ACTION_MAIN &&
+            launch.hasCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        ) {
+            super.onCreate(savedInstanceState)
+            finish()
+            return
+        }
         super.onCreate(savedInstanceState)
         VoiceCallBridge.capture(this, intent)
     }
@@ -398,6 +413,23 @@ class MainActivity : FlutterActivity() {
                         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
                     else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))
                     startActivity(settingsIntent); result.success(null)
+                }
+                "batteryUnrestricted" -> result.success(
+                    Build.VERSION.SDK_INT < 23 ||
+                        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+                            .isIgnoringBatteryOptimizations(packageName))
+                "requestBatteryUnrestricted" -> {
+                    // Arkadasin uygulamasindaki yol: once dogrudan izin penceresi,
+                    // olmazsa uygulama ayarlari.
+                    val pkg = android.net.Uri.parse("package:$packageName")
+                    try {
+                        startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+                    } catch (_: Exception) {
+                        startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+                    }
+                    result.success(null)
                 }
                 "settings" -> { startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:$packageName"))); result.success(null) }

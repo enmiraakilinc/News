@@ -249,3 +249,23 @@ test('downloadable flag, unlimited expiry and one-time download permission',asyn
  await denied(run('mediaDownloadRequests/a_bob',{...request,status:'approved'},request,as(fresh)));
  await denied(run('mediaDownloadRequests/a_bob',{...request,status:'used'},request,as({...fresh,downloadable:false})));
 });
+
+test('news send: each member owns their permission, signal only when the peer allowed',async()=>{
+ const chat={group:false,members:['alice','bob'],updatedAt:now};
+ await run('chats/direct',chat,{...chat,newsSendAllow:{alice:true}});
+ await denied(run('chats/direct',chat,{...chat,newsSendAllow:{bob:true}}));
+ await denied(run('chats/direct',chat,{...chat,newsSendAllow:{alice:'yes'}}));
+ await denied(run('chats/direct',{...chat,newsSendAllow:{bob:false}},{...chat,newsSendAllow:{alice:true,bob:true}}));
+ // Bob izin vermediyse sinyal reddedilir.
+ await denied(run('chats/direct',chat,{...chat,newsSend:{bob:now}}));
+ await denied(run('chats/direct',{...chat,newsSendAllow:{bob:false}},{...chat,newsSendAllow:{bob:false},newsSend:{bob:now}}));
+ const allowed={...chat,newsSendAllow:{bob:true}};
+ await run('chats/direct',allowed,{...allowed,newsSend:{bob:now}});
+ // Kendine, yabanciya veya eski tarihle gonderilemez; gruplarda yok.
+ await denied(run('chats/direct',{...allowed,newsSendAllow:{alice:true,bob:true}},{...allowed,newsSendAllow:{alice:true,bob:true},newsSend:{alice:now}}));
+ await denied(run('chats/direct',{...allowed,newsSendAllow:{cara:true}},{...allowed,newsSendAllow:{cara:true},newsSend:{cara:now}}));
+ await denied(run('chats/direct',allowed,{...allowed,newsSend:{bob:now.add(-60000)}}));
+ const group={group:true,members:['alice','bob','cara'],newsSendAllow:{bob:true}};
+ await denied(run('chats/direct',group,{...group,newsSend:{bob:now}}));
+ await denied(run('chats/direct',{...chat,group:true},{...chat,group:true,newsSendAllow:{alice:true}}));
+});

@@ -199,6 +199,37 @@ class ChatMedia {
   static CollectionReference<Map<String, dynamic>> get _collection =>
       FirebaseFirestore.instance.collection('chatMedia');
 
+  /// Fotograf gondermeden once kucultulur (HesapMakinesi'ndeki gibi kalite 85):
+  /// uzun kenar ~2560 piksele iner, konum gibi EXIF bilgileri atilir. Sonuc
+  /// belirgin kucuk degilse veya sikistirma olmazsa orijinal gonderilir.
+  /// GIF'e dokunulmaz (hareket kaybolmasin).
+  @visibleForTesting
+  static Future<Uint8List> Function(Uint8List bytes) photoCompressor =
+      (bytes) => FlutterImageCompress.compressWithList(
+        bytes,
+        minWidth: 2560,
+        minHeight: 2560,
+        quality: 85,
+        keepExif: false,
+      );
+
+  static Future<Uint8List> compactPhoto(Uint8List bytes) async {
+    final gif =
+        bytes.length > 3 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46;
+    if (gif || bytes.length < 400 * 1024) return bytes;
+    try {
+      final smaller = await photoCompressor(bytes);
+      return smaller.isNotEmpty && smaller.length < bytes.length * .9
+          ? smaller
+          : bytes;
+    } catch (_) {
+      return bytes;
+    }
+  }
+
   static Future<String> upload(
     Uint8List bytes,
     String name,
@@ -209,6 +240,7 @@ class ChatMedia {
     bool downloadable = true,
     void Function(double progress)? onProgress,
   }) async {
+    if (kind == 'photo') bytes = await compactPhoto(bytes);
     if (!['file', 'photo', 'video', 'audio'].contains(kind) ||
         bytes.isEmpty ||
         bytes.length > chatAttachmentLimit(kind)) {

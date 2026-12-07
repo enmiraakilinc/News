@@ -288,11 +288,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Chat defaults to dark and theme selection is saved', (
+  testWidgets('Chat theme picker groups light/dark themes and saves choice', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    ChatThemes.selected.value = 'dark';
+    ChatThemes.selected.value = 'blue';
     await tester.pumpWidget(
       MaterialApp(
         home: ChatScaffold(
@@ -308,14 +308,25 @@ void main() {
     );
     await tester.tap(find.byTooltip('Sohbet teması'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Açık'));
+    expect(find.text('Aydınlık Temalar'), findsOneWidget);
+    expect(find.text('Karanlık Temalar'), findsOneWidget);
+    for (final removed in ['Karanlık', 'Açık', 'Mor', 'Şeftali', 'Nane']) {
+      expect(find.text(removed), findsNothing, reason: removed);
+    }
+    // Leylak, aydinlik basligiyla karanlik basligi arasinda.
+    final lightY = tester.getCenter(find.text('Aydınlık Temalar')).dy;
+    final darkY = tester.getCenter(find.text('Karanlık Temalar')).dy;
+    final lilacY = tester.getCenter(find.text('Leylak')).dy;
+    expect(lilacY, inExclusiveRange(lightY, darkY));
+    expect(tester.getCenter(find.text('✓ Gece mavisi')).dy, greaterThan(darkY));
+    await tester.tap(find.text('Leylak'));
     await tester.pumpAndSettle();
     expect(
       Theme.of(tester.element(find.text('Sohbet'))).brightness,
       Brightness.light,
     );
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('neural_chat_theme'), 'light');
+    expect(prefs.getString('neural_chat_theme'), 'lilac');
   });
   testWidgets('Composer stays above keyboard and returns after dismissal', (
     tester,

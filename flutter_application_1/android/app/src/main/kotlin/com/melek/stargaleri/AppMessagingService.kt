@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -27,9 +28,16 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        // Hiz: bildirim once gosterilir; varis zamani kaydi (yalnizca teshis) sonra yazilir.
-        if (message.data["type"] == "chat") showChatNotification(message)
-        rememberChatPushReceipt(message)
+        // 1.18.6 sirasi geri getirildi: once varis kaydi, sonra bildirim. Bildirimde
+        // bir hata olursa servis cokmez; kayit ve Dart tarafi yine calisir.
+        try { rememberChatPushReceipt(message) } catch (error: Throwable) {
+            Log.w(TAG, "chat receipt failed", error)
+        }
+        if (message.data["type"] == "chat") {
+            try { showChatNotification(message) } catch (error: Throwable) {
+                Log.w(TAG, "chat notification failed", error)
+            }
+        }
         val receiver = when (message.data["type"]) {
             "wake" -> WakeMessageReceiver::class.java
             "voice_call", "voice_call_end" -> VoiceMessageReceiver::class.java
@@ -75,9 +83,17 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         val eventId = message.data["eventId"] ?: return
         val preferences = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (preferences.getString("flutter.my_uid", null) != recipient) return
-        val seen = getSharedPreferences("chat_push_events", Context.MODE_PRIVATE)
+        val seen = getSharedPreferences(EVENTS_FILE, Context.MODE_PRIVATE)
         val eventIds = seen.getStringSet("seen", emptySet())?.toMutableList() ?: mutableListOf()
         if (eventId in eventIds) return
+        // Uygulama acikken (hangi ekranda olursa olsun) bildirim ve titresim yok:
+        // sohbet ekrani canli yenilenir, listedeki sayaclar zaten guncellenir.
+        if (AppVisibility.foreground) {
+            Log.i(TAG, "chat push: app in foreground, silent")
+            eventIds.add(eventId)
+            seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
+            return
+        }
         val active = preferences.getString("flutter.active_chat_source", null)
         val seenAt = preferences.getLong("flutter.active_chat_at", 0L)
         val chatId = message.data["chatId"]
@@ -87,16 +103,28 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         // "Sadece titresim" acikken bildirim gosterilmez; mesaj bildirimi anahtarindan bagimsizdir.
         if (preferences.getBoolean("flutter.morse_vibration_notifications", false)) {
             MorseVibration.play(this)
+            // FCM, ekranda hicbir bildirime donusmeyen yuksek oncelikli mesajlari
+            // bir sure sonra dusuk oncelige indirir (telefon uykudayken dakikalarca
+            // gecikme, "ilk 1-2 mesajdan sonra titresim gelmiyor"). Bu yuzden en
+            // dusuk onemde, sessiz, durum cubugunda simgesi olmayan ve 3 sn sonra
+            // kendiliginden kalkan bir bildirim de birakilir.
+            try { postVibrationTrace() } catch (error: Throwable) {
+                Log.w(TAG, "vibration trace failed", error)
+            }
             eventIds.add(eventId)
             seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
             return
         }
         // Mesaj bildirimi yalnizca kendi ayarini okur; arama/uyandirma ayarlarindan bagimsizdir.
-        if (!preferences.getBoolean("flutter.content_notification_chats", false)) return
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        if (!preferences.getBoolean("flutter.content_notification_chats", false)) {
+            Log.i(TAG, "chat push: message notifications off in settings"); return
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            Log.i(TAG, "chat push: notifications blocked by system"); return
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
-        ) return
+        ) { Log.i(TAG, "chat push: POST_NOTIFICATIONS not granted"); return }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -115,7 +143,15 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         }
 
         val customText = preferences.getString("flutter.tmpl_chat_messages", null)?.trim()
-        val body = customText?.takeIf { it.isNotEmpty() } ?: "Yeni mesajın var."
+        val baseBody = customText?.takeIf { it.isNotEmpty() } ?: "Yeni mesajın var."
+        // Kok sebep (ilk 1-2 mesajdan sonra ses/titresim yok): her mesaj ayni
+        // numarali (898), ayni metinli bildirimi guncelliyordu. Android icerigi
+        // degismeyen guncellemede yeniden ses/titresim vermeyebilir. Artik eski
+        // bildirim kaldirilip sayili yeni bildirim gosterilir; sayac uygulama
+        // acilinca sifirlanir (AppVisibility).
+        val unseen = seen.getInt(UNSEEN_KEY, 0) + 1
+        seen.edit().putInt(UNSEEN_KEY, unseen).apply()
+        val body = if (unseen > 1) "$baseBody ($unseen)" else baseBody
         val openApp = PendingIntent.getActivity(
             this,
             898,
@@ -125,7 +161,7 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, "chat_messages_v3")
-            .setSmallIcon(R.drawable.ic_stat_neural)
+            .setSmallIcon(smallIcon())
             .setColor(ContextCompat.getColor(this, R.color.notification_accent))
             .setContentTitle("Yeni mesaj")
             .setContentText(body)
@@ -135,10 +171,69 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setVibrate(longArrayOf(0, 250, 150, 250))
+            .setOnlyAlertOnce(false)
+            .setNumber(unseen)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .build()
-        NotificationManagerCompat.from(this).notify(898, notification)
+        val notifications = NotificationManagerCompat.from(this)
+        notifications.cancel(CHAT_NOTIFICATION_ID)
+        notifications.notify(CHAT_NOTIFICATION_ID, notification)
 
         eventIds.add(eventId)
         seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
+    }
+
+    /**
+     * Tek renk bildirim ikonu. Cizilemezse (bazi uretici arayuzleri vektoru
+     * reddedebilir) sistemin kendi mesaj ikonuna donulur; bildirim kaybolmaz.
+     * Not: uygulama simgesi (mipmap ic_neural) 1.18.7'den beri uyarlanabilir
+     * simgedir ve bildirim ikonu olarak kullanilmamalidir.
+     */
+    private fun smallIcon(): Int = try {
+        if (ContextCompat.getDrawable(this, R.drawable.ic_stat_neural) != null) {
+            R.drawable.ic_stat_neural
+        } else android.R.drawable.sym_action_chat
+    } catch (_: Throwable) {
+        android.R.drawable.sym_action_chat
+    }
+
+    /** "Sadece titresim" icin gorunmeyen, sessiz, kisa omurlu iz bildirimi. */
+    private fun postVibrationTrace() {
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (manager.getNotificationChannel(TRACE_CHANNEL) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(TRACE_CHANNEL, "Sessiz iz", NotificationManager.IMPORTANCE_MIN).apply {
+                        enableVibration(false)
+                        setSound(null, null)
+                        setShowBadge(false)
+                    }
+                )
+            }
+        }
+        val trace = NotificationCompat.Builder(this, TRACE_CHANNEL)
+            .setSmallIcon(smallIcon())
+            .setContentTitle("Neural Haber")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setTimeoutAfter(3000)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(this).notify(TRACE_NOTIFICATION_ID, trace)
+    }
+
+    companion object {
+        private const val TAG = "NeuralChatPush"
+        private const val TRACE_CHANNEL = "chat_vibration_trace_v1"
+        private const val TRACE_NOTIFICATION_ID = 899
+        const val CHAT_NOTIFICATION_ID = 898
+        const val UNSEEN_KEY = "unseen_count"
+        const val EVENTS_FILE = "chat_push_events"
     }
 }

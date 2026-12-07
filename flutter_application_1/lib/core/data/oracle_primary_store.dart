@@ -248,6 +248,21 @@ class OraclePrimaryStore {
     };
   }
 
+  /// Bekleyen (sunucuya henuz ulasmamis) yazmalardan bu gorunumu ilgilendiren var mi?
+  bool _hasRelevantPending(_View view) {
+    final query = view.request['query'] as Map<String, dynamic>?;
+    for (final record in outbox.pending) {
+      for (final op in record.operations) {
+        final path = op['path'] as String;
+        final relevant = query != null
+            ? path.substring(0, path.lastIndexOf('/')) == query['path']
+            : path == view.request['path'];
+        if (relevant) return true;
+      }
+    }
+    return false;
+  }
+
   OracleStoreSnapshot _snapshot(_View view, {bool includePending = true}) {
     final rows = {for (final row in view.rows) row['path'] as String: row};
     final paths = <String>{};
@@ -370,6 +385,7 @@ class OraclePrimaryStore {
     void update(_View view) {
       final rows = {for (final row in view.rows) row['path'] as String: row};
       final query = view.request['query'] as Map<String, dynamic>?;
+      var touched = false;
       for (final entry in updates.entries) {
         if (query == null && entry.key != view.request['path']) continue;
         if (query != null &&
@@ -377,12 +393,16 @@ class OraclePrimaryStore {
                 query['path']) {
           continue;
         }
+        touched = true;
         if (entry.value == null) {
           rows.remove(entry.key);
         } else {
           rows[entry.key] = entry.value!;
         }
       }
+      // Bu gorunumu ilgilendirmeyen yazmada satir listesi ayni nesne kalir;
+      // boylece dinleyiciler bosuna yeniden yayin yapmaz (bkz. watch).
+      if (!touched) return;
       view.rows = query == null
           ? rows.values.toList()
           : oracleLocalQuery(rows.values, query, codec);
@@ -424,8 +444,17 @@ class OraclePrimaryStore {
     var lastPull = DateTime.now();
     var generation = 0;
     var failures = 0;
+    // Son yayinlanan durum: yerel bir degisiklik bu gorunumu etkilemediyse
+    // (ornek: "yaziyor" bilgisi yazilirken mesaj listesi) yeniden yayin yapilmaz.
+    // Aksi halde her yazmada butun acik listeler bastan cozulup ciziliyordu.
+    Object? emittedRows;
+    var emittedPending = false;
     void emit() {
-      if (!cancelled && isCurrent()) controller.add(_snapshot(view));
+      if (!cancelled && isCurrent()) {
+        emittedRows = view.rows;
+        emittedPending = _hasRelevantPending(view);
+        controller.add(_snapshot(view));
+      }
     }
 
     late final Future<void> Function() cancel;
@@ -446,7 +475,12 @@ class OraclePrimaryStore {
             // Local commits/outbox acknowledgements are newer than any read
             // request that may still be in flight.
             generation++;
-            emit();
+            final pending = _hasRelevantPending(view);
+            if (!identical(view.rows, emittedRows) ||
+                pending ||
+                emittedPending) {
+              emit();
+            }
           }
           if (!isCurrent() ||
               !cacheOnly && (!networkEnabled || waitingForNetwork)) {

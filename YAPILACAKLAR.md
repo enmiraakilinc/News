@@ -1,21 +1,146 @@
 # Yapilacaklar
 
 Son guncelleme: 7 Aralik 2026. Surum 1.18.7+2138 yayinlandi (GitHub release, sunucu,
-guncelleme kaydi ve bildirimi). Siradaki is: telefonda deneme.
+guncelleme kaydi ve bildirimi). 1.18.8+2139 icin ilk APK derlendi ama sonra tema listesi,
+okundu, "Haberlere gonder", bildirim, tek uygulama karti ve ders notlarina belge ekleme geldi.
+Guncel 1.18.8+2139 APK derlendi (`artifacts/releases/1.18.8/`, SHA-256 9a83228a...ad42881,
+imza dogrulandi). Commit/push yapildi (onayli, 7 Aralik 2026, `origin main`; APK'lar commit'e
+girmedi). Sunucu kurali (`server/src/write_policy.mjs`) yayini ve GitHub release onay bekliyor.
 
 Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
 "Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 5).
 
 ## Aktif isler
 
-### Telefonda denenecek (1.18.7 kurulunca)
+### 1.18.8 (APK derlendi, commit/push yapildi; GitHub release, sunucu yayini onay bekliyor)
+Son kullanilanlarda tek kart (yeni istek):
+- [x] Kok sebep: web paneldeki "Uygulamaya gec" (`neuralscope://open`) tarayicidan acilinca
+  MainActivity (singleTop) tarayicinin gorevi icinde ikinci bir kopya olarak basliyordu; son
+  kullanilanlarda tarayici karti uygulamayi gosteriyor, kendi kartimiz da duruyordu.
+- [x] Duzeltme: baglanti artik gorunmez ara ekrana (`DeepLinkActivity`) gelir; uygulamayi kendi
+  kartinda one getirir (acik kopya kullanilir) ve hemen kapanir. Veri tasinmaz.
+- [x] Ek koruma: kurulum/guncelleme ekranindaki "Ac" ile acildiktan sonra ana ekran simgesine
+  basilinca olusabilen ikinci kopya kapanir, mevcut kopya one gelir.
+- [x] Kontrol edildi, sorun yok: bildirim, arama ve mikrofon bildirimlerinden acilis (yeni gorev
+  istegiyle mevcut karti buluyor); gelen arama ve uyandirma ekranlari son kullanilanlarda zaten
+  gizli. `launchMode` / `taskAffinity` degistirilmedi (kamera / dosya secici gibi ekranlar
+  kapanmasin diye).
+Ders notlarina belge (yeni istek):
+- [x] Ders notu ekranina "Belge ekle" dugmesi: PDF, Word (doc/docx), Excel (xls/xlsx), PowerPoint
+  (ppt/pptx), OpenDocument, RTF, TXT, CSV; en fazla 100 MB. Sayfada "Belge" basligi ve dosya adi.
+- [x] Dokununca PDF uygulama icindeki PDF goruntuleyicide acilir (tarayicidaki ile ayni, ekran
+  korumali, baska uygulamaya verilmez); diger turler telefondaki uygun uygulamayla acilir.
+- [x] Saklama: kisisel ders notlarinda belge kalici (telefonda + kisisel bulut yedegi). Ortak ders
+  notlarinda video/ses gibi sifreli parcalar halinde ve 1 hafta (sunucu ortak ders dosyalarini 1
+  hafta okutuyor). Silinince dosya da silinir.
+Erken "goruldu" (yeni istek):
+- [x] Mesaj yalnizca sohbet sayfasi en ustteyken, gizli degilken ve uygulama on plandayken okundu
+  isaretlenir (`chatVisibleForReading`). Sohbetin ustunde tarayici, haber, profil gibi bir sayfa
+  aciksa veya uygulama arka plandaysa gelen mesaj okunmamis kalir; sohbete donulunce isaretlenir.
+  Sohbet ve mektup ekrani icin gecerli.
+"Haberlere gonder" (yeni istek, HesapMakinesi'ndeki "hesap makinesine gonder" mantigi):
+- [x] Kisi ayrintilarinda (yalnizca birebir sohbet) "Beni haberlere gonderebilir" anahtari: her
+  kisi kendi iznini verir. Karsi taraf izin verdiyse "Haberlere gonder" butonu gorunur; izin yoksa
+  gizli.
+- [x] Basilinca karsi tarafin uygulamasi gizli alandaysa ustteki tum sayfalari kapatip haber
+  sayfasina doner (geri tusuyla ayni). Arama suruyorsa arama bitince doner. Uygulama kapaliysa
+  zaten haber sayfasinda acilir; eski bir istek yeni kurulumda kullaniciyi atmaz.
+- [x] Izin ve istek sohbet kaydinda tutulur (`newsSendAllow`, `newsSend`). Sunucu kurali: herkes
+  yalnizca kendi iznini yazar, istek yalnizca karsi uyeye ve o izin verdiyse gider; gruplarda yok.
+  Yeni SQL / tablo gerekmedi.
+- [ ] Sunucuya yayin gerekli: `server/src/write_policy.mjs` (onay bekliyor). Yayinlanmadan buton
+  "Gonderilemedi" der, anahtar kaydedilmez.
+Bildirim / titresim devamliligi (yeni istek):
+- [x] Bulgu (kod): her mesaj ayni numarali (898), ayni metinli bildirimi guncelliyordu; Android
+  icerigi degismeyen guncellemede yeniden ses/titresim vermeyebiliyor ("ilk 1-2 mesajdan sonra
+  susuyor"). Artik eski bildirim kaldirilip sayili ("Yeni mesajin var. (3)") yeni bildirim
+  gosteriliyor; uygulama acilinca bildirim kalkiyor ve sayac sifirlaniyor.
+- [x] Bulgu (FCM): "Sadece titresim" modunda push hicbir bildirime donusmuyordu; FCM bu durumda
+  sonraki yuksek oncelikli mesajlari dusuk oncelige indirebiliyor (telefon uykudayken dakikalarca
+  gecikme). Artik titresimle birlikte sessiz, durum cubugunda simgesi olmayan, kilit ekraninda
+  gorunmeyen ve 3 sn'de kendiliginden kalkan bir iz bildirimi birakiliyor.
+- [x] Pil kisitlamasi: Ayarlar > Izinler'de "Pil kisitlamasi" satiri (HesapMakinesi'ndeki gibi);
+  kaldirilirsa telefon uykudayken de bildirim gecikmez. Eskiden bu secenek hic yoktu.
+- [x] Bulgu (sunucu, salt-okunur): son 30 saatte mesajlarin ~%80'i 10 sn icinde cihaza ulasmis,
+  ~%10'u 10 sn - 2 dk, ~%10'u 2 dk'dan uzun (telefon uykusu / dusurulen oncelik). Son 24 saatte 26
+  gonderim "http_410" (eski, gecersiz cihaz anahtari); en yeni anahtar once denendigi icin mesaji
+  engellemiyor.
+- [ ] Not: Android 15'teki "Bildirim bekleme suresi" (Notification cooldown) ayari aciksa art arda
+  gelen bildirimlerin sesi/titresimi telefon tarafindan kisilir; uygulama bunu kapatamaz, telefon
+  ayarlarindan kapatilmali.
+Bildirim ve akicilik:
+- [x] Uygulama acikken (hangi ekranda olursa olsun) sohbet bildirimi ve titresim yok; arka planda /
+  kapaliyken var (`AppVisibility.kt`). Uygulama aciksa icerik ve haber bildirimi / titresimi de yok.
+- [x] Mesaj bildirimi: 1.18.6 sirasi geri geldi, hata servisi durdurmuyor, ikon yedekli; neden
+  gosterilmedigi logcat'e (`NeuralChatPush`) yaziliyor.
+- [x] Yazarken kasma: "yaziyor" yazmasi artik mesaj listesini yeniden cizdirmiyor; yazi kutusu ile
+  liste ayri katmanda. "Yaziyor" tazeleme 3 sn -> 5 sn.
+- [x] "Ifade birak" hizli bari HesapMakinesi'ndeki gibi: varsayilan 6, en fazla 8, sonda kalem.
+Medya gonderimi:
+- [x] Fotograf / video onizlemesinde "Indirilebilir / Indirilemez" secimi; secim sohbette kalir.
+- [x] Onizleme buyudu; dokununca fotograf tam ekran (iki parmakla buyutme), video tam ekran
+  oynatici (buyutme, hiz). Videonun ilk karesi onizlemede gorunur.
+- [x] Fotograflar gondermeden once kucultuluyor (kalite 85, uzun kenar ~2560 px, konum bilgisi
+  atilir); kuculmezse orijinal gider, GIF'e dokunulmaz. Eskiden 3-12 MB orijinal gidiyordu.
+Goruntulu arama:
+- [x] Arka plan bulaniklastirma calismiyordu: kamera karesi yan geldigi halde kisi algilayiciya
+  dondurulmeden veriliyordu (kisi bulunamiyordu); her karede agir RGB donusumu takilma yapiyordu.
+  Kare dik cevrilerek veriliyor, birlestirme YUV'de ve hafif.
+- [x] Yildiza dokun = bulanik ac/kapat (acikken sari), basili tut = beyaz / gorsel secenekleri.
+  Alt menude de "Bulanik arka plan" ve "Arka plan sec" var.
+- [x] Baglaninca WhatsApp duzeni: ust cubuk kalkar, karsi taraf tam ekran, kendi goruntun kucuk
+  pencerede (surukle; dokununca yer degistirir). Kontroller altta ince tutamakla acilan panelde
+  (Aramayi bitir dahil). Baglanti oncesi ekran ayni.
+- [x] Video veri siniri: giden video en fazla 600 kbit/sn, 15 kare (eskiden sinirsizdi, 1.5-2.5
+  Mbit'e cikabiliyordu). Giden video saatte en fazla ~270 MB (eskiden ~700-1100 MB olabiliyordu).
+Temalar:
+- [x] Tema listesi sadelesti: Karanlik, Acik (Aydinlik), Mor, Seftali, Nane kaldirildi. Aydinlik tema
+  yalnizca Leylak. Karanlik (siyah zeminli): Pastel mavi, Gece mavisi, Ay isigi, Pudra, Love, Turuncu.
+  Secim ekraninda "Aydinlik Temalar" ve "Karanlik Temalar" basliklari; Ozel renk en altta.
+- [x] Kaldirilan temayi kullananlar otomatik tasinir: Karanlik -> Gece mavisi, Mor -> Ay isigi,
+  Acik / Seftali / Nane -> Leylak (sohbet ve haber ekrani). Haber ekraninin varsayilani Gece mavisi.
+- [x] Love: koyu bordo #2B0608 zemin, kizil balon, acik yazilar. Turuncu: ana renk #D46F11, balon ayni
+  tonun koyusu (#8A4507, beyaz yazi).
+- [x] Ozel renk: hazir oneriler kaldirildi; yalnizca hex kodu + Karanlik / Aydinlik secimi. Gecersiz
+  kodda Uygula kapali.
+- [x] "✓✓ Okundu": her temada balona gore en az 4.5 kontrastli mavi (once WhatsApp mavisi).
+Temizlik:
+- [x] `lib/features/tools/recipe_screen.dart` silindi (onayli; hicbir yerden kullanilmiyordu).
+Dogrulama:
+- [ ] Telefonda: bulaniklastirma kisiyi net, arkayi bulanik gosteriyor mu; kamera takiliyor mu;
+  tutamak, panel, kucuk pencere yer degistirme; aramada goruntu netligi.
+- [ ] Telefonda: onizleme secimi ve buyutme; fotograf kalitesi yeterli mi.
+- [ ] Telefonda: tema basliklari, Leylak, siyah zeminli temalar, Love bordo, Turuncu #D46F11, ozel renk
+  Karanlik/Aydinlik, eski temasi kaldirilan hesapta otomatik gecis;
+  "Okundu" her temada belirgin mi.
+- [ ] Telefonda: hizli bar tek satirda, duzenleme kaydediliyor.
+- [ ] Telefonda: web panelden "Uygulamaya gec", bildirimden acma, guncelleme sonrasi "Ac" + simge;
+  son kullanilanlarda tek kart kaliyor mu.
+- [ ] Telefonda: ders notuna PDF ve Word ekle, listede gorunuyor, PDF uygulama icinde aciliyor,
+  Word telefondaki uygulamayla aciliyor; ortak derste karsi taraf da acabiliyor.
+- [ ] Telefonda: tarayici / haber / profil acikken gelen mesaj karsi tarafta "Okundu" olmuyor;
+  sohbete donunce oluyor. Uygulama arka plandayken de okunmamis kaliyor.
+- [ ] Telefonda (sunucu kurali yayinlandiktan sonra): "Beni haberlere gonderebilir" anahtari,
+  karsi tarafta butonun gorunmesi / gizlenmesi, basinca karsi tarafin haber sayfasina donmesi.
+- [ ] Telefonda: arka planda / kapaliyken art arda 5 mesaj -> her birinde titresim ve bildirim
+  sayisi artiyor; "Sadece titresim" acikken her mesajda titriyor; pil kisitlamasi kaldirilinca
+  uyku modunda 5-10 sn icinde geliyor.
+- [ ] Telefonda: uygulama acikken mesaj gelince titresim/bildirim yok; arka planda / kapaliyken
+  bildirim geliyor; yazarken akicilik. Bildirim yine gelmezse: Mesaj bildirimi acik mi, "Sadece
+  titresim" kapali mi, Android bildirim izni var mi (her surumde ayarlar sifirlanmis olabilir).
+
+### Bekletilen (karar: simdilik yapilmayacak)
+- [ ] Ortak ders notlarindaki belgeler kalici olmayacak (karar, 7 Aralik 2026): mevcut okuma
+  kurali korunur, 1 hafta saklanir; sunucu SQL kurali simdilik degistirilmez.
+- [ ] Ses kaydinda indirilebilir / indirilemez: ses kayitlari alicida hic indirilemiyor; alicida
+  indirme + sunucu kurali degisikligi (sunucu deploy onayi) gerekir.
+- [ ] Videolari gondermeden once 720p'ye sikistirma (su an sikistirilmadan gidiyor; buyuk yerel is).
+
+### Telefonda denenecek (1.18.7'den kalan, 1.18.8 ile birlikte)
 - [ ] Uygulama normal aciliyor ve calisiyor (sunucuda girise engel kontrolu eklendi; deploy sonrasi
   henuz uygulamadan istek gelmedi).
-- [ ] Temalar: canli turuncu, Seftali / Nane / Leylak, "Ozel renk" (hex ve hazir renkler), haber ve
-  sohbet tema secicisi.
-- [ ] "✓✓ Okundu" mavi ve belirgin; Gonderildi / Iletildi eski renkte.
 - [ ] Mesaj ekrani: klavye acma/kapama ve mesaj gonderme akici mi (telefonsuz olculemedi).
-- [ ] Mesaj bildirimi: gelis suresi; telefon bir sure cevrimdisi kalinca (1 saate kadar) yine geliyor mu.
+- [ ] Mesaj bildirimi gelis suresi ve 1 saatlik omur (1.18.8 ile birlikte denenecek).
 - [ ] Simge (ana ekran, uygulama cekmecesi, temali simge) ve bildirim cubugundaki ikon (mesaj, arama).
 - [ ] Uygulama kapaliyken "Sadece titresim" acik, karsidan mesaj -> titremeli.
 - [ ] Web panel (telefondan): her acilista sifre, sifre degistirme, engelle / engeli kaldir,
@@ -37,8 +162,6 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
   yeniden baslangicta PIN isteniyor.
 - [ ] Bildirim ayarlarinda gizli resimler / ortak dilekler / ozel gunler bildirimlerinin silinmesi
   (silme kurali geregi onay gerekli).
-- [ ] Mesaj bildirimi sabit numarayla (898) gosteriliyor; yeni mesaj oncekinin yerine geciyor.
-  Ayri ayri gosterilsin mi?
 
 ### Bakim (onayla yapilir)
 - [ ] Sunucu yedekleri: `/var/backups/neural-predeploy-20261206210453.tgz` (eski push anahtarini

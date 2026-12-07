@@ -130,7 +130,8 @@ Future<void> checkIncomingContent() async {
         await prefs.setInt(kind.seenKey, partnerCount);
         continue;
       }
-      final allowed = kind.id == kNotifChats.id
+      // Uygulama aciksa yeni icerik ekranda gorulur: bildirim/titresim yok.
+      final allowed = kind.id == kNotifChats.id || await appVisibleNow()
           ? false
           : await contentNotificationEnabled(kind);
       if (allowed && partnerCount > seen) {

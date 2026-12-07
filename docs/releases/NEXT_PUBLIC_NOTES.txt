@@ -1,7 +1,7 @@
-• Turuncu tema daha canlı ve sıcak bir tona geçti; Şeftali, Nane ve Leylak adlı yumuşak temalar eklendi.
-• Tema listesinde "Özel renk": renk kodunu (ör. #FF9A76) yazarak veya hazır renklerden seçerek kendi temanı oluşturabilirsin.
-• Okunan mesajlarda "✓✓ Okundu" artık her temada belirgin mavi renkte görünür.
-• Mesaj ekranında klavye açılıp kapanırken ve mesaj gönderirken takılmalar azaltıldı.
-• Mesaj bildirimleri, telefon bir süre çevrimdışı kalsa da bir saate kadar ulaşır.
-• Uygulama simgesi her telefonda düzgün görünür; bildirim çubuğunda artık boş kare yerine uygulama simgesi çıkar.
-• Uygulama kapalıyken de "Sadece titreşim" ayarı çalışır.
+• Uygulama açıkken gereksiz mesaj bildirimi ve titreşim gelmez; arka planda ve kapalıyken bildirimler gelir. Mesaj bildirimi daha güvenilir.
+• Sohbette yazarken yaşanan takılma giderildi.
+• "İfade bırak" hızlı barı: en fazla 8 sık kullanılan emoji, kalemle kolayca düzenlenir.
+• Fotoğraf ve video gönderirken önizlemede "İndirilebilir / İndirilemez" seçilir; önizleme tam ekran açılıp büyütülebilir.
+• Fotoğraflar gönderilmeden önce kalite korunarak küçültülür; daha az internet harcanır.
+• Görüntülü aramada arka plan bulanıklaştırma çalışır (yıldıza dokun). Bağlanınca karşı taraf tam ekran, kendi görüntün küçük pencerede; kontroller alttaki ince çizgiden açılır. Görüntülü arama daha az internet harcar.
+• Temalar sadeleşti: tema listesinde "Aydınlık Temalar" (Leylak) ve "Karanlık Temalar" (siyah zeminli; Love koyu bordo, Turuncu yeni tonunda) başlıkları var. "Özel renk" için renk kodu ve Karanlık / Aydınlık seçimi. Kaldırılan bir temayı kullanıyorsan en yakın temaya otomatik geçilir. "✓✓ Okundu" her temada belirgin.

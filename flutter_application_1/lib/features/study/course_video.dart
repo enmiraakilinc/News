@@ -9,10 +9,16 @@ import 'course_repository.dart';
 import '../media/audio_file_types.dart';
 
 const courseVideoLifetime = Duration(days: 7);
-bool courseVideoExpired(LessonNote note) =>
+
+/// Video ve ses 1 hafta saklanir. Belgeler kisisel derslerde kalicidir;
+/// ortak derslerde sunucu dosya parcalarini 1 hafta tuttugu icin onlar da 1 hafta.
+bool courseVideoExpired(LessonNote note, {bool shared = true}) =>
+    !(note.kind == 'document' && !shared) &&
     !note.created.add(courseVideoLifetime).isAfter(DateTime.now());
 
 class CourseVideo {
+  static int _limit(String kind) =>
+      kind == 'video' ? maxChatVideoBytes : maxChatAudioBytes;
   static DocumentReference<Map<String, dynamic>> _entry(
     SharedCourseRepository repo,
     String folder,
@@ -30,8 +36,9 @@ class CourseVideo {
     String extension = 'mp4',
   }) async {
     if (extension != 'mp4' &&
-        !AudioFileTypes.mimeTypes.containsKey(extension)) {
-      throw Exception('Ses dosyasının türü desteklenmiyor.');
+        !AudioFileTypes.mimeTypes.containsKey(extension) &&
+        !courseDocumentTypes.containsKey(extension)) {
+      throw Exception('Dosyanın türü desteklenmiyor.');
     }
     if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(id)) {
       throw Exception('Dosya kaydı geçersiz.');
@@ -46,18 +53,19 @@ class CourseVideo {
     XFile source, {
     String kind = 'video',
     String extension = 'mp4',
+    String? fileName,
   }) async {
     final size = await source.length();
-    if (kind != 'video' && kind != 'audio') {
+    if (!courseFileKinds.contains(kind)) {
       throw ArgumentError('Unsupported course media');
     }
-    final limit = kind == 'audio' ? maxChatAudioBytes : maxChatVideoBytes;
+    final limit = _limit(kind);
     if (size < 1 || size > limit) {
-      throw Exception(
-        kind == 'audio'
-            ? 'Ses dosyası en fazla 100 MB olabilir.'
-            : 'Ders videosu en fazla 100 MB olabilir.',
-      );
+      throw Exception(switch (kind) {
+        'audio' => 'Ses dosyası en fazla 100 MB olabilir.',
+        'document' => 'Belge en fazla 100 MB olabilir.',
+        _ => 'Ders videosu en fazla 100 MB olabilir.',
+      });
     }
     if (repo is LocalCourseRepository) {
       await File(
@@ -72,8 +80,13 @@ class CourseVideo {
       LessonNote(
         id: id,
         kind: kind,
-        audioExtension: extension,
-        text: kind == 'audio' ? 'Ses yükleniyor…' : 'Video yükleniyor…',
+        audioExtension: kind == 'audio' ? extension : 'm4a',
+        fileName: fileName,
+        text: switch (kind) {
+          'audio' => 'Ses yükleniyor…',
+          'document' => 'Belge yükleniyor…',
+          _ => 'Video yükleniyor…',
+        },
         created: DateTime.now(),
       ),
     );
@@ -119,7 +132,7 @@ class CourseVideo {
       final file = await localFile(
         repo,
         note.id,
-        extension: note.kind == 'audio' ? note.audioExtension : 'mp4',
+        extension: courseMediaExtension(note.toJson()),
       );
       if (await file.exists()) await file.delete();
     } else {
@@ -140,24 +153,21 @@ class CourseVideo {
     LessonNote note,
     File destination,
   ) async {
-    if (courseVideoExpired(note)) {
+    if (courseVideoExpired(note, shared: repo.shared)) {
       throw Exception('Dosyanın bir haftalık erişim süresi doldu.');
     }
     if (repo is LocalCourseRepository) {
       final file = await localFile(
         repo,
         note.id,
-        extension: note.kind == 'audio' ? note.audioExtension : 'mp4',
+        extension: courseMediaExtension(note.toJson()),
       );
       await repo.restoreMedia(note, file);
       if (!await file.exists()) throw Exception('Dosya artık bulunamıyor.');
       return file;
     }
     if (note.videoChunks < 1 ||
-        note.videoChunks >
-            ((note.kind == 'audio' ? maxChatAudioBytes : maxChatVideoBytes) /
-                    mediaChunkBytes)
-                .ceil()) {
+        note.videoChunks > (_limit(note.kind) / mediaChunkBytes).ceil()) {
       throw Exception('Dosya kaydı geçersiz.');
     }
     final shared = repo as SharedCourseRepository;

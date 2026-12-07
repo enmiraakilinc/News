@@ -66,7 +66,7 @@ void main() {
       const label = 'Karşı tarafın beni kaydettiği isim ve bildirim tercihleri';
       await tester.pumpWidget(
         MaterialApp(
-          theme: ChatThemes.conversationTheme('purple'),
+          theme: ChatThemes.conversationTheme('moon'),
           home: MediaQuery(
             data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
             child: Scaffold(

@@ -31,6 +31,22 @@ Future<void> playMorseVibration() async {
   }
 }
 
+/// Uygulama ekrani su an acik mi? Android tarafi (MainActivity onStart/onStop)
+/// 'app_visible_since' ayarini yazar; arka plan izolati da okuyabilir.
+/// Uygulama cokup kayit kalirsa 12 saat sonra yok sayilir, bildirimler susmaz.
+Future<bool> appVisibleNow() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final since = prefs.getInt('app_visible_since');
+    if (since == null) return false;
+    final age = DateTime.now().millisecondsSinceEpoch - since;
+    return age >= 0 && age < const Duration(hours: 12).inMilliseconds;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<void> migrateNotificationPreferences() async {
   final p = await SharedPreferences.getInstance();
   await p.reload();

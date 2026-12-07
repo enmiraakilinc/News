@@ -19,25 +19,44 @@ class ChatThemes {
   static Future<void>? _loading;
   static final Map<String, ThemeData> _cache = {};
   static const names = {
-    'dark': 'Karanlık',
-    'light': 'Açık',
+    'lilac': 'Leylak',
+    'pastel': 'Pastel mavi',
     'blue': 'Gece mavisi',
-    'purple': 'Mor',
-    'pastel': 'Pastel mavi • Krem',
     'moon': 'Ay ışığı',
     'rose': 'Pudra',
     'love': 'Love',
     'orange': 'Turuncu',
-    'peach': 'Şeftali (soft)',
-    'mint': 'Nane (soft)',
-    'lilac': 'Leylak (soft)',
     'custom': 'Özel renk',
   };
+
+  /// Kaldirilan temalar (1.18.8): kaydi bunlarda kalan kullanici en yakin
+  /// temaya tasinir, uygulama bozulmaz.
+  static const removedThemes = {
+    'dark': 'blue',
+    'light': 'lilac',
+    'mist': 'lilac',
+    'purple': 'moon',
+    'peach': 'lilac',
+    'mint': 'lilac',
+  };
+
+  /// Kayitli tema adini gecerli bir temaya cevirir (bilinmeyen: null).
+  static String? validTheme(String? saved) {
+    final value = removedThemes[saved] ?? saved;
+    return names.containsKey(value) ? value : null;
+  }
 
   /// Kullanıcının hex koduyla seçtiği renk ('custom' teması). Varsayılan şeftali.
   static int customColor = defaultCustomColor;
   static const int defaultCustomColor = 0xffff9a76;
   static const _customKey = 'neural_chat_custom_color';
+
+  /// Özel temanın Karanlık mı Aydınlık mı kurulacağı (kullanıcı seçer).
+  static bool customDark = false;
+  static const _customDarkKey = 'neural_chat_custom_dark';
+
+  /// Aydınlık kalan tek tema; geri kalanlar siyah/koyu yapıdadır.
+  static const lightThemes = {'lilac'};
 
   /// "#FF8800", "ff8800", "#F80" biçimlerini kabul eder; saydamlık her zaman tam.
   static int? parseHexColor(String input) {
@@ -53,25 +72,32 @@ class ChatThemes {
   static String hexOf(int color) =>
       '#${(color & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
-  static Future<void> chooseCustomColor(int color) async {
+  static Future<void> chooseCustomColor(int color, {bool? dark}) async {
     customColor = 0xff000000 | color;
+    customDark = dark ?? Color(customColor).computeLuminance() < .18;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_customKey, customColor);
+    await prefs.setBool(_customDarkKey, customDark);
     selected.refresh();
   }
 
   static Future<void> load() => _loading ??= _load();
+  @visibleForTesting
+  static Future<void> reloadForTest() => _loading = _load();
   static Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     accent = null;
     roundness = 14;
     customColor = prefs.getInt(_customKey) ?? defaultCustomColor;
+    // Eski kayitlarda secim yok: rengin acikligina gore karar verilir.
+    customDark =
+        prefs.getBool(_customDarkKey) ??
+        Color(customColor).computeLuminance() < .18;
     final saved = prefs.getString('neural_chat_theme');
-    if (saved == 'mist') {
-      selected.value = 'light';
-      await prefs.setString('neural_chat_theme', 'light');
-    } else if (names.containsKey(saved)) {
-      selected.value = saved!;
+    final valid = validTheme(saved);
+    if (valid != null) {
+      selected.value = valid;
+      if (valid != saved) await prefs.setString('neural_chat_theme', valid);
     }
     selected.refresh();
   }
@@ -84,21 +110,12 @@ class ChatThemes {
 
   static ThemeData theme(String value) {
     final key =
-        '$value:$accent:$roundness${value == 'custom' ? ':$customColor' : ''}';
+        '$value:$accent:$roundness${value == 'custom' ? ':$customColor:$customDark' : ''}';
     return _cache.putIfAbsent(key, () => _buildTheme(value));
   }
 
   static ThemeData conversationTheme(String value) {
-    final base = theme(value);
-    final scheme = value == 'purple'
-        ? ColorScheme.fromSeed(seedColor: const Color(0xff614692)).copyWith(
-            primary: const Color(0xff492e79),
-            primaryContainer: const Color(0xff614692),
-            onPrimaryContainer: Colors.white,
-            surface: const Color(0xfffef7ff),
-            surfaceContainerLowest: Colors.white,
-          )
-        : base.colorScheme;
+    final scheme = theme(value).colorScheme;
     // Build text/icon defaults from this scheme too: copying a dark theme and
     // only replacing its colors leaves white controls on the light reference.
     return ThemeData(useMaterial3: true, colorScheme: scheme).copyWith(
@@ -129,10 +146,6 @@ class ChatThemes {
         ? const Color(0xff420303)
         : value == 'orange'
         ? const Color(0xfff77737)
-        : value == 'peach'
-        ? const Color(0xffffb59a)
-        : value == 'mint'
-        ? const Color(0xff8fd3b6)
         : value == 'lilac'
         ? const Color(0xffb9a6e8)
         : value == 'custom'
@@ -147,54 +160,52 @@ class ChatThemes {
         ? const Color(0xffc68b9d)
         : value == 'blue'
         ? const Color(0xff608dcc)
-        : value == 'purple'
-        ? const Color(0xffab79cc)
         : const Color(0xff479c86);
     var scheme = ColorScheme.fromSeed(
       seedColor: seed,
       brightness: _isLight(value) ? Brightness.light : Brightness.dark,
       // Soft ve özel temalarda seçilen ton soluklaşmadan korunur.
-      dynamicSchemeVariant: ['peach', 'mint', 'lilac', 'custom'].contains(value)
+      dynamicSchemeVariant: ['lilac', 'custom'].contains(value)
           ? DynamicSchemeVariant.fidelity
           : DynamicSchemeVariant.tonalSpot,
     );
+    if (!_isLight(value)) scheme = _black(scheme);
     if (value == 'love') {
+      // Koyu bordo / kizil (#2B0608) zemin; yazilar acik pembe-beyaz.
       scheme = scheme.copyWith(
-        primary: const Color(0xfff26b75),
-        onPrimary: const Color(0xff26090c),
-        primaryContainer: const Color(0xff55242a),
-        onPrimaryContainer: const Color(0xffffe2e4),
-        surface: const Color(0xff171516),
-        onSurface: const Color(0xfff3e9ea),
-        surfaceContainerLowest: const Color(0xff100f10),
-        surfaceContainerLow: const Color(0xff1d1a1b),
-        surfaceContainer: const Color(0xff252122),
-        surfaceContainerHigh: const Color(0xff302a2b),
+        primary: const Color(0xffff7a86),
+        onPrimary: const Color(0xff2b0608),
+        primaryContainer: const Color(0xff7a1520),
+        onPrimaryContainer: const Color(0xffffe4e6),
+        secondaryContainer: const Color(0xff5a1018),
+        onSecondaryContainer: const Color(0xffffdadd),
+        surface: const Color(0xff2b0608),
+        onSurface: const Color(0xfff8e9ea),
+        onSurfaceVariant: const Color(0xffe2c4c6),
+        surfaceContainerLowest: const Color(0xff1c0304),
+        surfaceContainerLow: const Color(0xff340a0d),
+        surfaceContainer: const Color(0xff3d0d11),
+        surfaceContainerHigh: const Color(0xff481217),
+        surfaceContainerHighest: const Color(0xff55171d),
+        outlineVariant: const Color(0xff6b2a30),
       );
     }
     if (value == 'orange') {
-      // Instagram'ın canlı, sıcak turuncusu (#F77737 çevresi); geniş zeminde
-      // değil vurguda ve gönderilen balonda. Yazılar okunur kalacak şekilde
-      // balon biraz koyu (beyaz yazı ile kontrast >= 4.5).
+      // Ana renk #D46F11. Gonderilen balon ayni tonun koyusu: beyaz yazi ve
+      // "okundu" mavisi okunur kalir (#D46F11 uzerinde ikisi de okunmuyordu).
       scheme = scheme.copyWith(
-        primary: const Color(0xffff7f3f),
-        onPrimary: const Color(0xff2b1104),
-        primaryContainer: const Color(0xffc2410c),
+        primary: const Color(0xffd46f11),
+        onPrimary: const Color(0xff1f0e02),
+        primaryContainer: const Color(0xff8a4507),
         onPrimaryContainer: Colors.white,
-        surface: const Color(0xff171513),
-        onSurface: const Color(0xfff4efe9),
-        surfaceContainerLowest: const Color(0xff100f0e),
-        surfaceContainerLow: const Color(0xff1d1a18),
-        surfaceContainer: const Color(0xff26211e),
-        surfaceContainerHigh: const Color(0xff322a26),
+        secondaryContainer: const Color(0xff5c3006),
+        onSecondaryContainer: const Color(0xffffdcc0),
       );
     }
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: value == 'pastel'
-          ? const Color(0xfffaf6ed)
-          : scheme.surface,
+      scaffoldBackgroundColor: scheme.surface,
       cardTheme: CardThemeData(
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -210,7 +221,7 @@ class ChatThemes {
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: value == 'love'
-            ? Colors.black
+            ? scheme.surfaceContainerLowest
             : scheme.surfaceContainer,
         foregroundColor: scheme.onSurface,
       ),
@@ -218,16 +229,24 @@ class ChatThemes {
   }
 }
 
-bool _isLight(String value) {
-  if (['light', 'pastel', 'rose', 'peach', 'mint', 'lilac'].contains(value)) {
-    return true;
-  }
-  // Özel renk koyuysa koyu tema, açıksa açık tema kurulur.
-  if (value == 'custom') {
-    return Color(ChatThemes.customColor).computeLuminance() >= .18;
-  }
-  return false;
-}
+bool _isLight(String value) => value == 'custom'
+    ? !ChatThemes.customDark
+    : ChatThemes.lightThemes.contains(value);
+
+/// Koyu temalarin ortak siyah yapisi: zemin ve paneller notr siyah tonlari,
+/// renk yalnizca vurgu ve gonderilen balonda kalir (her koyu tema ayni gri
+/// zeminde bogulmaz, ayrica OLED ekranda daha az pil harcar).
+ColorScheme _black(ColorScheme scheme) => scheme.copyWith(
+  surface: const Color(0xff0d0d0e),
+  onSurface: const Color(0xfff1f1f2),
+  onSurfaceVariant: const Color(0xffc4c4c8),
+  surfaceContainerLowest: const Color(0xff060606),
+  surfaceContainerLow: const Color(0xff131314),
+  surfaceContainer: const Color(0xff19191b),
+  surfaceContainerHigh: const Color(0xff222225),
+  surfaceContainerHighest: const Color(0xff2c2c30),
+  outlineVariant: const Color(0xff3a3a3f),
+);
 
 class ChatScaffold extends StatefulWidget {
   final bool conversationStyle;
@@ -268,8 +287,10 @@ class _ChatScaffoldState extends State<ChatScaffold> {
           // The composer already reserves the keyboard inset below itself.
           resizeToAvoidBottomInset: widget.bottomNavigationBar == null,
           appBar: widget.appBar,
+          // Yazi kutusu (imlec, harf girisi) ile mesaj listesi ayri katmanlarda
+          // cizilir: her harfte/imlec yanip sondukce liste yeniden boyanmaz.
           body: widget.starsSource == null
-              ? widget.body
+              ? _layer(widget.body)
               : LayoutBuilder(
                   builder: (context, constraints) => Column(
                     children: [
@@ -282,15 +303,19 @@ class _ChatScaffoldState extends State<ChatScaffold> {
                           sourceKey: widget.starsSource!,
                         ),
                       ),
-                      Expanded(child: widget.body ?? const SizedBox.shrink()),
+                      Expanded(
+                        child: _layer(widget.body) ?? const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                 ),
-          bottomNavigationBar: widget.bottomNavigationBar,
+          bottomNavigationBar: _layer(widget.bottomNavigationBar),
         ),
       ),
     ),
   );
+  static Widget? _layer(Widget? child) =>
+      child == null ? null : RepaintBoundary(child: child);
   Widget _withStars(Widget child) => widget.starsSource == null
       ? child
       : MessageStarsScope(
@@ -317,46 +342,84 @@ class ChatThemeButton extends StatelessWidget {
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Sohbet teması'),
-        children: [
-          ...ChatThemes.names.entries.map(
-            (entry) => SimpleDialogOption(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                if (entry.key == 'custom') {
-                  final color = await showCustomColorDialog(context);
-                  if (color == null) return;
-                  await ChatThemes.chooseCustomColor(color);
-                }
-                await ChatThemes.choose(entry.key);
-              },
-              child: Text(
-                '${ChatThemes.selected.value == entry.key ? '✓ ' : ''}${entry.value}',
-              ),
-            ),
-          ),
-        ],
+        children: themePickerOptions(
+          ctx,
+          selected: ChatThemes.selected.value,
+          onChoose: (value) async {
+            Navigator.pop(ctx);
+            if (value == 'custom') {
+              final choice = await showCustomColorDialog(context);
+              if (choice == null) return;
+              await ChatThemes.chooseCustomColor(
+                choice.color,
+                dark: choice.dark,
+              );
+            }
+            await ChatThemes.choose(value);
+          },
+        ),
       ),
     ),
   );
 }
 
-/// Özel renk penceresi: hex kodu yazılır veya hazır soft renklerden biri seçilir.
-/// Geçersiz kodda kaydet düğmesi kapalı kalır; hiçbir şey zorla uygulanmaz.
-Future<int?> showCustomColorDialog(BuildContext context) => showDialog<int>(
-  context: context,
-  builder: (_) => const CustomColorDialog(),
-);
+/// Tema secim listesi: "Aydinlik Temalar" ve "Karanlik Temalar" basliklari
+/// altinda; ozel renk en altta (Karanlik / Aydinlik kendisi secilir).
+List<Widget> themePickerOptions(
+  BuildContext context, {
+  required String selected,
+  required Future<void> Function(String value) onChoose,
+}) {
+  final style = Theme.of(context).textTheme.labelLarge?.copyWith(
+    color: Theme.of(context).colorScheme.primary,
+    fontWeight: FontWeight.w700,
+  );
+  Widget header(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+    child: Text(text, style: style),
+  );
+  Widget option(String key) => SimpleDialogOption(
+    key: Key('theme-option-$key'),
+    onPressed: () => onChoose(key),
+    child: Text('${selected == key ? '✓ ' : ''}${ChatThemes.names[key]}'),
+  );
+  final themes = ChatThemes.names.keys.where((key) => key != 'custom');
+  return [
+    header('Aydınlık Temalar'),
+    for (final key in themes.where(ChatThemes.lightThemes.contains))
+      option(key),
+    header('Karanlık Temalar'),
+    for (final key in themes.where((k) => !ChatThemes.lightThemes.contains(k)))
+      option(key),
+    const Divider(),
+    option('custom'),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      child: Text(
+        'Renk kodunu yazarsın, Karanlık veya Aydınlık seçersin.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ),
+  ];
+}
+
+/// Özel renk seçimi: hex kodu ve temanın Karanlık / Aydınlık olması.
+class CustomThemeChoice {
+  final int color;
+  final bool dark;
+  const CustomThemeChoice(this.color, {required this.dark});
+}
+
+/// Özel renk penceresi: yalnızca hex kodu yazılır ve Karanlık / Aydınlık
+/// seçilir. Geçersiz kodda Uygula düğmesi kapalı kalır.
+Future<CustomThemeChoice?> showCustomColorDialog(BuildContext context) =>
+    showDialog<CustomThemeChoice>(
+      context: context,
+      builder: (_) => const CustomColorDialog(),
+    );
 
 class CustomColorDialog extends StatefulWidget {
   const CustomColorDialog({super.key});
-  static const suggestions = [
-    0xffff9a76, // şeftali
-    0xfff6a5c0, // pembe
-    0xffb9a6e8, // leylak
-    0xff8fd3b6, // nane
-    0xff9ccbf0, // bebek mavisi
-    0xffffd27f, // tereyağı
-  ];
   @override
   State<CustomColorDialog> createState() => _CustomColorDialogState();
 }
@@ -365,6 +428,7 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
   late final _text = TextEditingController(
     text: ChatThemes.hexOf(ChatThemes.customColor),
   );
+  late bool _dark = ChatThemes.customDark;
   int? get _color => ChatThemes.parseHexColor(_text.text);
 
   @override
@@ -382,35 +446,6 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final suggestion in CustomColorDialog.suggestions)
-                Semantics(
-                  button: true,
-                  label: ChatThemes.hexOf(suggestion),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => setState(
-                      () => _text.text = ChatThemes.hexOf(suggestion),
-                    ),
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(suggestion),
-                      child: color == suggestion
-                          ? const Icon(
-                              Icons.check,
-                              size: 18,
-                              color: Colors.black87,
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
           TextField(
             key: const Key('custom-color-hex'),
             controller: _text,
@@ -434,6 +469,26 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
             ),
             onChanged: (_) => setState(() {}),
           ),
+          const SizedBox(height: 16),
+          const Text('Tema nasıl olsun?'),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            key: const Key('custom-theme-mode'),
+            segments: const [
+              ButtonSegment(
+                value: true,
+                icon: Icon(Icons.dark_mode_outlined),
+                label: Text('Karanlık'),
+              ),
+              ButtonSegment(
+                value: false,
+                icon: Icon(Icons.light_mode_outlined),
+                label: Text('Aydınlık'),
+              ),
+            ],
+            selected: {_dark},
+            onSelectionChanged: (value) => setState(() => _dark = value.first),
+          ),
         ],
       ),
       actions: [
@@ -442,7 +497,12 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
           child: const Text('Vazgeç'),
         ),
         FilledButton(
-          onPressed: color == null ? null : () => Navigator.pop(context, color),
+          onPressed: color == null
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  CustomThemeChoice(color, dark: _dark),
+                ),
           child: const Text('Uygula'),
         ),
       ],

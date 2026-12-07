@@ -350,6 +350,8 @@ class _LettersViewState extends State<_LettersView>
       ChatPresence.changes.value++;
       _reconnect();
     }
+    // Arka planda gelenler okunmamis kaldi; donunce gorunenler isaretlenir.
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
   }
 
   void _nameChanged() {
@@ -581,9 +583,11 @@ class _LettersViewState extends State<_LettersView>
                 );
               }
               final letter = letters[i];
-              if (letter.acildi) {
+              if (letter.acildi && chatVisibleForReading(context)) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _markVisibleRead(letter);
+                  if (mounted && chatVisibleForReading(this.context)) {
+                    _markVisibleRead(letter);
+                  }
                 });
               }
               final day = letter.sentDate ?? letter.openDate;

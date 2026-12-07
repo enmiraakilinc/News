@@ -49,7 +49,14 @@ void main() {
       'MainActivity',
       'IncomingCallActivity',
       'WakeAlarmActivity',
+      'DeepLinkActivity',
     });
+    // Baglanti ara ekrani da korumali ve hicbir sey gostermeden kapanir.
+    final link = File(
+      'android/app/src/main/kotlin/com/melek/stargaleri/DeepLinkActivity.kt',
+    ).readAsStringSync();
+    expect(link, contains('FLAG_SECURE'));
+    expect(link, contains('finish()'));
   });
 
   test('the in-app browser asks for protection on every page', () {

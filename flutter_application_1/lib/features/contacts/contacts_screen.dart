@@ -800,6 +800,8 @@ class _ConversationScreenState extends State<ConversationScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _watchConversation();
     if (state == AppLifecycleState.resumed) _reconnect();
+    // Arka planda gelenler okunmamis kaldi; donunce gorunenler isaretlenir.
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
   }
 
   @override
@@ -1058,9 +1060,12 @@ class _ConversationScreenState extends State<ConversationScreen>
                 final message = messages[messageIndex];
                 if (message.unlocked &&
                     !message.mine &&
-                    !message.readBy.contains(CoupleService.uid)) {
+                    !message.readBy.contains(CoupleService.uid) &&
+                    chatVisibleForReading(context)) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _read(message);
+                    if (mounted && chatVisibleForReading(this.context)) {
+                      _read(message);
+                    }
                   });
                 }
                 final original = byId[message.replyTo];

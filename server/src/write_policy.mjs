@@ -148,6 +148,18 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    if(update&&await member('chats',p[1])&&changes(a,b,['lastReadAt'])&&map(b.lastReadAt)&&at(b.lastReadAt[uid],now)
       &&Object.keys(b.lastReadAt).length<=20
       &&Object.keys(b.lastReadAt).every(k=>k===uid||equal(b.lastReadAt[k],a?.lastReadAt?.[k])))return allow();
+   // "Beni haberlere gonderebilir": birebir sohbette her uye yalnizca kendi iznini yazar.
+   if(update&&a.group!==true&&await member('chats',p[1])&&changes(a,b,['newsSendAllow'])&&map(b.newsSendAllow)
+      &&typeof b.newsSendAllow[uid]==='boolean'&&Object.keys(b.newsSendAllow).length<=2
+      &&Object.keys(b.newsSendAllow).every(k=>k===uid||equal(b.newsSendAllow[k],a?.newsSendAllow?.[k])))return allow();
+   // Haberlere gonderme sinyali: yalnizca karsi uyeye ve yalnizca o izin verdiyse.
+   if(update&&a.group!==true&&changes(a,b,['newsSend'])&&map(b.newsSend)&&Object.keys(b.newsSend).length<=2
+      &&await member('chats',p[1])){
+    const keys=changed(a.newsSend??{},b.newsSend);
+    if(keys.length===1&&keys[0]!==uid&&has(a.members,keys[0])&&a.newsSendAllow?.[keys[0]]===true
+       &&at(b.newsSend[keys[0]],now))return allow();
+    return deny();
+   }
    if(!create||!only(b,['group','title','members','names','createdBy','updatedAt','inviteCode'])
      ||b.createdBy!==uid||!has(b.members,uid)||b.members.length<2||b.members.length>20
      ||new Set(b.members).size!==b.members.length||!b.members.every(u=>typeof u==='string')

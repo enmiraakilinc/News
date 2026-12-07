@@ -14,6 +14,8 @@ import 'course_note_text.dart';
 import 'course_video.dart';
 import '../media/audio_file_types.dart';
 import '../media/local_audio_dialog.dart';
+import '../../core/widgets/pdf_viewer_screen.dart';
+import 'package:open_filex/open_filex.dart';
 import '../../core/utils/search_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
@@ -501,7 +503,11 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
     );
   }
 
-  Future<void> _sendAudio() async {
+  Future<void> _sendAudio() => _sendFile(document: false);
+  Future<void> _sendDocument() => _sendFile(document: true);
+
+  /// Ses dosyasi veya belge (PDF, Word, Excel, PowerPoint, metin) ekler.
+  Future<void> _sendFile({required bool document}) async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     setState(() => _busy = true);
@@ -510,12 +516,23 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
     try {
       final selected = await FilePicker.pickFile(
         type: FileType.custom,
-        allowedExtensions: AudioFileTypes.mimeTypes.keys.toList(),
+        allowedExtensions: document
+            ? courseDocumentTypes.keys.toList()
+            : AudioFileTypes.mimeTypes.keys.toList(),
       );
       if (selected == null || !mounted) return;
+      final tooBig = document
+          ? 'Belge en fazla 100 MB olabilir.'
+          : 'Ses dosyası en fazla 100 MB olabilir.';
+      final documentExtension = courseDocumentExtension(selected.name);
+      if (document && documentExtension == null) {
+        throw Exception(
+          'Bu belge türü eklenemiyor. PDF, Word, Excel, PowerPoint veya metin dosyası seç.',
+        );
+      }
       final size = await selected.length();
       if (size != null && (size < 1 || size > 100 * 1024 * 1024)) {
-        throw Exception('Ses dosyası en fazla 100 MB olabilir.');
+        throw Exception(tooBig);
       }
       final cache = await getTemporaryDirectory();
       pickedCopy = File(
@@ -527,7 +544,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         await for (final bytes in selected.readAsByteStream()) {
           received += bytes.length;
           if (received > 100 * 1024 * 1024) {
-            throw Exception('Ses dosyası en fazla 100 MB olabilir.');
+            throw Exception(tooBig);
           }
           sink.add(bytes);
         }
@@ -535,18 +552,27 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         await sink.close();
       }
       if (received == 0) {
-        throw Exception('Ses dosyası boş veya Drive üzerinden indirilemedi.');
+        throw Exception(
+          document
+              ? 'Belge boş veya Drive üzerinden indirilemedi.'
+              : 'Ses dosyası boş veya Drive üzerinden indirilemedi.',
+        );
       }
-      final ext = AudioFileTypes.extension(selected.name);
+      final kind = document ? 'document' : 'audio';
+      final ext = document
+          ? documentExtension!
+          : AudioFileTypes.extension(selected.name);
+      final fileName = document ? _documentName(selected.name) : null;
       final noteText = _textWithLink(
         _text.text.trim().isEmpty ? selected.name : _text.text.trim(),
         _link.text,
       );
       pending = LessonNote(
         id: const Uuid().v4(),
-        kind: 'audio',
+        kind: kind,
         text: noteText,
-        audioExtension: ext,
+        audioExtension: document ? 'm4a' : ext,
+        fileName: fileName,
         created: DateTime.now(),
       );
       final chunks = await CourseVideo.save(
@@ -554,8 +580,9 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         widget.folder.id,
         pending.id,
         XFile(pickedCopy.path, name: selected.name),
-        kind: 'audio',
+        kind: kind,
         extension: ext,
+        fileName: fileName,
       );
       await widget.repository.add(
         widget.folder.id,
@@ -589,6 +616,99 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       }
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Belge adini guvenli ve kisa tutar (uzanti korunur).
+  static String _documentName(String name) {
+    final clean = name.trim().replaceAll(
+      RegExp(r'[\\/:*?"<>|\u0000-\u001f]'),
+      '_',
+    );
+    return clean.length <= 120 ? clean : clean.substring(clean.length - 120);
+  }
+
+  /// PDF uygulama icindeki goruntuleyicide acilir (baska uygulamaya verilmez);
+  /// Word, Excel vb. telefondaki uygun uygulamayla acilir.
+  Future<void> _openDocument(LessonNote note) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    File? temporary;
+    try {
+      final extension = courseMediaExtension(note.toJson());
+      final pdf = extension == 'pdf';
+      // PDF goruntuleyici guvenlik geregi yalnizca bu klasordeki dosyalari acar.
+      final directory = await Directory(
+        pdf
+            ? '${(await getApplicationSupportDirectory()).path}/browser_downloads/course_view'
+            : '${(await getTemporaryDirectory()).path}/course_documents',
+      ).create(recursive: true);
+      final base = (note.fileName ?? 'belge.$extension').replaceAll(
+        RegExp(r'[^a-zA-Z0-9._-]'),
+        '_',
+      );
+      temporary = File(
+        '${directory.path}/${DateTime.now().millisecondsSinceEpoch}_$base',
+      );
+      final loaded = await CourseVideo.load(
+        widget.repository,
+        widget.folder.id,
+        note,
+        temporary,
+      );
+      // Kisisel derste kaynak dosya dogrudan gelir; goruntuleme icin kopyalanir,
+      // asil dosya silinmez.
+      final file = loaded.path == temporary.path
+          ? loaded
+          : await loaded.copy(temporary.path);
+      if (!mounted) return;
+      if (pdf) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => PdfViewerScreen(file: file)),
+        );
+      } else {
+        final result = await OpenFilex.open(
+          file.path,
+          type: courseDocumentTypes[extension],
+        );
+        if (result.type != ResultType.done) {
+          throw Exception(
+            'Bu belgeyi açabilecek bir uygulama bulunamadı. PDF dosyaları uygulama içinde açılır.',
+          );
+        }
+        // Dis uygulama dosyayi okurken silinmesin; gecici klasor sistemce temizlenir.
+        temporary = null;
+      }
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (temporary != null && await temporary.exists()) {
+        await temporary.delete();
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _documentButton(LessonNote note) {
+    final shared = widget.repository.shared;
+    final expired = courseVideoExpired(note, shared: shared);
+    final uploading = shared && note.videoChunks == 0;
+    final pdf = courseMediaExtension(note.toJson()) == 'pdf';
+    return TextButton.icon(
+      key: Key('course-document-${note.id}'),
+      onPressed: _busy || expired || uploading
+          ? null
+          : () => _openDocument(note),
+      icon: Icon(pdf ? Icons.picture_as_pdf : Icons.description_outlined),
+      label: Text(
+        expired
+            ? 'Belgenin bir haftalık süresi doldu'
+            : uploading
+            ? 'Belge yükleniyor…'
+            : '${note.fileName ?? 'Belgeyi aç'}'
+                  '${shared ? ' · 1 hafta saklanır' : ''}',
+      ),
+    );
   }
 
   Future<void> _openAudio(LessonNote note) async {
@@ -1094,8 +1214,11 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                       return order != 0 ? order : a.id.compareTo(b.id);
                     });
               for (final note in snapshot.data!) {
-                if ((note.kind == 'video' || note.kind == 'audio') &&
-                    courseVideoExpired(note) &&
+                if (courseFileKinds.contains(note.kind) &&
+                    courseVideoExpired(
+                      note,
+                      shared: widget.repository.shared,
+                    ) &&
                     _cleanedVideos.add(note.id)) {
                   CourseVideo.remove(
                     widget.repository,
@@ -1195,6 +1318,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                                           ? 'Ders duyurusu'
                                           : note.kind == 'image'
                                           ? 'Görsel not'
+                                          : note.kind == 'document'
+                                          ? 'Belge'
                                           : 'Not',
                                       style: Theme.of(context)
                                           .textTheme
@@ -1221,6 +1346,8 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                                               : 'Sesi dinle · 1 hafta saklanır',
                                         ),
                                       ),
+                                    if (note.kind == 'document')
+                                      _documentButton(note),
                                     if (note.kind == 'video')
                                       TextButton.icon(
                                         onPressed:
@@ -1381,6 +1508,12 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                       tooltip: 'Ses dosyası ekle (Drive / cihaz)',
                       onPressed: _busy ? null : _sendAudio,
                       icon: const Icon(Icons.audio_file_outlined),
+                    ),
+                    IconButton(
+                      key: const Key('course-add-document'),
+                      tooltip: 'Belge ekle (PDF, Word, Excel…)',
+                      onPressed: _busy ? null : _sendDocument,
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
                     ),
                     IconButton(
                       tooltip: 'Ders videosu ekle',

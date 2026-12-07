@@ -9,11 +9,12 @@ class CallControls extends StatelessWidget {
       video,
       cameraOff,
       audioBusy,
-      enabled;
+      enabled,
+      backgroundBlur;
   final String audioRouteLabel;
   final VoidCallback onMicrophone, onSpeaker, onReceive;
   final VoidCallback? onAudioRoute;
-  final VoidCallback? onCamera, onSwitchCamera;
+  final VoidCallback? onCamera, onSwitchCamera, onBlur, onBackgroundOptions;
   const CallControls({
     super.key,
     required this.muted,
@@ -30,6 +31,9 @@ class CallControls extends StatelessWidget {
     required this.onAudioRoute,
     this.onCamera,
     this.onSwitchCamera,
+    this.backgroundBlur = false,
+    this.onBlur,
+    this.onBackgroundOptions,
   });
   @override
   Widget build(BuildContext context) => Wrap(
@@ -84,6 +88,24 @@ class CallControls extends StatelessWidget {
           icon: Icons.cameraswitch,
           tooltip: 'Kamerayı değiştir',
           onPressed: enabled ? onSwitchCamera : null,
+        ),
+      if (onBlur != null)
+        _CallControl(
+          label: 'Bulanık arka plan',
+          active: backgroundBlur,
+          icon: Icons.blur_on,
+          tooltip: backgroundBlur
+              ? 'Arka plan bulanıklığını kapat'
+              : 'Arka planı bulanıklaştır',
+          onPressed: enabled ? onBlur : null,
+        ),
+      if (onBackgroundOptions != null)
+        _CallControl(
+          label: 'Arka plan seç',
+          active: null,
+          icon: Icons.auto_awesome,
+          tooltip: 'Beyaz veya görsel arka plan seç',
+          onPressed: enabled ? onBackgroundOptions : null,
         ),
     ],
   );

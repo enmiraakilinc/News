@@ -18,7 +18,7 @@ void main() {
   tearDownAll(() => neuralPostgresPrimaryForTesting = null);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    NewsThemes.selected.value = 'dark';
+    NewsThemes.selected.value = 'blue';
   });
   testWidgets(
     'Dedicated voice notes show only audio without removing other personal notes',
@@ -62,7 +62,7 @@ void main() {
       );
       expect(
         ChatThemes.theme('orange').colorScheme.primary,
-        const Color(0xffff7f3f),
+        const Color(0xffd46f11),
       );
     },
   );
@@ -163,7 +163,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tema'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Açık'));
+    await tester.tap(find.text('Leylak'));
     await tester.pumpAndSettle();
     expect(
       Theme.of(tester.element(find.text('Gündeme bir bakış'))).brightness,
@@ -172,7 +172,7 @@ void main() {
     expect(ChatThemes.selected.value, privateTheme);
     expect(
       (await SharedPreferences.getInstance()).getString('neural_news_theme'),
-      'light',
+      'lilac',
     );
     await tester.tap(
       find.text('Webb, gezegen çarpışmalarının izlerini araştırdı'),

@@ -6,6 +6,18 @@ import 'chat_service.dart';
 import '../pair/couple_service.dart';
 import '../pair/badge_service.dart';
 
+/// Mesaj "goruldu" sayilabilir mi? Yalnizca sohbet sayfasi en ustteyse
+/// (ustunde tarayici, baglanti, profil gibi bir sayfa yoksa), sayfa gizli
+/// degilse ve uygulama on plandaysa. Aksi halde gelen mesaj okunmamis kalir;
+/// sohbete donulunce sayfa yeniden cizilir ve o zaman isaretlenir.
+/// Build icinde cagrilmasi, sayfa yeniden en uste gelince yeniden cizimi saglar.
+bool chatVisibleForReading(BuildContext context) {
+  final lifecycle = WidgetsBinding.instance.lifecycleState;
+  return (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+      ModalRoute.isCurrentOf(context) != false &&
+      TickerMode.valuesOf(context).enabled;
+}
+
 /// The conversation currently on screen. Cleared when the app leaves the foreground
 /// so a background message can still notify.
 class ActiveConversation {

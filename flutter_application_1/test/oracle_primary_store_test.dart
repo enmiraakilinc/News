@@ -287,6 +287,80 @@ void main() {
     },
   );
   test(
+    'Typing writes do not re-emit the message list; a new message still does',
+    () async {
+      final dir = await temporary();
+      final fixture = _Fixture(
+        dir,
+        initial: {'rows': []},
+        handler: (request) async {
+          final body = jsonDecode(request.body) as Map;
+          final ops = (body['operations'] as List? ?? []).cast<Map>();
+          final path = ops.isEmpty ? '' : ops.first['path'] as String;
+          return http.Response(
+            jsonEncode({
+              'requestId': body['requestId'],
+              'commitTime': '2026-10-24T18:00:00.000000000Z',
+              'versions': {path: '1'},
+              'documents': [
+                row(path, '1', {
+                  'sender': 'alice',
+                  'text': 'x',
+                  'sentAt': Timestamp(1792864800, 0),
+                }),
+              ],
+            }),
+            200,
+          );
+        },
+      );
+      final snapshots = <OracleStoreSnapshot>[];
+      final sub = fixture.store
+          .watch({
+            'kind': 'query',
+            'query': {'path': 'chats/direct/messages'},
+          })
+          .listen(snapshots.add);
+      addTearDown(sub.cancel);
+      while (snapshots.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final before = snapshots.length;
+      for (var i = 0; i < 3; i++) {
+        await fixture.store.outbox.enqueue([
+          {
+            'type': 'set',
+            'path': 'chats/direct/typing/alice',
+            'fields': {
+              'typing': {'booleanValue': i.isEven},
+            },
+          },
+        ]);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(snapshots.length, before, reason: 'typing must not redraw list');
+
+      await fixture.store.outbox.enqueue([
+        {
+          'type': 'set',
+          'path': 'chats/direct/messages/one',
+          'fields': {
+            'sender': {'stringValue': 'alice'},
+            'text': {'stringValue': 'x'},
+            'sentAt': {
+              'transformValue': {'operation': 'serverTimestamp'},
+            },
+          },
+        },
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(snapshots.length, greaterThan(before));
+      expect(snapshots.last.rows.single['path'], 'chats/direct/messages/one');
+      expect(snapshots.last.pendingPaths, isEmpty);
+    },
+  );
+  test(
     'A stale acknowledgement cannot replace a more recent server value or deletion',
     () async {
       final dir = await temporary(), path = 'couples/pair/notes/counter';

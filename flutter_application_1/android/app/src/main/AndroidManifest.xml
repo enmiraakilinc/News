@@ -5,6 +5,7 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 <uses-permission android:name="android.permission.WAKE_LOCK" />
+<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
@@ -54,6 +55,23 @@
         <receiver android:name=".WakeMessageReceiver" android:exported="true" android:permission="com.google.android.c2dm.permission.SEND">
             <intent-filter><action android:name="com.google.android.c2dm.intent.RECEIVE" /></intent-filter>
         </receiver>
+        <!-- Web panelindeki "Uygulamaya gec" butonu: neuralscope://open uygulamayi
+             yalnizca on plana getirir, veri tasimaz (admin-panel/app-link.js).
+             Ara ekran, tarayicinin icinde ikinci bir uygulama karti olusmasini onler. -->
+        <activity
+            android:name=".DeepLinkActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="neuralscope" android:host="open"/>
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:icon="@mipmap/ic_neural"
@@ -75,14 +93,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <!-- Web panelindeki "Uygulamaya gec" butonu: neuralscope://open uygulamayi
-                 yalnizca on plana getirir, veri tasimaz (admin-panel/app-link.js). -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="neuralscope" android:host="open"/>
             </intent-filter>
             <!-- Baglanti Flutter'a rota olarak iletilmez; uygulama kendi ekraninda acilir. -->
             <meta-data
