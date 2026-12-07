@@ -5,14 +5,16 @@ guncelleme kaydi ve bildirimi). 1.18.8+2139 icin ilk APK derlendi ama sonra tema
 okundu, "Haberlere gonder", bildirim, tek uygulama karti ve ders notlarina belge ekleme geldi.
 Guncel 1.18.8+2139 APK derlendi (`artifacts/releases/1.18.8/`, SHA-256 9a83228a...ad42881,
 imza dogrulandi). Commit/push yapildi (onayli, 7 Aralik 2026, `origin main`; APK'lar commit'e
-girmedi). Sunucu kurali (`server/src/write_policy.mjs`) yayini ve GitHub release onay bekliyor.
+girmedi). Sunucu kurali (`server/src/write_policy.mjs`) yayinlandi (onayli, 7 Aralik 2026 21:00).
+GitHub release `v1.18.8` acildi (onayli, 7 Aralik 2026; universal + arm64 APK).
+Uygulama ici guncelleme kaydi ve bildirimi onay bekliyor.
 
 Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
 "Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 5).
 
 ## Aktif isler
 
-### 1.18.8 (APK derlendi, commit/push yapildi; GitHub release, sunucu yayini onay bekliyor)
+### 1.18.8 (APK, commit/push, sunucu kurali, GitHub release yapildi; guncelleme kaydi/bildirimi onay bekliyor)
 Son kullanilanlarda tek kart (yeni istek):
 - [x] Kok sebep: web paneldeki "Uygulamaya gec" (`neuralscope://open`) tarayicidan acilinca
   MainActivity (singleTop) tarayicinin gorevi icinde ikinci bir kopya olarak basliyordu; son
@@ -48,8 +50,11 @@ Erken "goruldu" (yeni istek):
 - [x] Izin ve istek sohbet kaydinda tutulur (`newsSendAllow`, `newsSend`). Sunucu kurali: herkes
   yalnizca kendi iznini yazar, istek yalnizca karsi uyeye ve o izin verdiyse gider; gruplarda yok.
   Yeni SQL / tablo gerekmedi.
-- [ ] Sunucuya yayin gerekli: `server/src/write_policy.mjs` (onay bekliyor). Yayinlanmadan buton
-  "Gonderilemedi" der, anahtar kaydedilmez.
+- [x] Sunucuya yayinlandi (7 Aralik 2026 21:00, `tools/server/deploy_news_send_policy.py`): once
+  veritabani yedegi (`neural-haber-20261207T175957Z.dump`) ve eski dosya yedegi
+  (`/var/lib/neural-backups/news-send-policy-before-20261207210002`). Sunucudaki eski dosya depodaki
+  onceki surumle birebir ayniydi. Dogrulama: dosya ozeti depoyla ayni, `neural-api` active,
+  yeniden baslama 0, `/v1/capabilities` 200 (ic ve dis adres), kayitlarda hata yok.
 Bildirim / titresim devamliligi (yeni istek):
 - [x] Bulgu (kod): her mesaj ayni numarali (898), ayni metinli bildirimi guncelliyordu; Android
   icerigi degismeyen guncellemede yeniden ses/titresim vermeyebiliyor ("ilk 1-2 mesajdan sonra
@@ -165,7 +170,8 @@ Dogrulama:
 
 ### Bakim (onayla yapilir)
 - [ ] Sunucu yedekleri: `/var/backups/neural-predeploy-20261206210453.tgz` (eski push anahtarini
-  iceriyor), `/var/lib/neural-backups/admin-panel-bans-before-20261207182032`. Yeni surum sorunsuz
+  iceriyor), `/var/lib/neural-backups/admin-panel-bans-before-20261207182032`,
+  `/var/lib/neural-backups/news-send-policy-before-20261207210002`. Yeni surum sorunsuz
   calisinca silinebilir.
 - [ ] Sunucuda `/opt/neural/server/src` icinde eski `.bak` / `.backup` dosyalari birikmis.
 - [ ] Sunucudaki kullanilmayan `src/admin.mjs` ve veritabanindaki eski `admin_apply('ban')` /
