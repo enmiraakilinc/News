@@ -1,6 +1,65 @@
 # Yapilacaklar
 
-Son guncelleme: 7 Aralik 2026 (1.18.7+2138: Worker ve sunucu deploy edildi, kod `main` dalina gonderildi; APK onay bekliyor).
+Son guncelleme: 7 Aralik 2026. Surum 1.18.7+2138: Worker ve sunucu deploy edildi, kod `main`
+dalina gonderildi (`db94109`), APK derlendi. GitHub release ve guncelleme yayini onay bekliyor.
+
+Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
+"Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 4).
+
+## Aktif isler
+
+### Yayin (onay bekliyor)
+- [ ] 1.18.7 yayini: GitHub release `v1.18.7` (aciklamada `Build code: 2138`, dosya
+  `artifacts/releases/1.18.7/Neural-Haber-1.18.7-arm64.apk`, SHA-256 `1b7ce372...f285`),
+  Oracle'a aktarma (`stage_vps.py`, SHA-256 kontrolu), `publish_primary.py --version 1.18.7`,
+  guncelleme bildirimi.
+
+### Telefonda denenecek (1.18.7 kurulunca)
+- [ ] Uygulama normal aciliyor ve calisiyor (sunucuda girise engel kontrolu eklendi; deploy sonrasi
+  henuz uygulamadan istek gelmedi).
+- [ ] Temalar: canli turuncu, Seftali / Nane / Leylak, "Ozel renk" (hex ve hazir renkler), haber ve
+  sohbet tema secicisi.
+- [ ] "✓✓ Okundu" mavi ve belirgin; Gonderildi / Iletildi eski renkte.
+- [ ] Mesaj ekrani: klavye acma/kapama ve mesaj gonderme akici mi (telefonsuz olculemedi).
+- [ ] Mesaj bildirimi: gelis suresi; telefon bir sure cevrimdisi kalinca (1 saate kadar) yine geliyor mu.
+- [ ] Simge (ana ekran, uygulama cekmecesi, temali simge) ve bildirim cubugundaki ikon (mesaj, arama).
+- [ ] Uygulama kapaliyken "Sadece titresim" acik, karsidan mesaj -> titremeli.
+- [ ] Web panel (telefondan): her acilista sifre, sifre degistirme, engelle / engeli kaldir,
+  engellenen hesapla uygulamaya girilemiyor, "Uygulamaya gec" uygulamayi aciyor.
+- [ ] Onceki surumlerden kalan denemeler: sayac, PIN degistirme, gizli kelime, aramalar, uyandirma,
+  bildirim anahtarlari, alt menu ustunde kalan yazilar; 1703 + "Yorum yap" (beyaz yanip sonme yok,
+  bir sure gizli alanda kaldiktan sonra da); gizli kasa hizi; ucak modunda son 200 mesaj ve ekler
+  (foto, video, belge, sesli mesaj); indirilebilir/indirilemez gonderim, indirme izni, "Sinirsiz"
+  sure, 100 MB'a yakin video, ders notlari. Sorun olursa Ayarlar > "Son kapanma nedenleri"
+  kayitlari bildirilecek.
+
+### Karar bekleyen
+- [ ] Mesaj disi icerikler (mektup vb.) arka planda titremiyor: `app/morse` kanali yalnizca acik
+  uygulamada kayitli. Cozum: kanali tum Flutter motorlarina kaydeden kucuk yerel eklenti.
+- [ ] HesapMakinesi gibi `notification` yuklu push (daha hizli). Simdilik uygulanmayacak (karar);
+  yapilirsa "sohbet aciksa gosterme", "sadece titresim" ve mesaj bildirimi anahtari once sunucuya
+  tasinmali.
+- [ ] Gizli alan uygulama yeniden acildiginda bir sure (ornek 10 dakika) acik kalsin mi? Su an her
+  yeniden baslangicta PIN isteniyor.
+- [ ] Bildirim ayarlarinda gizli resimler / ortak dilekler / ozel gunler bildirimlerinin silinmesi
+  (silme kurali geregi onay gerekli).
+- [ ] Mesaj bildirimi sabit numarayla (898) gosteriliyor; yeni mesaj oncekinin yerine geciyor.
+  Ayri ayri gosterilsin mi?
+
+### Bakim (onayla yapilir)
+- [ ] Sunucu yedekleri: `/var/backups/neural-predeploy-20261206210453.tgz` (eski push anahtarini
+  iceriyor), `/var/lib/neural-backups/admin-panel-bans-before-20261207182032`. Yeni surum sorunsuz
+  calisinca silinebilir.
+- [ ] Sunucuda `/opt/neural/server/src` icinde eski `.bak` / `.backup` dosyalari birikmis.
+- [ ] Sunucudaki kullanilmayan `src/admin.mjs` ve veritabanindaki eski `admin_apply('ban')` /
+  `admin_banned()` fonksiyonlari: karar geregi simdilik birakildi.
+- [ ] Yayin araclari (`tools/releases/build.ps1`, `publish.py`) Windows'a gore yazili; Linux'ta
+  ayni adimlar elle yapiliyor. Istenirse Linux surumu yazilabilir. Not: Linux'ta Gradle icin
+  `JAVA_HOME=/usr/lib/jvm/java-21-openjdk` gerekli (varsayilan JDK 27 calismiyor).
+- [ ] `tools/telegram-cloud-bot`: Telegram ve PC ajani baglantisi buradan dogrulanamadi.
+- [ ] Cloudflare (wrangler) oturumunda `billing:write` izni eksik uyarisi; is engellemiyor.
+
+## Gecmis (tamamlanan isler)
 
 ## Tamamlananlar (1.18.2)
 
@@ -22,7 +81,7 @@ Son guncelleme: 7 Aralik 2026 (1.18.7+2138: Worker ve sunucu deploy edildi, kod 
 - [x] APK 1.18.2+2133 derlendi, sunucuya aktarildi, GitHub release `v1.18.2`
   yayinlandi, guncelleme kaydi yazildi ve guncelleme bildirimi gonderildi.
 
-## 1.18.7+2138 hazirligi - kodda (Flutter 292/292, analiz temiz, sunucu 86/86, Worker 19/19)
+## 1.18.7+2138 - kodda (Flutter 292/292, analiz temiz, sunucu 86/86, Worker 19/19)
 
 Worker ve sunucu deploy edildi (7 Aralik 18:20). Kod commit edilip `origin main` dalina gonderildi.
 APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
@@ -34,8 +93,16 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   yoneticiyi ilgilendirdigi icin genel notlara yazilmadi.
 - [x] Commit'e onceki oturumdaki simge, bildirim ikonu, titresim ve bildirim hizi isleri de girdi
   (daha once commit edilmemislerdi).
-- [ ] Sonraki adim (onayla): APK. JDK 21 ile (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk`), imzali ARM64,
-  `--dart-define=NEURAL_POSTGRES_PRIMARY=true`; sonra GitHub release `v1.18.7` ve sunucu yayini.
+
+### APK (7 Aralik 2026) - derlendi, yayinlanmadi
+- [x] Once tum testler: Flutter 292/292 (analiz temiz), sunucu 86/86, Worker 19/19.
+- [x] Commit `db94109` kodundan, JDK 21 ile, `build.ps1` tarifiyle ayni ayarlar: arm64-v8a + x86_64,
+  `NEURAL_POSTGRES_READS=true`, `NEURAL_POSTGRES_PRIMARY=true`, `NEURAL_PUBLIC_URL=https://158.180.38.94`.
+- [x] Kontroller: versionName 1.18.7 / versionCode 2138, debug kapali, imza sertifikasi
+  `c9419e64...d08c` ile ayni, manifestte `neuralscope://open`.
+- [x] `artifacts/releases/1.18.7/`: `Neural-Haber-1.18.7-universal.apk` ve ayni dosya
+  `Neural-Haber-1.18.7-arm64.apk` (46.96 MB), SHA-256
+  `1b7ce372f14b069d62de2ffd47f4afc777212c08dd4bba728ca34d8a7242f285`, `build-report.json`.
 
 ### Deploy (7 Aralik 2026) - yapildi ve dogrulandi
 - [x] Once canli Worker ayarlari okundu: degiskenler, Durable Object, cron ve uyumluluk tarihi
@@ -51,9 +118,6 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   kayitta hata yok. Disaridan: `/v1/capabilities` 200, `/admin/` 200 (yeni bolumler var),
   `/admin/app-link.js` 200, oturumsuz `/admin/api/{session,bans,password,accounts/ban}` -> 401,
   `/admin/logout` cerezi `Max-Age=0` ile siliyor.
-- [ ] Deploy sonrasi uygulamadan henuz istek gelmedi; uygulamanin normal calismasi (engel kontrolu
-  eklenen giris dogrulamasi) telefonda bir kez acilarak gorulmeli.
-- [ ] Panel ilk giris: hala `NEURAL_PANEL_PASS`. Panelden sifre degistirince yalnizca yeni sifre gecer.
 - Not: `neural-sync` deploy oncesinde de `inactive` idi; dokunulmadi. Sunucudaki kullanilmayan
   `src/admin.mjs` karar geregi birakildi.
 - Geri alma gerekirse: yedek klasordeki dosyalar ayni yerlere kopyalanip `neural-api` yeniden
@@ -92,7 +156,6 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   ilk kullanimda kendisi de olusturur).
 - [x] Telefona uyum: 900px altinda tablolar karta donusur, yana kaydirma yok. Firefox ile 390px ve
   1000/1200px genislikte ekran goruntusu alinarak kontrol edildi.
-- [ ] Telefonda: panel girisi, sifre degistirme, engelle/kaldir, engellenen hesapla uygulama.
 
 ### Uygulamaya gec butonu
 - [x] Bulgu: sunucuda herkese acik tek web sayfasi admin paneli; ayri bir "web menusu" sayfasi yok.
@@ -103,7 +166,6 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   aciklama gosterilir. Bos ekranda kalinmaz.
 - [x] Manifest birlestirme JDK 21 ile dogrulandi. Not: sistemdeki varsayilan JDK 27 ile Gradle
   calismiyor ("27.0.1.1" hatasi); APK icin `JAVA_HOME=/usr/lib/jvm/java-21-openjdk` kullanilmali.
-- [ ] Buton yalnizca 1.18.7 APK'si yuklu telefonda uygulamayi acar (eski surumde bilgi mesaji cikar).
 - [x] Karar: ayri harici site yok; admin paneldeki buton yeterli.
 
 ### Temalar ve okundu isareti
@@ -115,7 +177,6 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   Sohbet ve haber tema secicisinde var.
 - [x] "Okundu": `✓✓ Okundu` WhatsApp gibi mavi ve kalin. Her temada gonderilen balona gore mavi tonu
   secilir; butun temalarda kontrast en az 4.5 (testle denetleniyor). Gonderildi/Iletildi eski renkte.
-- [ ] Telefonda: turuncu ve soft temalar, ozel renk, okundu rengi.
 
 ### Mesaj ekraninda klavye ve gonderme akiciligi
 - [x] Klavye animasyonunda her karede butun yazma kutusu yeniden kuruluyordu; artik yalnizca
@@ -124,7 +185,6 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
   Basarili gonderimde 3 yerine 1 yeniden kurulum.
 - [x] Mesaj listesi: fotograf listesi, mesaj haritasi ve "okunmamis" cizgisi yalnizca yeni mesaj
   listesi gelince hesaplanir; okunmus/kendi mesajlar icin her cizimde okundu kaydi denenmez.
-- [ ] Olcum telefonsuz yapilamadi; telefonda klavye acma/kapama ve gonderme hissi denenmeli.
 
 ## Simge, bildirim ikonu, mesaj bildirimi hizi - kodda (Flutter 285/285, analiz temiz, Kotlin + kaynak derlemesi OK)
 
@@ -149,30 +209,17 @@ APK uretilmedi, sunucuya deploy yapilmadi (onay bekliyor). Ayrinti: `docs/APP_IC
 - [x] Telefon tarafi hizlandirma (davranis degismeden): bildirim artik varis kaydindan once
   gosteriliyor; "Mesajlar" kanali her mesajda silinip yeniden kurulmuyor, yalnizca yoksa kuruluyor.
 - [x] Sohbet `ttl` 60 sn -> 1 saat: kodda yapildi (1.18.7 bolumune bak). Deploy onay bekliyor.
-- [ ] Karar bekliyor (daha buyuk degisiklik): HesapMakinesi gibi `notification` yuklu push. Hizli ama
-  "sohbet aciksa gosterme", "sadece titresim" ve mesaj bildirimi anahtari telefonda uygulanamaz hale
-  gelir; bu kurallar sunucuya tasinmadan yapilmamali.
-- [ ] Not: mesaj bildirimi sabit numarayla (898) gosteriliyor; yeni mesaj oncekinin yerine geciyor.
-- [ ] Telefonda: simge (ana ekran, uygulama cekmecesi, temali simge), mesaj ve arama bildiriminde
-  cubuktaki ikon, mesaj bildiriminin gelis suresi.
 - [x] "Sadece titresim" calismiyor (kok sebep): titresim kullanim turu belirtilmeden caliniyordu.
   Android, arka plandaki uygulamanin (mesaj push'u gelince calisan servis) boyle titresimini
   sessizce yok sayar. Uygulama aciksa titriyor, kapali/arka plandaysa titremiyordu.
   `MorseVibration.kt` artik "bildirim" turunde titresir (Android 13+ VibrationAttributes, eskilerde
   AudioAttributes). Telefonun bildirim titresimi ayarina ve Rahatsiz Etmeyin moduna uyar. Kotlin OK.
-- [ ] Karar bekliyor: mesaj disi icerikler (mektup vb. arka plan kontrolu) Dart arka plan
-  isleminden `app/morse` kanalini cagiriyor; bu kanal yalnizca acik uygulamada (MainActivity) kayitli.
-  Arka planda kanal bulunamiyor, yedek `HapticFeedback` arka planda titretmiyor. Cozum: kanali tum
-  Flutter motorlarina kaydeden kucuk yerel eklenti (MainActivity'deki kayit oraya tasinir).
-- [ ] Telefonda: uygulama kapaliyken "Sadece titresim" acik, karsidan mesaj -> titremeli.
 
 ## Surum 1.18.6+2137 (2026-12-07)
 
 - [x] Sunucu deploy gerekmedi (sunucu degisikligi yok).
 - [x] APK 1.18.6+2137 (46.7 MB, imza c9419e64..., sha256 0fa80d8d...), sunucuya aktarildi.
 - [x] Commit, push, GitHub release `v1.18.6`, guncelleme kaydi ve bildirimi.
-- [ ] Iki telefonda: sayac, PIN degistirme, gizli kelime, arama, sohbet bildirimleri, uyandirma,
-  bildirim anahtarlari, alt menu ustunde kalan yazilar.
 
 ## "Bu islem icin gerekli izin kapali" her yerde - kok sebep bulundu, kodda (Flutter 285/285, Kotlin OK)
 
@@ -192,8 +239,6 @@ gizli kelime girisi / aramalar / sohbet bildirimleri "izin kapali" diyor, bildir
   nedenleri > Son hatalar'a yazilir. Gercek izin uyarilarinda "Ayarlar" dugmesi izin sayfasini acar.
 - [x] Alt menu: Android 15+ tam ekran cizimde sayfalar uc dugmeli menunun altinda kaliyordu; tum
   sayfalar menunun ustunde tutulur (menu alani siyah).
-- [ ] Telefonda: guncellemeden sonra sayac, PIN degistirme, gizli kelime, aramalar, sohbet
-  bildirimleri, uyandirma ve bildirim anahtarlari denenecek.
 - Not (sunucu, salt okuma): son 3 saatte 8 kez `chat_notification_push_failed http_410` (eski/gecersiz
   bir bildirim kaydi). Sunucuda baska hata yok.
 
@@ -202,8 +247,6 @@ gizli kelime girisi / aramalar / sohbet bildirimleri "izin kapali" diyor, bildir
 - [x] Sunucu deploy gerekmedi (sunucu degisikligi yok).
 - [x] APK 1.18.5+2136 (46.7 MB, imza c9419e64..., sha256 79939e1d...), sunucuya aktarildi.
 - [x] Commit, push, GitHub release `v1.18.5`, guncelleme kaydi ve bildirimi.
-- [ ] Telefonda: PIN + "Yorum yap" (bir sure gizli alanda kaldiktan sonra da), beyaz yanip sonme yok,
-  Ayarlar > "Son kapanma nedenleri" ve "Son hatalar" bolumu.
 
 ## Beyaz yanip sonme, bir sure sonra habere atilma, PIN tepkisiz - kodda (Flutter 279/279, Kotlin OK)
 
@@ -232,9 +275,6 @@ guncellemeden hemen sonra duzgun, bir sure gizli alanda kalinca haber sayfasina 
 - [x] Guvence: gecis hata verirse "Islem tamamlanamadi. Yeniden dene." uyarisi; hata telefonda
   saklanir (`ErrorLog`, hicbir yere gonderilmez) ve Ayarlar > "Son kapanma nedenleri" > "Son hatalar"
   bolumunde gorunur. Testli.
-- [ ] Telefonda deneme (1.18.5); calismazsa "Son kapanma nedenleri" penceresindeki kayitlar bildirilecek.
-- [ ] Karar: Android uygulamayi kapatip actiginda gizli alan acik kalsin mi (ornek: 10 dakika)? Su an
-  her yeniden baslangicta PIN isteniyor (bilincli gizlilik).
 
 ## Gizli ekrandayken yorum sayfasina atilma - kodda (Flutter 276/276)
 
@@ -246,8 +286,6 @@ Telefon bagli degil; tam uygulama yapisiyla test edildi, tek yorum sayfasinda ak
 - [x] Guvence: gizli alan acikken ekranda kalan her yorum sayfasi kendini kapatir
   (`privateAreaOpen`); PIN ile gecis zaten tum haber sayfalarini kapatiyor (1.18.4).
 - [x] Testler: cift dokunusta tek sayfa + PIN ile sayac; ustte kalan yorum sayfasinin kapanmasi.
-- [ ] Telefonda: yuklu surumun 1.18.4 oldugu kontrol edilmeli (1.18.3'te gecisi yorum sayfasi
-  yapiyordu). Devam ederse USB hata ayiklama ile log.
 
 ## Surum 1.18.4+2135 (2026-12-07)
 
@@ -255,7 +293,6 @@ Telefon bagli degil; tam uygulama yapisiyla test edildi, tek yorum sayfasinda ak
   Yedek: `/var/backups/neural-predeploy-20261207-011620.tgz`. API rolu 8 hesap goruyor; servis `active`.
 - [x] APK 1.18.4+2135 (46.7 MB, imza c9419e64..., sha256 44117ad3...), sunucuya aktarildi.
 - [x] Commit, push, GitHub release `v1.18.4`, guncelleme kaydi ve bildirimi.
-- [ ] Telefonda: 1703 + "Yorum yap", kasa hizi, panelde hesaplar ve sifre sifirlama onayi, ucak modu.
 
 ## "Yorum yap" beyaz yanip sonme ve tepkisiz dugme - kodda (Flutter 269/269)
 
@@ -270,7 +307,6 @@ orada tekrar "Yorum yap" hicbir sey yapmiyor. Telefon bagli degil; log alinamadi
   Denetleyici artik pencereyle birlikte yok ediliyor.
 - [x] Testler: giris ekranindan 1703, duzenleme penceresinden 1703, bos kutu uyarisi, hesap
   degisiminde gizli alanin acik kalmasi.
-- [ ] Telefonda deneme (yeni APK ile). Devam ederse adb ile log.
 - [x] PIN penceresi yalnizca 4 rakam kabul ediyor (nokta/tire/harf yazilamaz, 4'ten fazlasi kesilir,
   eksik giriste uyari). Testli (`pin_change_test.dart`).
 
@@ -279,10 +315,6 @@ orada tekrar "Yorum yap" hicbir sey yapmiyor. Telefon bagli degil; log alinamadi
 - [x] 1. Gizli resimler / ortak dilekler / ozel gunler bildirimleri silinmedi: `kSuspendedContentNotifs`
   ile kapali (eskiden acik olsa da), ayar dugmeleri ve "Bildirim yazisi" kalem dugmeleri gizli.
   Listeden cikarilinca geri acilir. Kirmizi "+N" isaretleri ayni.
-- [~] 2. 1703 + "Yorum yap": telefon bagli degil (adb bos), cihaz gozlenemedi. Testte olmayan fark
-  bulundu: Sohbetlerden sifreyle hesaba giris uygulama agacini yeniden kuruyor ve kullaniciyi haber
-  sayfasina atiyordu (1703 yeniden gerekiyordu). Duzeltildi: ayni calismada gizli alan acik kalir.
-  Testli. Telefonda belirti devam ederse adb ile log alinacak.
 - [x] 3. Panel sifre sifirlama: tek kayit (6 Aralik 21:43) eski e-posta yolundan `sent` ve uid'siz;
   buton yalnizca `pending`+uid'de cikiyordu, kullanici adi da satir guvenligi yuzunden bos. Duzeltme:
   pending/sent/error hepsi "Bekliyor" ve tek tikla "Onayla (sifre 000000)"; uid yoksa hesap giris
@@ -299,12 +331,6 @@ orada tekrar "Yorum yap" hicbir sey yapmiyor. Telefon bagli degil; log alinamadi
 - [x] 2. Gizli kasa yavas: 10 resim x ~610 KB her acilista sunucudan indiriliyor, hepsi cozulmeden
   hic biri gosterilmiyordu. Duzeltme: sifreli kopya telefonda (`hidden_vault_cache.dart`), acilista
   hemen gosterim, resim resim cozme, bellekte cozulmus kopya, tazeleme arka planda.
-- [ ] 3. Bildirim ayarlari: "Diger icerikler" acilir bolumu duz listeye cevrildi (guncelleme ve
-  depolama uyarilari acilip kapatilabilir). Gizli resimler / ortak dilekler / ozel gunler bildirimlerinin
-  silinmesi ONAY BEKLIYOR (silme kurali).
-- [~] 4. 1703 + "Yorum yap": kodda akis calisiyor (yeni test: sayac ekrani aciliyor, yorum kaydedilmiyor).
-  Telefonda gorulen belirti yeniden uretilemedi. Klavyenin ekledigi gorunmez karakter / farkli rakam
-  bicimi PIN'i bozmasin diye karsilastirma saglamlastirildi. Kullanicidan tam belirti istenecek.
 
 ## Surum 1.18.3+2134 (2026-12-07)
 
@@ -312,20 +338,11 @@ orada tekrar "Yorum yap" hicbir sey yapmiyor. Telefon bagli degil; log alinamadi
   Servis `active`, `api_started`, ilk 3 dakikada hata yok.
 - [x] APK 1.18.3+2134 derlendi (46.6 MB, imza c9419e64..., sha256 fac5e9e8...), sunucuya aktarildi.
 - [x] Commit, GitHub push, release `v1.18.3`, guncelleme kaydi ve bildirimi (sonuc asagidaki ozette).
-- [ ] Telefonda deneme (asagidaki bolumlerdeki "telefonda denenecek" maddeleri), ozellikle ucak modu:
-  1. Internet acikken sohbeti ac, 1-2 dakika bekle (ekler arka planda iner; Wi-Fi'de video dahil).
-  2. Ucak modunu ac, uygulamayi tamamen kapatip yeniden ac.
-  3. Sohbette son 200 mesaj gorunmeli; foto, video, belge ve sesli mesaj acilmali.
-  4. Acilmayan varsa: tur (foto/video/ses/belge), boyut ve hata yazisini not et.
 
 ## Telefon testi sonrasi (1.18.2) - kodda duzeltildi, telefonda denenecek
 
 Durum: duzeltmeler kodda, testler geciyor. Yeni APK ve deploy henuz yapilmadi.
 
-- [~] 1a. Ilk acilista hesap hata mesaji. Kesin metin bilinmiyor; iki guclu aday duzeltildi:
-  baslatma ekrani artik hata gostermiyor (asagida), gizli alana giriste calisan
-  "gizli kelimeyle giris" hazirligi hatasini ekrana basmiyor, sessizce yeniden deniyor.
-  Telefonda hala cikarsa mesajin tam metni gerekli.
 - [x] 1b. Yorum (PIN) sonrasi "Baslatma tamamlanamadi / Bildirimler olmadan devam et":
   `StartupGate` hata/zaman asiminda artik uygulamayi acar, bildirim baslatmasini arka
   planda yeniden dener; hesap degisiminde uygulama yeniden kurulsa da tekrar beklemez.
@@ -380,10 +397,6 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] Ekran goruntusu / kayit engelleme: uc etkinligin ucu de korumali, korumayi kaldiran kod
   yok, tarayici ayni pencerede oldugu icin korumali. `test/screen_protection_test.dart` bunu
   sabitliyor.
-- [ ] Onay bekliyor: `BrowserFilesBridge.kt` icindeki PDF gosterici (pdfPageCount/renderPdfPage)
-  artik hicbir yerden cagrilmiyor (onu kullanan ekran onceden silinmis). Silinirse bir sey
-  bozulmaz; istenirse tarayicida indirilen PDF'leri uygulama icinde gostermek icin yeniden
-  baglanabilir.
 
 ## PDF, ekran koruma, internetsiz 200 mesaj - kodda yapildi, telefonda denenecek
 
@@ -397,25 +410,3 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
   disk sifrelemesi ayri is parcaciginda.
 - [x] Kotlin derlemesi (yeni `app/network` kanali) basarili; sunucu testleri 71/71.
 - [x] Bekleme surelerinin aciklamasi kullaniciya raporlandi.
-- [ ] Telefonda internetsiz deneme (ucak modu: son 200 mesaj, foto, video, belge, sesli mesaj).
-
-## Acik isler
-
-- [ ] Yeni surumu gercek telefonda dene: indirilebilir/indirilemez gonderim,
-  indirme izni, "Sinirsiz" sure, 100 MB'a yakin video, ders notlari, mors titresimi.
-- [ ] Sohbet push omru (`ttl`) 60 saniye. 1 saate cikarmak istenirse once
-  `free-wakeup-worker/internal_push.mjs` icindeki ttl kontrolu genisletilip
-  Worker deploy edilmeli, sonra `server/src/services.mjs` degistirilmeli.
-- [ ] Sunucudaki deploy oncesi yedek: `/var/backups/neural-predeploy-20261206210453.tgz`
-  (eski push anahtarini da iceriyor). Yeni surum sorunsuz calisinca silinebilir.
-- [ ] Sunucuda `/opt/neural/server/src` icinde eski `.bak` / `.backup` dosyalari
-  birikmis; onayla temizlenebilir.
-- [ ] `tools/telegram-cloud-bot`: canli Worker yanit veriyor ve testler geciyor; Telegram
-  ve PC ajani baglantisi buradan dogrulanamadi (gizli anahtarlar Cloudflare'da).
-- [ ] Yayin araclari (`tools/releases/build.ps1`, `publish.py`) Windows'a gore yazili;
-  Linux'ta derleme elle yapildi. Istenirse Linux surumu yazilabilir.
-- [ ] Canli `neural-wakeup` Worker, depodaki `free-wakeup-worker` kodundan farkli (canli surum
-  FCM hatalarini kod olarak donduruyor, depodaki donmuyor). Depodaki kod deploy edilmeden
-  once canli surumle esitlenmeli, yoksa geri gidis olur.
-- [ ] Cloudflare (wrangler) oturumunda `billing:write` izni eksik uyarisi var;
-  is engellemiyor, istenirse `wrangler login` ile yenilenir.

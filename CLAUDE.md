@@ -23,6 +23,17 @@ Bu kurallar her oturumda gecerlidir. Genel calisma kurallari icin `AGENTS.md` do
      (`158.180.38.94` / `neural-api.service`) deploy en son adimda ve ayrica acik onay
      alinarak yapilir. Sunucuda onaysiz yalnizca okuma (kontrol) yapilir.
 
+4. **Onaysiz yayin yok.** Kullanici o adim icin acikca onay vermedikce kendiliginden APK
+   uretilmez, GitHub release acilmaz, commit/push yapilmaz, sunucuya (`158.180.38.94`) veya
+   Cloudflare Worker'a deploy yapilmaz. Bir adimin onayi sonraki adimlari kapsamaz.
+   Istenen degisiklikler bitince kisa bir ozet verilir ve commit/push, APK uretimi ve yayin
+   adimlari icin ayri ayri onay istenir.
+
+5. **YAPILACAKLAR.md her istekte guncel tutulur.** Yeni istekler geldiginde, kullanici o
+   mesajda ayrica soylemese bile `YAPILACAKLAR.md` guncellenir: yeni isler "Aktif isler"
+   bolumune eklenir, biten veya gecerliligini yitiren maddeler oradan cikarilir; tamamlanan
+   isler kisa kayit olarak "Gecmis" bolumunde kalir.
+
 ## Teknik notlar
 
 - Tek dogru veri kaynagi Oracle (`neural-api`). Uygulama varsayilan olarak Oracle
