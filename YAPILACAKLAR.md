@@ -20,8 +20,11 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 - [x] APK derlendi (onayli, 7 Aralik 2026): `artifacts/releases/1.18.9/`, 47096251 bayt,
   SHA-256 ba80f1e6...dc2f9b745, imza sertifikasi dogrulandi (c9419e64...), versionCode 2140,
   arm64 + x86_64. arm64 dosyasi universal ile ayni. Telefonda henuz denenmedi.
-- [ ] Commit/push, sunucu + panel deploy (sifre sifirlama Reddet/Sil), GitHub release, guncelleme
-  kaydi ve bildirimi: her biri ayri onay bekliyor.
+- [x] Commit/push yapildi (onayli, 7 Aralik 2026): `08ca0a5`, `origin main`; APK'lar commit'e
+  girmedi.
+- [x] Sunucu + panel deploy yapildi (onayli, 7 Aralik 2026; ayrinti: "Web panel sifre sifirlama").
+- [ ] GitHub release `v1.18.9` ve uygulama ici guncelleme kaydi/bildirimi: her biri ayri onay
+  bekliyor. Yerelde commitlenmemis: `YAPILACAKLAR.md`, `tools/server/deploy_password_reset_actions.py`.
 "Uygulamaya gec" uygulamayi acmiyor (yeni istek):
 - [x] Kok sebep: uygulama ici tarayici (WebView) `intent://...;scheme=neuralscope` baglantisini
   disari veremeyince yedek sayfayi (`#uygulama-acilamadi`) kendi icinde aciyordu: "Uygulama
@@ -43,8 +46,12 @@ Web panel sifre sifirlama (yeni istek):
 - [x] "Reddet" (acik istekler icin) ve "Sil" (tum istekler) butonlari; ikisi de onay soruyor.
   Not: panelde daha once yalnizca "Onayla" vardi, "Reddet" de eklendi. Sunucuda iki yeni uc:
   `/admin/api/password-reset-reject`, `/admin/api/password-reset-delete`.
-- [ ] Sunucuya ve panele yuklenmesi (`server/src/admin_accounts.mjs`, `server/src/main.mjs`,
-  `admin-panel/panel.js`): deploy onayi bekliyor.
+- [x] Sunucuya ve panele yuklendi (onayli, 7 Aralik 2026 22:42, `tools/server/
+  deploy_password_reset_actions.py`). Once veritabani yedegi (`neural-haber-20261207T194236Z.dump`)
+  ve eski dosya yedegi (`/var/lib/neural-backups/password-reset-actions-before-20261207224245`).
+  Sunucudaki eski dosyalar depodaki onceki surumle (`dcfb7d4`) birebir ayniydi. Dogrulama: uc
+  dosyanin ozeti depoyla ayni, `neural-api` active, yeniden baslama 0, `/v1/capabilities` 200 (ic
+  ve dis), yeni uclar oturumsuz istege 401 (var ve korumali), kayitlarda hata yok.
 Haber yan menusu ve aramalar (yeni istek):
 - [x] Menu tam acikken sol ustte geri oku; basinca menu kapanir (kaydirarak kapatma da duruyor).
 - [x] Cevapsiz arama sohbete yazma duzeltildi. Kok sebep: yalnizca caldirma suresi dolunca
@@ -242,7 +249,8 @@ Dogrulama:
 ### Bakim (onayla yapilir)
 - [ ] Sunucu yedekleri: `/var/backups/neural-predeploy-20261206210453.tgz` (eski push anahtarini
   iceriyor), `/var/lib/neural-backups/admin-panel-bans-before-20261207182032`,
-  `/var/lib/neural-backups/news-send-policy-before-20261207210002`. Yeni surum sorunsuz
+  `/var/lib/neural-backups/news-send-policy-before-20261207210002`,
+  `/var/lib/neural-backups/password-reset-actions-before-20261207224245`. Yeni surum sorunsuz
   calisinca silinebilir.
 - [ ] Sunucuda `/opt/neural/server/src` icinde eski `.bak` / `.backup` dosyalari birikmis.
 - [ ] Sunucudaki kullanilmayan `src/admin.mjs` ve veritabanindaki eski `admin_apply('ban')` /
