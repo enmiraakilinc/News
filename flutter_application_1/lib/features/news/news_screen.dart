@@ -198,9 +198,29 @@ class _NewsScreenState extends State<_NewsScreen> {
           child: SafeArea(
             child: ListView(
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 24, 16, 12),
-                  child: Text('Neural Haber', style: TextStyle(fontSize: 24)),
+                // Menu acikken sol ustte geri oku: menuyu kapatir (kaydirarak
+                // kapatma da calisir).
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 16, 16, 12),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const Key('news-drawer-close'),
+                        tooltip: 'Menüyü kapat',
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                      const SizedBox(width: 4),
+                      const Expanded(
+                        child: Text(
+                          'Neural Haber',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 24),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const UpdateCheckTile(),
                 ListTile(
@@ -224,25 +244,6 @@ class _NewsScreenState extends State<_NewsScreen> {
                           body: const SingleChildScrollView(
                             padding: EdgeInsets.all(20),
                             child: NewsNotes(article: 0),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.mic_none),
-                  title: const Text('Sesli Notlarım'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(title: const Text('Sesli Notlarım')),
-                          body: const SingleChildScrollView(
-                            padding: EdgeInsets.all(20),
-                            child: NewsNotes(article: 0, audioOnly: true),
                           ),
                         ),
                       ),

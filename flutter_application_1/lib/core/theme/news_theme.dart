@@ -9,6 +9,8 @@ class NewsThemes {
   static Future<void>? _loading;
   static ThemeData get current => ChatThemes.theme(selected.value);
   static Future<void> load() => _loading ??= () async {
+    // Kaydedilen ozel temalar once okunur (haber temasi onlardan biri olabilir).
+    await ChatThemes.load();
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString('neural_news_theme');
     final valid = ChatThemes.validTheme(saved);
@@ -18,7 +20,7 @@ class NewsThemes {
     }
   }();
   static Future<void> choose(String value) async {
-    if (!ChatThemes.names.containsKey(value)) return;
+    if (ChatThemes.validTheme(value) != value) return;
     selected.value = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('neural_news_theme', value);
@@ -44,13 +46,8 @@ Future<void> showNewsThemePicker(BuildContext context) => showDialog<void>(
       selected: NewsThemes.selected.value,
       onChoose: (value) async {
         Navigator.pop(ctx);
-        if (value == 'custom') {
-          final choice = await showCustomColorDialog(context);
-          if (choice == null) return;
-          await ChatThemes.chooseCustomColor(choice.color, dark: choice.dark);
-        }
-        await NewsThemes.choose(value);
-        // Özel renk zaten seçiliyse yalnızca renk değişti; yine de yenilenir.
+        await chooseThemeOption(context, value, NewsThemes.choose);
+        // Ozel tema duzenlenince ayni anahtarla renk degisir; yine de yenilenir.
         NewsThemes.selected.refresh();
       },
     ),

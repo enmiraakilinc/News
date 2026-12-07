@@ -27,14 +27,34 @@ String oracleRequestId() {
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
+/// Sohbet eki parcalari (`chatMedia/<id>/chunks/<n>`). Yukleme ekrani bunlarin
+/// onayini bekler; hata olursa ek silinir. Uygulama kapanirsa ek zaten
+/// tamamlanmamis ("ready" degil) kalir, bu yuzden parcalari diske yazip sonra
+/// yeniden gondermek ise yaramaz: yalnizca bellekte tutulur.
+bool oracleTransientMedia(List<Map<String, dynamic>> operations) =>
+    operations.isNotEmpty &&
+    operations.every(
+      (op) =>
+          op['type'] == 'set' &&
+          RegExp(
+            r'^chatMedia/[^/]+/chunks/[^/]+$',
+          ).hasMatch(op['path'] as String? ?? ''),
+    );
+
 class OraclePendingWrite {
   final Map<String, dynamic> body;
   final String encoded;
-  final File file;
+
+  /// Diskteki kalici kopya; bellekte tutulan ek parcalarinda null.
+  final File? file;
+
+  /// Gonderim sirasi (eskiden dosya adi).
+  final String order;
   final acknowledged = Completer<Map<String, dynamic>>();
   bool running = false;
   DateTime retryAt = DateTime.fromMillisecondsSinceEpoch(0);
-  OraclePendingWrite(this.body, this.encoded, this.file) {
+  OraclePendingWrite(this.body, this.encoded, this.file, {String? order})
+    : order = order ?? file!.uri.pathSegments.last {
     acknowledged.future.then<void>(
       (_) {},
       onError: (Object error, StackTrace stack) {},
@@ -138,11 +158,14 @@ class OracleOutbox {
     _order = max(_order + 1, DateTime.now().microsecondsSinceEpoch);
     final filename =
         '${_order.toString().padLeft(20, '0')}_${body['requestId'] as String}.json';
-    final file = File('${_folder!.path}/$filename'),
-        temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(encoded, flush: true);
-    await temporary.rename(file.path);
-    final record = OraclePendingWrite(body, encoded, file);
+    File? file;
+    if (!oracleTransientMedia(operations)) {
+      file = File('${_folder!.path}/$filename');
+      final temporary = File('${file.path}.tmp');
+      await temporary.writeAsString(encoded, flush: true);
+      await temporary.rename(file.path);
+    }
+    final record = OraclePendingWrite(body, encoded, file, order: filename);
     _records.add(record);
     onChanged();
     _pump();
@@ -170,17 +193,21 @@ class OracleOutbox {
     }
     final active = _records.where((r) => r.running).toList();
     final now = DateTime.now();
-    while (active.length < 2) {
+    // En fazla iki buyuk (medya) gonderim ayni anda gider; biri sunucuda
+    // islenirken digeri yuklenir. Ucuncu yol her zaman yazi icin bos kalir.
+    while (active.length < 3) {
       OraclePendingWrite? selected;
       final ordered = [..._records]
         ..sort((a, b) {
           if (a.heavy != b.heavy) return a.heavy ? 1 : -1;
-          return a.file.path.compareTo(b.file.path);
+          return a.order.compareTo(b.order);
         });
+      final heavyRunning = active.where((r) => r.heavy).length;
+      final lightRunning = active.length - heavyRunning;
       for (final record in ordered) {
         if (record.running ||
             record.retryAt.isAfter(now) ||
-            record.heavy && active.any((r) => r.heavy)) {
+            (record.heavy ? heavyRunning >= 2 : lightRunning >= 2)) {
           continue;
         }
         final index = _records.indexOf(record);
@@ -211,7 +238,7 @@ class OracleOutbox {
       onCommitted(record, response);
       _records.remove(record);
       try {
-        await record.file.delete();
+        await record.file?.delete();
       } on FileSystemException {
         /* Replay is idempotent if cleanup fails. */
       }
@@ -226,7 +253,7 @@ class OracleOutbox {
           ![401, 408, 409, 429].contains(error.status)) {
         _records.remove(record);
         try {
-          await record.file.rename('${record.file.path}.failed');
+          await record.file?.rename('${record.file!.path}.failed');
         } on FileSystemException {
           /* Original durable copy is retained. */
         }

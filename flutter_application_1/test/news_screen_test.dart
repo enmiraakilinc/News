@@ -198,6 +198,14 @@ void main() {
     expect(find.text('Haber bildirimleri'), findsNothing);
     expect(find.text('Kendime Notlar'), findsOneWidget);
     expect(find.text('Sudoku'), findsOneWidget);
+    // "Sesli Notlarim" kisayolu kaldirildi; kayitlar Kendime Notlar icinde.
+    expect(find.text('Sesli Notlarım'), findsNothing);
+    // Menu acikken geri oku gorunur ve menuyu kapatir.
+    await tester.tap(find.byKey(const Key('news-drawer-close')));
+    await tester.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isFalse);
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
     final drawerScroll = find.descendant(
       of: find.byType(Drawer),
       matching: find.byType(Scrollable),
@@ -213,6 +221,8 @@ void main() {
       300,
       scrollable: drawerScroll,
     );
+    await tester.ensureVisible(find.text('Haber ve hatırlatıcı ayarları'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Haber ve hatırlatıcı ayarları'));
     await tester.pumpAndSettle();
     expect(find.text('Haberler'), findsOneWidget);

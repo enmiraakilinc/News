@@ -131,6 +131,61 @@ void main() {
     release.complete();
     await heavy;
   });
+  test(
+    'Video chunks stay in memory, two go at once and text still passes',
+    () async {
+      final dir = await tempFolder(), release = Completer<void>();
+      var heavyRunning = 0, maxHeavy = 0;
+      final bothStarted = Completer<void>();
+      final client = transport((request) async {
+        final body = jsonDecode(request.body) as Map;
+        if (request.body.length > 65536) {
+          heavyRunning++;
+          if (heavyRunning > maxHeavy) maxHeavy = heavyRunning;
+          if (heavyRunning == 2 && !bothStarted.isCompleted) {
+            bothStarted.complete();
+          }
+          await release.future;
+          heavyRunning--;
+        }
+        return acknowledged(body);
+      });
+      addTearDown(client.close);
+      final outbox = OracleOutbox(
+        uid: 'alice',
+        isCurrent: () => true,
+        directory: () async => dir,
+        transport: client,
+        onChanged: () {},
+        onCommitted: (_, response) {},
+      );
+      addTearDown(outbox.close);
+      final chunks = [
+        for (var i = 0; i < 3; i++)
+          outbox.enqueue([operation('chatMedia/v/chunks/$i', 'x' * 70000)]),
+      ];
+      await bothStarted.future;
+      // Ek parcalari diske yazilmaz.
+      final files = await Directory('${dir.path}/outbox').list().toList();
+      expect(files.whereType<File>(), isEmpty);
+      // Iki medya yolu dolu iken yazi yine gider.
+      await outbox
+          .enqueue([operation('chats/direct/messages/1')])
+          .timeout(const Duration(seconds: 5));
+      release.complete();
+      await Future.wait(chunks);
+      expect(maxHeavy, 2);
+      // Siradan yazilar hala diske yazilir (kalici).
+      expect(oracleTransientMedia([operation('chats/a/messages/1')]), isFalse);
+      expect(
+        oracleTransientMedia([
+          operation('chatMedia/v/chunks/0'),
+          operation('chatMedia/v'),
+        ]),
+        isFalse,
+      );
+    },
+  );
   test('Changing accounts pauses the previous users queue', () async {
     final dir = await tempFolder(), attempted = Completer<void>();
     var active = true, calls = 0;

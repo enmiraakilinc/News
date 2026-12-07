@@ -233,6 +233,13 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
           onNavigationRequest: (request) async {
             final uri = Uri.tryParse(request.url);
             if (uri == null) return NavigationDecision.prevent;
+            // Web paneldeki "Uygulamaya gec": zaten uygulamanin icindeyiz;
+            // tarayici kapanir ve uygulamaya donulur. Eskiden intent:// adresi
+            // yedek sayfaya yonleniyor ve "Uygulama acilamadi" yaziyordu.
+            if (request.isMainFrame && isOwnAppLink(uri)) {
+              if (mounted) unawaited(Navigator.of(context).maybePop());
+              return NavigationDecision.prevent;
+            }
             // Telefon, e-posta, harita ve uygulama baglantilari sessizce
             // engelleniyordu; yalnizca kullanici dokununca telefonda acilir.
             if (const {
@@ -309,6 +316,15 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
   Future<void> _openExternal(Uri uri) async {
     final target = uri;
     if (uri.scheme == 'intent') {
+      // Once hedef uygulama denenir (scheme=... ile asil adres); olmazsa yedek sayfa.
+      final direct = intentTarget(uri);
+      if (direct != null) {
+        try {
+          if (await launchUrl(direct, mode: LaunchMode.externalApplication)) {
+            return;
+          }
+        } catch (_) {}
+      }
       // intent://...#Intent;...;S.browser_fallback_url=...;end
       final fallback = RegExp(
         r'S\.browser_fallback_url=([^;]+)',
@@ -769,4 +785,32 @@ class _InAppBrowserPageState extends State<InAppBrowserPage>
       ],
     ),
   );
+}
+
+/// Bu uygulamanin kendi baglantisi mi? (`neuralscope://open` veya ona giden
+/// `intent://...;scheme=neuralscope;package=com.melek.stargaleri;end`)
+@visibleForTesting
+bool isOwnAppLink(Uri uri) {
+  if (uri.scheme == 'neuralscope') return true;
+  if (uri.scheme != 'intent') return false;
+  final text = uri.toString();
+  return text.contains(';scheme=neuralscope;') ||
+      text.contains(';package=com.melek.stargaleri;');
+}
+
+/// `intent://yol#Intent;scheme=x;...;end` adresinden asil `x://yol` adresi.
+@visibleForTesting
+Uri? intentTarget(Uri uri) {
+  if (uri.scheme != 'intent') return null;
+  final text = uri.toString();
+  final hash = text.indexOf('#Intent;');
+  if (hash < 0) return null;
+  final scheme = RegExp(
+    r';scheme=([a-zA-Z][a-zA-Z0-9+.-]*);',
+  ).firstMatch(text.substring(hash))?.group(1);
+  if (scheme == null ||
+      {'javascript', 'file', 'content', 'data'}.contains(scheme)) {
+    return null;
+  }
+  return Uri.tryParse('$scheme:${text.substring('intent:'.length, hash)}');
 }

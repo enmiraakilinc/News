@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listAccounts,listPasswordResetLogs,completePasswordReset,accountAccess,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,completePasswordReset,rejectPasswordReset,deletePasswordReset,accountAccess,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
 
 test('account list reads through the privileged list function',async()=>{
  const queries=[];
@@ -118,4 +118,21 @@ test('ban still applies when the Firebase user no longer exists',async()=>{
  const auth={async updateUser(){const e=new Error('missing');e.code='auth/user-not-found';throw e;},async revokeRefreshTokens(){}};
  assert.deepEqual(await banAccount(pool,auth,'ghost1','',null),{banned:true});
  assert.equal(pool.banned.has('ghost1'),true);
+});
+
+test('password reset requests can be rejected or deleted from the panel',async()=>{
+ const queries=[];
+ const pool={async query(sql,params){queries.push([sql,params]);
+  if(/^UPDATE/.test(sql))return{rowCount:params[0]==='5'?1:0,rows:[]};
+  if(/^DELETE/.test(sql))return{rowCount:params[0]==='5'?1:0,rows:[]};
+  return{rows:[],rowCount:0};}};
+ assert.deepEqual(await rejectPasswordReset(pool,'5'),{rejected:true});
+ const reject=queries.find(([sql])=>/^UPDATE/.test(sql));
+ assert.match(reject[0],/status='rejected'/);
+ assert.deepEqual(reject[1][1],['pending','sent','error']);
+ await assert.rejects(rejectPasswordReset(pool,'6'),/Bekleyen istek bulunamadı/);
+ assert.deepEqual(await deletePasswordReset(pool,'5'),{deleted:true});
+ await assert.rejects(deletePasswordReset(pool,'6'),/İstek bulunamadı/);
+ await assert.rejects(deletePasswordReset(pool,"1;DROP"),/geçersiz/);
+ await assert.rejects(rejectPasswordReset(pool,'x'),/geçersiz/);
 });

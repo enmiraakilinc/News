@@ -1247,9 +1247,9 @@ class _ChatComposerState extends State<ChatComposer>
                       backgroundColor: Theme.of(
                         context,
                       ).colorScheme.primaryContainer,
-                      foregroundColor: Theme.of(
-                        context,
-                      ).colorScheme.onPrimaryContainer,
+                      // Ok, sohbet yazilariyla ayni renkte (koyu temada
+                      // beyaz, acik temada siyah).
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
                     ),
                     icon: _sending
                         ? const SizedBox(

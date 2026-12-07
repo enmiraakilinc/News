@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:gal/gal.dart';
 import 'course_repository.dart';
 import 'course_folder_color.dart';
 import 'course_search_screen.dart';
@@ -25,6 +26,19 @@ import '../media/media_names_screen.dart';
 import '../media/media_viewer.dart';
 import '../reminders/reminder_service.dart';
 import '../../core/utils/user_errors.dart';
+
+/// Not metnindeki http/https ve www. baglantilari (sirasiyla, tekrarsiz).
+List<String> courseNoteLinks(String text) {
+  final links = <String>[];
+  for (final match in RegExp(
+    r'(https?://[^\s<>"]+|www\.[^\s<>"]+)',
+    caseSensitive: false,
+  ).allMatches(text)) {
+    final link = match.group(0)!.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+    if (link.isNotEmpty && !links.contains(link)) links.add(link);
+  }
+  return links;
+}
 
 class SharedCoursesScreen extends StatelessWidget {
   const SharedCoursesScreen({super.key});
@@ -679,6 +693,81 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         // Dis uygulama dosyayi okurken silinmesin; gecici klasor sistemce temizlenir.
         temporary = null;
       }
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (temporary != null && await temporary.exists()) {
+        await temporary.delete();
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _notice(String text) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> _copyLinks(LessonNote note) async {
+    final links = courseNoteLinks(note.text);
+    await Clipboard.setData(ClipboardData(text: links.join('\n')));
+    _notice(
+      links.length == 1
+          ? 'Bağlantı kopyalandı.'
+          : '${links.length} bağlantı kopyalandı.',
+    );
+  }
+
+  /// Not gorselini telefonun galerisine kaydeder.
+  Future<void> _saveImage(LessonNote note) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final bytes = widget.repository.shared
+          ? base64Decode(note.image!)
+          : await (await (widget.repository as LocalCourseRepository).imageFile(
+              note.image!,
+            )).readAsBytes();
+      if (!await Gal.hasAccess()) await Gal.requestAccess();
+      if (!await Gal.hasAccess()) {
+        throw Exception('Galeriye kaydetme izni verilmedi.');
+      }
+      await Gal.putImageBytes(bytes);
+      _notice('Görsel galeriye kaydedildi.');
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Belgeyi telefonun klasorune (varsayilan Indirilenler) kaydeder; yeri
+  /// kullanici secer.
+  Future<void> _saveDocument(LessonNote note) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    File? temporary;
+    try {
+      final extension = courseMediaExtension(note.toJson());
+      final directory = await Directory(
+        '${(await getTemporaryDirectory()).path}/course_documents',
+      ).create(recursive: true);
+      temporary = File(
+        '${directory.path}/${DateTime.now().microsecondsSinceEpoch}.$extension',
+      );
+      final file = await CourseVideo.load(
+        widget.repository,
+        widget.folder.id,
+        note,
+        temporary,
+      );
+      final path = await FilePicker.saveFile(
+        dialogTitle: 'Belgeyi kaydet',
+        fileName: note.fileName ?? 'belge.$extension',
+        bytes: await file.readAsBytes(),
+      );
+      if (path != null) _notice('Belge kaydedildi.');
     } catch (error) {
       if (mounted) showUserError(context, error);
     } finally {
@@ -1436,6 +1525,50 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                                               size: 16,
                                             ),
                                             label: const Text('Kopyala'),
+                                          ),
+                                        if (courseNoteLinks(
+                                          note.text,
+                                        ).isNotEmpty)
+                                          IconButton(
+                                            key: Key(
+                                              'course-copy-link-${note.id}',
+                                            ),
+                                            tooltip: 'Bağlantıyı kopyala',
+                                            onPressed: () => _copyLinks(note),
+                                            icon: const Icon(Icons.link),
+                                          ),
+                                        if (note.image != null)
+                                          IconButton(
+                                            key: Key(
+                                              'course-save-image-${note.id}',
+                                            ),
+                                            tooltip: 'Galeriye kaydet',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _saveImage(note),
+                                            icon: const Icon(
+                                              Icons.download_outlined,
+                                            ),
+                                          ),
+                                        if (note.kind == 'document')
+                                          IconButton(
+                                            key: Key(
+                                              'course-save-document-${note.id}',
+                                            ),
+                                            tooltip: 'Belgeyi indir',
+                                            onPressed:
+                                                _busy ||
+                                                    courseVideoExpired(
+                                                      note,
+                                                      shared: widget
+                                                          .repository
+                                                          .shared,
+                                                    )
+                                                ? null
+                                                : () => _saveDocument(note),
+                                            icon: const Icon(
+                                              Icons.download_outlined,
+                                            ),
                                           ),
                                         if (!widget.repository.shared)
                                           IconButton(

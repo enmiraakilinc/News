@@ -76,6 +76,24 @@ export async function completePasswordReset(pool,authAdmin,id) {
  return {completed:true,uid:user.uid};
 }
 
+/// Talebi reddeder: kayitta "Reddedildi" olarak kalir, sifre degismez.
+export async function rejectPasswordReset(pool,id) {
+ await ensurePasswordResetSchema(pool);
+ if(!/^\d{1,18}$/.test(String(id)))throw new ApiError(400,'invalid-argument','İstek numarası geçersiz.');
+ const result=await pool.query("UPDATE neural.password_reset_logs SET status='rejected',detail='yönetici reddetti' WHERE id=$1 AND status=ANY($2)",[id,OPEN_RESET_STATUSES]);
+ if(!result.rowCount)throw new ApiError(404,'not-found','Bekleyen istek bulunamadı.');
+ return {rejected:true};
+}
+
+/// Talebi panelden tamamen siler (ornek: kullanici sifresini hatirladi).
+export async function deletePasswordReset(pool,id) {
+ await ensurePasswordResetSchema(pool);
+ if(!/^\d{1,18}$/.test(String(id)))throw new ApiError(400,'invalid-argument','İstek numarası geçersiz.');
+ const result=await pool.query('DELETE FROM neural.password_reset_logs WHERE id=$1',[id]);
+ if(!result.rowCount)throw new ApiError(404,'not-found','İstek bulunamadı.');
+ return {deleted:true};
+}
+
 export async function purgeAccount(pool, firestore, auth, uid) {
  if(typeof uid!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))
   throw new ApiError(400,'invalid-argument','Geçersiz hesap UID.');

@@ -21,7 +21,7 @@ import {ApiError,docPath,mediaPaths} from './access.mjs';
 import {authenticate} from './auth.mjs';
 import {compileQuery} from './query.mjs';
 import {AdminPanelAuth,cookieValue,sessionCookie,clearedSessionCookie,ADMIN_COOKIE} from './admin_session.mjs';
-import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,purgeAccount,accountAccess,listBans,banAccount,unbanAccount} from './admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,listBans,banAccount,unbanAccount} from './admin_accounts.mjs';
 function loadEnv(){
  try{
   const file=readFileSync(new URL('../../.env',import.meta.url),'utf8');
@@ -252,6 +252,14 @@ const server=http.createServer(async(request,response)=>{
    if(request.method==='POST'&&url.pathname==='/admin/api/password-reset-approve'){
     const body=await bodyOf(request,1024);
     send(response,200,await completePasswordReset(pool,getAuth(),body?.id));return;
+   }
+   if(request.method==='POST'&&url.pathname==='/admin/api/password-reset-reject'){
+    const body=await bodyOf(request,1024);
+    send(response,200,await rejectPasswordReset(pool,body?.id));return;
+   }
+   if(request.method==='POST'&&url.pathname==='/admin/api/password-reset-delete'){
+    const body=await bodyOf(request,1024);
+    send(response,200,await deletePasswordReset(pool,body?.id));return;
    }
    if(request.method==='POST'&&url.pathname==='/admin/api/accounts/delete'){
     const body=await bodyOf(request,1024);

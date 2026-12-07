@@ -112,31 +112,49 @@ void main() {
     );
   });
 
-  test('only the chosen light themes stay light; love is dark bordeaux', () {
-    for (final name in ChatThemes.names.keys.where((n) => n != 'custom')) {
-      final scheme = ChatThemes.theme(name).colorScheme;
-      expect(
-        scheme.brightness,
-        ChatThemes.lightThemes.contains(name)
-            ? Brightness.light
-            : Brightness.dark,
-        reason: name,
-      );
-      if (!ChatThemes.lightThemes.contains(name) && name != 'love') {
-        expect(scheme.surface, const Color(0xff0d0d0e), reason: name);
+  test(
+    'only the chosen light themes stay light; love follows moon on black',
+    () {
+      for (final name in ChatThemes.names.keys) {
+        final scheme = ChatThemes.theme(name).colorScheme;
+        expect(
+          scheme.brightness,
+          ChatThemes.lightThemes.contains(name)
+              ? Brightness.light
+              : Brightness.dark,
+          reason: name,
+        );
+        if (!ChatThemes.lightThemes.contains(name)) {
+          expect(scheme.surface, const Color(0xff0d0d0e), reason: name);
+        }
+        // Karanlikta yazilar beyaz, aydinlikta siyah; balon yazisi da ayni.
+        final text = ChatThemes.lightThemes.contains(name)
+            ? Colors.black
+            : Colors.white;
+        expect(scheme.onSurface, text, reason: name);
+        expect(scheme.onPrimaryContainer, text, reason: name);
+        expect(
+          ConversationColors.contrast(text, scheme.primaryContainer),
+          greaterThanOrEqualTo(4.5),
+          reason: '$name bubble',
+        );
+        // Yazilar zeminde rahat okunur.
+        expect(
+          ConversationColors.contrast(scheme.onSurface, scheme.surface),
+          greaterThanOrEqualTo(7),
+          reason: name,
+        );
       }
-      // Yazilar zeminde rahat okunur.
+      final love = ChatThemes.theme('love').colorScheme;
+      expect(love.primaryContainer, const Color(0xff7a0c17));
+      expect(love.primary, const Color(0xffe5586a));
+      final hsv = HSVColor.fromColor(love.primaryContainer);
       expect(
-        ConversationColors.contrast(scheme.onSurface, scheme.surface),
-        greaterThanOrEqualTo(7),
-        reason: name,
-      );
-    }
-    expect(
-      ChatThemes.theme('love').colorScheme.surface,
-      const Color(0xff2b0608),
-    );
-  });
+        hsv.hue,
+        anyOf(lessThan(10), greaterThan(345)),
+      ); // kirmizi, mor degil
+    },
+  );
 
   testWidgets('read status is drawn in the read color, sent status is not', (
     tester,
@@ -219,6 +237,10 @@ void main() {
   testWidgets('custom color dialog: hex only, dark or light, valid code', (
     tester,
   ) async {
+    // Telefon boyu ekran: pencere (renk seciciyle) tam sigar.
+    tester.view.physicalSize = const Size(420, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     CustomThemeChoice? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -237,19 +259,28 @@ void main() {
     expect(find.byType(CircleAvatar), findsOneWidget);
     await tester.enterText(find.byKey(const Key('custom-color-hex')), '#zz');
     await tester.pump();
-    final apply = find.widgetWithText(FilledButton, 'Uygula');
+    final apply = find.widgetWithText(FilledButton, 'Kaydet');
     expect(tester.widget<FilledButton>(apply).onPressed, isNull);
     expect(find.text('Örnek: #FF9A76 veya #F97'), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('custom-color-hex')),
       '#B9A6E8',
     );
-    await tester.tap(find.text('Karanlık'));
     await tester.pump();
+    // Ad bos: kaydedilemez.
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('custom-theme-name')), 'Gece');
+    // Pencere renk seciciyle uzadi; secenek once gorunur alana kaydirilir.
+    await tester.ensureVisible(find.text('Karanlık'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Karanlık'), warnIfMissed: true);
+    await tester.pump();
+    await tester.ensureVisible(apply);
     await tester.tap(apply);
     await tester.pumpAndSettle();
     expect(result!.color, 0xffb9a6e8);
     expect(result!.dark, isTrue);
+    expect(result!.name, 'Gece');
 
     await ChatThemes.chooseCustomColor(result!.color, dark: result!.dark);
     expect(ChatThemes.theme('custom').colorScheme.brightness, Brightness.dark);

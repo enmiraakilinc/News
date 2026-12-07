@@ -8,11 +8,77 @@ imza dogrulandi). Commit/push yapildi (onayli, 7 Aralik 2026, `origin main`; APK
 girmedi). Sunucu kurali (`server/src/write_policy.mjs`) yayinlandi (onayli, 7 Aralik 2026 21:00).
 GitHub release `v1.18.8` acildi (onayli, 7 Aralik 2026; universal + arm64 APK).
 Uygulama ici guncelleme kaydi ve bildirimi onay bekliyor.
+Sonrasinda gelen istekler (Uygulamaya gec, temalar, panel Reddet/Sil, menu, cevapsiz arama,
+ders notu indirme) kodda; yeni surum icin APK ve yayin adimlari ayri onay bekliyor.
 
 Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
 "Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 5).
 
 ## Aktif isler
+
+### Sonraki surum 1.18.9+2140 - kodda (Flutter 327/327, analiz temiz, Kotlin OK, sunucu 88/88)
+- [x] APK derlendi (onayli, 7 Aralik 2026): `artifacts/releases/1.18.9/`, 47096251 bayt,
+  SHA-256 ba80f1e6...dc2f9b745, imza sertifikasi dogrulandi (c9419e64...), versionCode 2140,
+  arm64 + x86_64. arm64 dosyasi universal ile ayni. Telefonda henuz denenmedi.
+- [ ] Commit/push, sunucu + panel deploy (sifre sifirlama Reddet/Sil), GitHub release, guncelleme
+  kaydi ve bildirimi: her biri ayri onay bekliyor.
+"Uygulamaya gec" uygulamayi acmiyor (yeni istek):
+- [x] Kok sebep: uygulama ici tarayici (WebView) `intent://...;scheme=neuralscope` baglantisini
+  disari veremeyince yedek sayfayi (`#uygulama-acilamadi`) kendi icinde aciyordu: "Uygulama
+  acilamadi". Sunucudaki panel dosyalari depoyla ayni, sorun uygulamadaydi.
+- [x] Duzeltme: tarayici kendi uygulama baglantimizi (`neuralscope://` veya bizim paketi hedefleyen
+  `intent://`) taniyor, tarayiciyi kapatip uygulamaya donuyor. Diger `intent://` baglantilari once
+  hedef uygulamada aciliyor, olmazsa yedek adrese gidiyor (javascript/file/content/data reddedilir).
+Temalar (yeni istek):
+- [x] Turuncu: canli ama goz yormayan ton (#D46F11 vurgu, koyu turuncu balon, okunur kontrast).
+- [x] Ask: Ay isigi duzeninde (siyah zemin), mor yerine koyu soylu kan kirmizisi (balon #7A0C17).
+- [x] Yazi kurali: karanlik temalarda tum yazilar beyaz, aydinlikta siyah; balon rengi gerekirse
+  yaziyla en az 4.5 kontrast olacak sekilde ayarlanir. Gonder okunun rengi yaziyla ayni.
+- [x] Ozel temalar adla kaydediliyor (en fazla 20), tema menusunde Aydinlik / Karanlik basligi
+  altinda gorunuyor; kalemle duzenlenir veya silinir. Eski tek "ozel renk" secimi kaybolmaz,
+  "Ozel renk" adli kayitli temaya donusturulur.
+- [x] Renk secimi: hex kodu alani + gorsel secici (renk, doygunluk, parlaklik kaydiraclari);
+  ikisi birbirini gunceller. Karanlik / Aydinlik secimiyle birlikte calisir.
+Web panel sifre sifirlama (yeni istek):
+- [x] "Reddet" (acik istekler icin) ve "Sil" (tum istekler) butonlari; ikisi de onay soruyor.
+  Not: panelde daha once yalnizca "Onayla" vardi, "Reddet" de eklendi. Sunucuda iki yeni uc:
+  `/admin/api/password-reset-reject`, `/admin/api/password-reset-delete`.
+- [ ] Sunucuya ve panele yuklenmesi (`server/src/admin_accounts.mjs`, `server/src/main.mjs`,
+  `admin-panel/panel.js`): deploy onayi bekliyor.
+Haber yan menusu ve aramalar (yeni istek):
+- [x] Menu tam acikken sol ustte geri oku; basinca menu kapanir (kaydirarak kapatma da duruyor).
+- [x] Cevapsiz arama sohbete yazma duzeltildi. Kok sebep: yalnizca caldirma suresi dolunca
+  yaziliyordu; arayan acilmadan kapatinca (en sik durum) hic yazilmiyordu. Kisi ayrintilarindaki
+  sabit aciklama satiri gercek bir anahtar oldu: "Cevapsiz aramalari sohbete yaz" (kisiye ozel,
+  varsayilan acik). Yalnizca cevapsiz aramalar yazilir (reddedilen / yanitlanan yazilmaz).
+- [x] "Sesli Notlarim" menu maddesi kaldirildi (onayli). Kayitlar silinmedi; sesli notlar
+  "Kendime Notlar" icinde duruyor.
+- [x] "Son kapanma nedenleri" silinmedi, yalnizca Ayarlar menusunden gizlendi (karar). Telefon
+  denemelerinde: Ayarlar ekraninin basligina ("Ayarlar") uzun basinca acilir. Tani kanali, hata
+  kaydi ve testler korundu.
+- [x] Cagri gecmisi degerlendirmesi: eklenmedi (karar onerisi). Sohbetteki arama mesajlari zaten
+  hafif bir gecmis gorevi goruyor; ayri gecmis yeni tablo/koleksiyon, her aramada ek yazma,
+  okuma kurali ve ekran demek.
+Ders notlari (yeni istek):
+- [x] Gorselli notta "Galeriye kaydet" butonu (telefon galerisine).
+- [x] Belgeli notta "Belgeyi indir": kaydetme yeri secilir (varsayilan Indirilenler). Ortak
+  notlarda 1 haftalik sure dolduysa pasif.
+- [x] Baglanti iceren notta "Baglantiyi kopyala" (notun tamamini kopyalayan "Kopyala" da duruyor).
+Sohbete video yukleme hizi (yeni istek):
+- [x] Olcum (sunucuda salt-okunur): 7 Aralik'taki 62.8 MB'lik video 143 parca, 18 istek, ~38 sn
+  (istek basina ~2.1 sn). Fotograflarda 4 ayri sira bekleyen istek (ek kaydi, onizleme, parcalar,
+  "hazir") yuzunden yavas agda 6-17 sn.
+- [x] Darbogazlar: (1) video sikistirilmadan gidiyor (en buyuk etken); (2) parcalar JSON icinde
+  base64 gidiyor, %33 fazla veri; (3) istekler tek tek: biri bitmeden digeri baslamiyor, arada
+  sunucu isleme ve cevap suresi bosa gidiyor; (4) her parca grubu once telefona diske yazilip
+  (`outbox`) sonra gonderiliyordu: 63 MB video icin ~84 MB gereksiz disk yazimi. Zaman asimi
+  (120 sn/istek) ve sunucu siniri (8 MB/istek, nginx 110 MB) sorun degil.
+- [x] Yapilan (yalnizca uygulama, sunucu degismedi): ayni anda iki parca grubu yolda (biri
+  sunucuda islenirken digeri yuklenir; yazi mesajlari icin ayri yol bos kalir); grup basina 10
+  parca (8 yerine, istek sayisi ~%20 az); sohbet eki parcalari diske yazilmadan bellekten
+  gidiyor (yarim kalan yuklemeler zaten tamamlanmis sayilmadigi icin kalicilik ise yaramiyordu).
+  Veri miktari degismedi.
+- 720p sikistirma ve base64'suz (ikili) yukleme: karar geregi beklemede ("Bekletilen").
 
 ### 1.18.8 (APK, commit/push, sunucu kurali, GitHub release yapildi; guncelleme kaydi/bildirimi onay bekliyor)
 Son kullanilanlarda tek kart (yeni istek):
@@ -139,7 +205,10 @@ Dogrulama:
   kurali korunur, 1 hafta saklanir; sunucu SQL kurali simdilik degistirilmez.
 - [ ] Ses kaydinda indirilebilir / indirilemez: ses kayitlari alicida hic indirilemiyor; alicida
   indirme + sunucu kurali degisikligi (sunucu deploy onayi) gerekir.
-- [ ] Videolari gondermeden once 720p'ye sikistirma (su an sikistirilmadan gidiyor; buyuk yerel is).
+- [ ] Videolari gondermeden once 720p'ye sikistirma (karar, 7 Aralik 2026: simdilik beklemede).
+  Projede `media3-transformer` zaten var; tipik videoda boyut 3-5 kat kuculur.
+- [ ] Video/ek parcalarini base64 olmadan (ikili) gonderme (karar, 7 Aralik 2026: simdilik
+  beklemede). Veri ~%25 azalir; sunucu degisikligi ve deploy onayi gerekir.
 
 ### Telefonda denenecek (1.18.7'den kalan, 1.18.8 ile birlikte)
 - [ ] Uygulama normal aciliyor ve calisiyor (sunucuda girise engel kontrolu eklendi; deploy sonrasi
@@ -154,8 +223,10 @@ Dogrulama:
   bildirim anahtarlari, alt menu ustunde kalan yazilar; 1703 + "Yorum yap" (beyaz yanip sonme yok,
   bir sure gizli alanda kaldiktan sonra da); gizli kasa hizi; ucak modunda son 200 mesaj ve ekler
   (foto, video, belge, sesli mesaj); indirilebilir/indirilemez gonderim, indirme izni, "Sinirsiz"
-  sure, 100 MB'a yakin video, ders notlari. Sorun olursa Ayarlar > "Son kapanma nedenleri"
-  kayitlari bildirilecek.
+  sure, 100 MB'a yakin video, ders notlari. Sorun olursa "Son kapanma nedenleri" kayitlari
+  bildirilecek (Ayarlar basligina uzun basinca acilir).
+- [ ] 1.18.9: video yukleme suresi (onceki ~38 sn / 63 MB ile karsilastir), yukleme sirasinda
+  yazi mesaji gidiyor mu, yukleme yarida kesilince sohbet bozulmuyor mu.
 
 ### Karar bekleyen
 - [ ] Mesaj disi icerikler (mektup vb.) arka planda titremiyor: `app/morse` kanali yalnizca acik

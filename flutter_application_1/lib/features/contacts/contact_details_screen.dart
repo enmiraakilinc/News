@@ -13,6 +13,7 @@ import '../../core/notifications/notif_prefs.dart';
 import 'shared_contact_label.dart';
 import 'news_send.dart';
 import '../calls/voice_call.dart';
+import '../calls/call_state.dart';
 import '../media/shared_conversation_media_screen.dart';
 
 class ContactChatHeader extends StatelessWidget {
@@ -336,13 +337,7 @@ class ContactDetailsScreen extends StatelessWidget {
                   contactId: contactId,
                   fallback: fallbackName,
                 ),
-                const ListTile(
-                  leading: Icon(Icons.call_missed_outgoing),
-                  title: Text('Arama sonuçları sohbete eklenir'),
-                  subtitle: Text(
-                    'Yanıtlanan, yanıtlanmayan, reddedilen ve bağlantısı kesilen aramalar otomatik kaydedilir.',
-                  ),
-                ),
+                MissedCallLogSwitch(source: sourceKey),
               ],
               if (members != null) ...[
                 const ListTile(title: Text('Grup üyeleri')),
@@ -450,5 +445,42 @@ class _ClearChatContentTileState extends State<_ClearChatContentTile> {
           )
         : null,
     onTap: _busy ? null : _clear,
+  );
+}
+
+/// "Cevapsiz aramalari sohbete yaz": bu kisiyi aradiginda yanit alinmazsa
+/// (sure doldu veya acilmadan kapattin) sohbete "Cevapsiz arama" yazilir.
+class MissedCallLogSwitch extends StatefulWidget {
+  final String source;
+  const MissedCallLogSwitch({super.key, required this.source});
+  @override
+  State<MissedCallLogSwitch> createState() => _MissedCallLogSwitchState();
+}
+
+class _MissedCallLogSwitchState extends State<MissedCallLogSwitch> {
+  bool? _enabled;
+  @override
+  void initState() {
+    super.initState();
+    missedCallLogEnabled(widget.source).then((value) {
+      if (mounted) setState(() => _enabled = value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    key: const Key('missed-call-log'),
+    secondary: const Icon(Icons.call_missed_outgoing),
+    title: const Text('Cevapsız aramaları sohbete yaz'),
+    subtitle: const Text(
+      'Bu kişiyi aradığında açılmazsa sohbete "Cevapsız arama" yazılır. Yalnızca cevapsız aramalar.',
+    ),
+    value: _enabled ?? true,
+    onChanged: _enabled == null
+        ? null
+        : (value) async {
+            setState(() => _enabled = value);
+            await setMissedCallLog(widget.source, value);
+          },
   );
 }

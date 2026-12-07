@@ -1,4 +1,5 @@
 // Aramanın durumunu ve neden bittiğini tutar.
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -35,6 +36,31 @@ String voiceCallEndMessage(String? reason) => switch (reason) {
   _ => 'Karşı taraf aramayı bitirdi.',
 };
 
+/// Kisi ayrintilarindaki "Cevapsiz aramalari sohbete yaz" ayari (sohbete
+/// ozel, bu telefonda; varsayilan acik).
+String missedCallLogKey(String source) => 'missed_call_log_$source';
+
+Future<bool> missedCallLogEnabled(String source) async =>
+    (await SharedPreferences.getInstance()).getBool(missedCallLogKey(source)) ??
+    true;
+
+Future<void> setMissedCallLog(String source, bool enabled) async =>
+    (await SharedPreferences.getInstance()).setBool(
+      missedCallLogKey(source),
+      enabled,
+    );
+
+/// Yanitlanmadan biten arama "cevapsiz" mi? Arayan tarafta: caldirma suresi
+/// doldu veya arayan karsi taraf acmadan kapatti. Reddedilen arama sayilmaz.
+bool isMissedCall({
+  required bool incoming,
+  required bool answered,
+  required String reason,
+}) =>
+    !incoming &&
+    !answered &&
+    (reason == 'unanswered' || reason == 'caller_cancelled');
+
 String voiceCallEventText({
   required bool video,
   required String? reason,
@@ -42,6 +68,7 @@ String voiceCallEventText({
 }) {
   final outcome = switch (reason) {
     'unanswered' => 'Yanıtlanmadı',
+    'missed' => 'Cevapsız arama',
     'rejected' => 'Reddedildi',
     'caller_cancelled' => 'Arayan aramayı iptal etti',
     'connection_timeout' => 'Yanıtlandı · bağlantı kurulamadı',

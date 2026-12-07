@@ -11,7 +11,14 @@ class AppSettingsScreen extends StatelessWidget {
   const AppSettingsScreen({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ayarlar')),
+    appBar: AppBar(
+      // "Son kapanma nedenleri" menuden gizli; basliga uzun basinca acilir.
+      title: GestureDetector(
+        key: const Key('settings-title'),
+        onLongPress: () => showExitReasons(context),
+        child: const Text('Ayarlar'),
+      ),
+    ),
     body: ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
@@ -21,7 +28,6 @@ class AppSettingsScreen extends StatelessWidget {
         const _SettingsHeader('Uygulama'),
         const StorageStatusCard(),
         const UpdateCheckTile(),
-        const ExitReasonsTile(),
         ListTile(
           leading: const Icon(Icons.verified_user_outlined),
           title: const Text('İzinler'),

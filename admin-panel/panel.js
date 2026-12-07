@@ -160,7 +160,7 @@ async function loadAccounts() {
 }
 
 function statusLabel(status) {
-  return {pending: 'Bekliyor', sent: 'Bekliyor (eski e-posta yolu)', error: 'Bekliyor (e-posta gönderilemedi)', completed: 'Tamamlandı'}[status] || status;
+  return {pending: 'Bekliyor', sent: 'Bekliyor (eski e-posta yolu)', error: 'Bekliyor (e-posta gönderilemedi)', completed: 'Tamamlandı', rejected: 'Reddedildi'}[status] || status;
 }
 
 async function loadPasswordResets() {
@@ -180,7 +180,20 @@ async function loadPasswordResets() {
         showStatus(`${row.username || row.email || 'Hesap'}: şifre 000000 yapıldı. Kullanıcı girişte yeni şifresini belirleyecek.`);
         await loadPasswordResets();
       }, 'approve'));
+      action.append(button('Reddet', async () => {
+        if (!confirm('Bu şifre sıfırlama isteği reddedilsin mi? Şifre değişmez, kayıt "Reddedildi" olarak kalır.')) return;
+        await api('/admin/api/password-reset-reject', {method: 'POST', body: JSON.stringify({id: row.id})});
+        showStatus('İstek reddedildi.');
+        await loadPasswordResets();
+      }, 'secondary'));
     }
+    // Kullanici sifresini hatirladiysa istek panelde gereksiz durmasin.
+    action.append(button('Sil', async () => {
+      if (!confirm('Bu istek panelden tamamen silinsin mi? Şifre değişmez.')) return;
+      await api('/admin/api/password-reset-delete', {method: 'POST', body: JSON.stringify({id: row.id})});
+      showStatus('İstek silindi.');
+      await loadPasswordResets();
+    }, 'danger'));
     tr.append(action);
     labelRow(tr);
     body.append(tr);

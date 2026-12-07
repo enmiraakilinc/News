@@ -1286,11 +1286,23 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
             );
           }
         }
-        if (endedStateSaved &&
-            reason == 'unanswered' &&
-            !widget.incoming &&
+        // Cevapsiz arama (sure doldu veya arayan acilmadan kapatti) kisi
+        // ayrintilarindaki ayar aciksa sohbete yazilir. Eskiden yalnizca
+        // sure dolunca yaziliyordu; cogu arama acilmadan kapatildigi icin
+        // sohbete hic dusmuyordu.
+        final missed =
+            endedStateSaved &&
+            isMissedCall(
+              incoming: widget.incoming,
+              answered: _started != null,
+              reason: reason,
+            );
+        if (missed &&
+            await missedCallLogEnabled(widget.source) &&
             _missedRecorded.add(widget.reference.id)) {
-          await _recordCallEvent('unanswered');
+          await _recordCallEvent('missed');
+        }
+        if (missed && reason == 'unanswered') {
           await CallBackground.notify(
             widget.reference.id,
             'missed',

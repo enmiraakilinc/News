@@ -37,10 +37,15 @@ Future<List<Map<Object?, Object?>>> loadExitReasons() async {
   }
 }
 
+/// Menude gorunmez (karar, 7 Aralik 2026); Ayarlar basligina uzun basinca
+/// acilir. Telefon denemelerinde hata kayitlarini gormek icin korunur.
+Future<void> showExitReasons(BuildContext context) =>
+    ExitReasonsTile._show(context);
+
 class ExitReasonsTile extends StatelessWidget {
   const ExitReasonsTile({super.key});
 
-  Future<void> _show(BuildContext context) async {
+  static Future<void> _show(BuildContext context) async {
     final rows = await loadExitReasons();
     final errors = await ErrorLog.entries();
     if (!context.mounted) return;

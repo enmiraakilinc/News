@@ -105,7 +105,10 @@ int chatAttachmentLimit(String kind) => kind == 'video'
     ? maxChatFileBytes
     : maxChatMediaBytes;
 const mediaChunkBytes = 450 * 1024;
-const mediaTransferBatchSize = 8;
+
+/// Bir istekte giden parca sayisi. 10 x 450 KB, base64 ile ~6 MB: sunucunun
+/// 8 MB istek sinirinin altinda kalir, istek sayisini (8'e gore) azaltir.
+const mediaTransferBatchSize = 10;
 const chatMediaLifetime = Duration(days: 2);
 const chatVideoLifetime = Duration(days: 2);
 Duration chatAttachmentLifetime(String kind) =>
@@ -326,6 +329,10 @@ class ChatMedia {
       Future<List<Map<String, dynamic>>>? next = chunks > 0
           ? encodeGroup(0)
           : null;
+      // Ayni anda en fazla iki grup yolda: biri sunucuda islenirken digeri
+      // yuklenir, arada bos bekleme olmaz. Bellek: ~3 grup (~15 MB).
+      final inFlight = <Future<void>>[];
+      var sentChunks = 0;
       for (var start = 0; start < chunks; start += mediaTransferBatchSize) {
         final encodedGroup = await next!;
         final following = start + mediaTransferBatchSize;
@@ -338,10 +345,19 @@ class ChatMedia {
             if (encoded['iv'] != null) 'iv': Blob(encoded['iv'] as Uint8List),
           });
         }
-        await batch.commit();
-        onProgress?.call(
-          ((start + encodedGroup.length) / chunks).clamp(0, 1).toDouble(),
-        );
+        final count = encodedGroup.length;
+        final commit = batch.commit().then((_) {
+          sentChunks += count;
+          onProgress?.call((sentChunks / chunks).clamp(0, 1).toDouble());
+        });
+        // Hata, beklendiginde yine firlatilir; yalnizca "islenmemis hata"
+        // uyarisini onler (biri hata verirken digeri yolda olabilir).
+        commit.ignore();
+        inFlight.add(commit);
+        if (inFlight.length >= 2) await inFlight.removeAt(0);
+      }
+      for (final commit in inFlight) {
+        await commit;
       }
       await ref.update({'ready': true});
       // Gonderen ayni medyayi sunucudan geri indirmesin: yerel onbellege yaz.
