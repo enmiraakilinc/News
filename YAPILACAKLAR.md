@@ -1,18 +1,12 @@
 # Yapilacaklar
 
-Son guncelleme: 7 Aralik 2026. Surum 1.18.7+2138: Worker ve sunucu deploy edildi, kod `main`
-dalina gonderildi (`db94109`), APK derlendi. GitHub release ve guncelleme yayini onay bekliyor.
+Son guncelleme: 7 Aralik 2026. Surum 1.18.7+2138 yayinlandi (GitHub release, sunucu,
+guncelleme kaydi ve bildirimi). Siradaki is: telefonda deneme.
 
 Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yitiren maddeler
-"Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 4).
+"Aktif isler" bolumunden cikarilir (CLAUDE.md, kural 5).
 
 ## Aktif isler
-
-### Yayin (onay bekliyor)
-- [ ] 1.18.7 yayini: GitHub release `v1.18.7` (aciklamada `Build code: 2138`, dosya
-  `artifacts/releases/1.18.7/Neural-Haber-1.18.7-arm64.apk`, SHA-256 `1b7ce372...f285`),
-  Oracle'a aktarma (`stage_vps.py`, SHA-256 kontrolu), `publish_primary.py --version 1.18.7`,
-  guncelleme bildirimi.
 
 ### Telefonda denenecek (1.18.7 kurulunca)
 - [ ] Uygulama normal aciliyor ve calisiyor (sunucuda girise engel kontrolu eklendi; deploy sonrasi
@@ -94,7 +88,18 @@ APK, GitHub release ve sunucu yayini yapilmadi; ayri onay bekliyor.
 - [x] Commit'e onceki oturumdaki simge, bildirim ikonu, titresim ve bildirim hizi isleri de girdi
   (daha once commit edilmemislerdi).
 
-### APK (7 Aralik 2026) - derlendi, yayinlanmadi
+### Yayin (7 Aralik 2026) - yapildi ve dogrulandi
+- [x] `stage_vps.py --version 1.18.7`: APK `/var/lib/neural/releases/1.18.7.apk`, aktarim ve sunucudaki
+  SHA-256 `1b7ce372f14b069d62de2ffd47f4afc777212c08dd4bba728ca34d8a7242f285` ile ayni.
+- [x] `publish_primary.py --version 1.18.7`: GitHub release `v1.18.7`
+  (https://github.com/enmiraakilinc/News/releases/tag/v1.18.7, commit `2face6c`, taslak degil,
+  "latest"); `Neural-Haber-1.18.7-arm64.apk` ve `-universal.apk` (GitHub ozeti ayni SHA-256),
+  aciklamada surum notlari ve `Build code: 2138`.
+- [x] Guncelleme kaydi: Firestore ve Postgres `config/private_app_version` = 1.18.7 / 2138, sunucuda
+  `active.json` = 1.18.7 (rollback yok), 19 uyenin guncelleme erisimi korundu; guncelleme
+  bildirimi gonderildi. `neural-api` active. Yedek: `private/backups/primary-release-before-1.18.7.json`.
+
+### APK (7 Aralik 2026) - derlendi
 - [x] Once tum testler: Flutter 292/292 (analiz temiz), sunucu 86/86, Worker 19/19.
 - [x] Commit `db94109` kodundan, JDK 21 ile, `build.ps1` tarifiyle ayni ayarlar: arm64-v8a + x86_64,
   `NEURAL_POSTGRES_READS=true`, `NEURAL_POSTGRES_PRIMARY=true`, `NEURAL_PUBLIC_URL=https://158.180.38.94`.
