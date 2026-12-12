@@ -1,6 +1,6 @@
 # Yapilacaklar
 
-Son guncelleme: 7 Aralik 2026. Surum 1.18.7+2138 yayinlandi (GitHub release, sunucu,
+Son guncelleme: 12 Aralik 2026. Surum 1.18.7+2138 yayinlandi (GitHub release, sunucu,
 guncelleme kaydi ve bildirimi). 1.18.8+2139 icin ilk APK derlendi ama sonra tema listesi,
 okundu, "Haberlere gonder", bildirim, tek uygulama karti ve ders notlarina belge ekleme geldi.
 Guncel 1.18.8+2139 APK derlendi (`artifacts/releases/1.18.8/`, SHA-256 9a83228a...ad42881,
@@ -271,6 +271,17 @@ Dogrulama:
 - [ ] Cloudflare (wrangler) oturumunda `billing:write` izni eksik uyarisi; is engellemiyor.
 
 ## Gecmis (tamamlanan isler)
+
+## Sunucu depolamasi azaltildi (12 Aralik 2026, onayli)
+
+- [x] Disk 30 GB (boot volume 47 GB; 200 GB ucretsiz kota, buyutme simdilik yapilmayacak).
+  Kalici kazanc ~1.5 GB: 21 eski APK silindi (1.18.9 ve 1.18.7 kaldi), `VACUUM FULL
+  neural.documents` 687 MB -> 76 MB (once yedek alindi, sonra istekle silindi). Son durum
+  13 GB / %45, `neural-api` active.
+- [x] `dnf clean all` kalici olmadi (`dnf-makecache.timer` yeniden indiriyor); gunlukler 100 MB'a
+  indirildi. Zamanlayiciya, Ekim goc yedegine (`/home/opc/.local/share/neural-backups`, 487 MB),
+  DB yedek suresine ve kalici kod onlemine dokunulmadi (kullanici karari: etkisi yalnizca yuzde).
+  Yarim kalan yerel indirme durduruldu ve silindi.
 
 ## Tamamlananlar (1.18.2)
 
