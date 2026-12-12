@@ -134,7 +134,7 @@ function rateLimit(uid,ip){
  if(++item.n>120)throw new ApiError(429,'resource-exhausted','Çok hızlı işlem yapılıyor. Biraz bekle.');
  if(buckets.size>10000)for(const [k,v] of buckets)if(v.until<now)buckets.delete(k);
 }
-async function watch(body,auth,response){
+async function watch(body,auth,response,request){
  if(body.kind!=='document'&&body.kind!=='query')throw new ApiError(400,'invalid-argument','İzleme isteği geçersiz.');
  if(subscriptions.size>=300||[...subscriptions].filter(s=>s.uid===auth.uid).length>=40)throw new ApiError(429,'resource-exhausted','Çok fazla açık ekran var.');
  let last='',closed=false,running=false,dirty=false,flushTimer;
@@ -153,16 +153,16 @@ async function watch(body,auth,response){
  const tick=async()=>{
   if(closed)return;
   if(running){dirty=true;return;}running=true;
-  try{output(await read(body,auth));}catch(e){logRequestFailure(e,request,'watch_tick');if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}
-  finally{running=false;if(dirty){dirty=false;queueMicrotask(tick);}}
+  try{output(await read(body,auth));}catch(e){try{logRequestFailure(e,request,'watch_tick');}catch{}try{if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}catch{}}
+  finally{running=false;if(dirty){dirty=false;queueMicrotask(()=>{tick().catch(()=>{});});}}
  };
  const sub={uid:auth.uid,notify:(changed)=>{
   if(!affectsWatch(body,changed))return;
   dirty=true;
-  if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;if(!closed){dirty=false;void tick();}},25);
+  if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;if(!closed){dirty=false;tick().catch(()=>{});}},25);
  }};subscriptions.add(sub);
- const poll=setInterval(()=>{if(dirty){dirty=false;void tick();}else if(!closed)response.write(': ping\n\n');},15000);
- const expiryPoll=setInterval(()=>{void tick();},30000);
+ const poll=setInterval(()=>{if(dirty){dirty=false;tick().catch(()=>{});}else if(!closed)response.write(': ping\n\n');},15000);
+ const expiryPoll=setInterval(()=>{tick().catch(()=>{});},30000);
  const expires=setTimeout(()=>response.end(),Math.max(1,Math.min(auth.expires-Date.now(),30*60*1000)));
  const close=()=>{closed=true;clearTimeout(flushTimer);clearInterval(poll);clearInterval(expiryPoll);clearTimeout(expires);subscriptions.delete(sub);};
  response.once('close',close);response.once('error',close);
@@ -350,7 +350,7 @@ const server=http.createServer(async(request,response)=>{
   const auth=await authenticateActive(request);rateLimit(auth.uid,request.socket.remoteAddress);
   const body=await bodyOf(request);
   if(!['document','documents','query','count'].includes(body.kind))throw new ApiError(400,'invalid-argument','İşlem türü geçersiz.');
-  if(request.url==='/v1/watch'){await watch(body,auth,response);return;}
+  if(request.url==='/v1/watch'){await watch(body,auth,response,request);return;}
   send(response,200,await read(body,auth));
  }catch(e){
   if(!response.headersSent)send(response,e instanceof ApiError?e.status:503,errorBody(e));else response.end();

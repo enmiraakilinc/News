@@ -81,7 +81,15 @@ class OraclePrimaryStore {
     await Directory('${folder.path}/cache').create(recursive: true);
     return folder;
   }();
-  Future<void> initialize() => _loading ??= outbox.initialize();
+  Future<void> initialize() => _loading ??= () {
+    transport.addResumeListener(_onResume);
+    return outbox.initialize();
+  }();
+
+  /// Uygulama one gelince bekleyen gonderimler 2 sn beklemeden hemen gider.
+  void _onResume() {
+    if (!_closed && networkEnabled && isCurrent()) outbox.resume();
+  }
   void _guard() {
     if (_closed) throw StateError('Veri bağlantısı kapalı.');
     if (!isCurrent()) throw OracleApiException(401, 'unauthenticated');
@@ -425,7 +433,40 @@ class OraclePrimaryStore {
     }
   }
 
+  final _hubs = <String, _WatchHub>{};
+
+  /// Ayni istegi dinleyen ekranlar tek sunucu akisini paylasir. Her ekran
+  /// ayri SSE acinca kullanici basi akis siniri dolup yeni sohbetin akisi
+  /// reddediliyordu. Yeni dinleyici son durumu hemen alir.
   Stream<OracleStoreSnapshot> watch(
+    Map<String, dynamic> request, {
+    bool cacheOnly = false,
+  }) {
+    final key = '${cacheOnly ? 'c' : 'n'}|${jsonEncode(request)}';
+    late final StreamController<OracleStoreSnapshot> controller;
+    _WatchHub? joined;
+    controller = StreamController<OracleStoreSnapshot>(
+      onListen: () {
+        var hub = _hubs[key];
+        if (hub == null || hub.closed) {
+          late final _WatchHub created;
+          created = _WatchHub(
+            () => _watchSource(request, cacheOnly: cacheOnly),
+            () {
+              if (identical(_hubs[key], created)) _hubs.remove(key);
+            },
+          );
+          hub = _hubs[key] = created;
+        }
+        joined = hub;
+        hub.add(controller);
+      },
+      onCancel: () => joined?.remove(controller),
+    );
+    return controller.stream;
+  }
+
+  Stream<OracleStoreSnapshot> _watchSource(
     Map<String, dynamic> request, {
     bool cacheOnly = false,
   }) {
@@ -438,8 +479,9 @@ class OraclePrimaryStore {
     Timer? reconnect;
     Timer? pull;
     var pulling = false;
-    // Canli akis (SSE) delta gonderirken tum sonucu her dakika yeniden indirmek
-    // gereksiz internet tuketir; akis canliyken tam okuma 5 dakikada bir yapilir.
+    // Akis canliyken tam okuma 5 dakikada bir yapilir; akis kopukken (yeniden
+    // baglanirken veya sunucu reddederken) 10 sn'de bir okunur ki yeni mesajlar
+    // ekrandan cikip girmeden de gelsin.
     var live = false;
     var lastPull = DateTime.now();
     var generation = 0;
@@ -491,7 +533,7 @@ class OraclePrimaryStore {
         });
         if (view.ready || cacheOnly || outbox.pending.isNotEmpty) emit();
         if (!cacheOnly) {
-          pull = Timer.periodic(const Duration(seconds: 60), (_) {
+          pull = Timer.periodic(const Duration(seconds: 10), (_) {
             if (pulling ||
                 cancelled ||
                 !isCurrent() ||
@@ -678,6 +720,7 @@ class OraclePrimaryStore {
 
   Future<void> close() async {
     _closed = true;
+    transport.removeResumeListener(_onResume);
     outbox.close();
     for (final cancel in _cancellations.toList()) {
       await cancel();
@@ -686,5 +729,52 @@ class OraclePrimaryStore {
     await _cacheIo;
     await _flushCache();
     await _changes.close();
+  }
+}
+
+class _WatchHub {
+  final Stream<OracleStoreSnapshot> Function() _open;
+  final void Function() _onEmpty;
+  final _listeners = <StreamController<OracleStoreSnapshot>>{};
+  StreamSubscription<OracleStoreSnapshot>? _source;
+  OracleStoreSnapshot? _last;
+  bool closed = false;
+  _WatchHub(this._open, this._onEmpty);
+
+  void add(StreamController<OracleStoreSnapshot> listener) {
+    _listeners.add(listener);
+    final last = _last;
+    if (last != null) listener.add(last);
+    _source ??= _open().listen(
+      (value) {
+        _last = value;
+        for (final l in _listeners.toList()) {
+          if (!l.isClosed) l.add(value);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        for (final l in _listeners.toList()) {
+          if (!l.isClosed) l.addError(error, stack);
+        }
+      },
+      onDone: () {
+        closed = true;
+        _onEmpty();
+        for (final l in _listeners.toList()) {
+          if (!l.isClosed) unawaited(l.close());
+        }
+        _listeners.clear();
+      },
+    );
+  }
+
+  Future<void> remove(StreamController<OracleStoreSnapshot> listener) async {
+    _listeners.remove(listener);
+    if (_listeners.isNotEmpty || closed) return;
+    closed = true;
+    _onEmpty();
+    final source = _source;
+    _source = null;
+    await source?.cancel();
   }
 }

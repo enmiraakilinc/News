@@ -9,6 +9,7 @@ import '../media/message_content.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_widgets.dart';
@@ -73,24 +74,66 @@ class _ContactsScreenState extends State<ContactsScreen> {
   String? _profileName;
   List<Conversation> _conversations = [];
 
+  static const _profileRetryDelays = [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+    Duration(seconds: 10),
+  ];
+
+  static String _nameKey(String uid) => 'chat_profile_name_$uid';
+
+  Future<void> _remember(String uid, String name) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_nameKey(uid), name);
+  }
+
+  Future<String?> _fetchName(String? uid) async {
+    final name = await ChatService.myName().timeout(
+      const Duration(seconds: 20),
+    );
+    if (name != null && uid != null) await _remember(uid, name);
+    if (mounted && CoupleService.uid == uid && name != null) {
+      setState(() => _profileName = name);
+    }
+    return name;
+  }
+
   Future<String?> _loadProfile() async {
     if (widget.profileLoader != null) return widget.profileLoader!();
-    await CoupleService.ensureReady().timeout(const Duration(seconds: 8));
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      await CoupleService.ensureReady().timeout(
+        Duration(seconds: CoupleService.uid == null ? 25 : 8),
+      );
+    } catch (_) {
+      // Oturum gec geri yukleniyorsa bu cihazin son bilinen adi gosterilir.
+      final saved = prefs.getString('my_uid');
+      final offline = saved == null ? null : prefs.getString(_nameKey(saved));
+      if (offline != null) return offline;
+      rethrow;
+    }
     final uid = CoupleService.uid;
-    final remote = ChatService.myName().timeout(const Duration(seconds: 20));
-    // Attach handlers immediately, even when a cached profile wins the race.
-    final refreshed = remote.then((name) {
-      if (mounted && CoupleService.uid == uid && name != null) {
-        setState(() => _profileName = name);
-      }
-      return name;
-    }, onError: (Object error) => throw error);
-    // A second observer prevents an early network failure becoming unhandled.
-    refreshed.catchError((_) => null);
+    final local = uid == null ? null : prefs.getString(_nameKey(uid));
+    if (local != null) {
+      unawaited(_fetchName(uid).catchError((_) => null));
+      return local;
+    }
     final cached = await ChatService.myName(
       cacheOnly: true,
-    ).catchError((_) => null);
-    return cached ?? await refreshed;
+    ).catchError((Object _) => null);
+    if (cached != null) {
+      unawaited(_fetchName(uid).catchError((_) => null));
+      return cached;
+    }
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _fetchName(uid);
+      } catch (_) {
+        if (attempt >= _profileRetryDelays.length) rethrow;
+        await Future<void>.delayed(_profileRetryDelays[attempt]);
+        if (!mounted) rethrow;
+      }
+    }
   }
 
   @override
@@ -258,6 +301,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
     if (name == null) return;
     await _run(() async {
       await ChatService.saveName(name);
+      final uid = CoupleService.uid;
+      if (uid != null) await _remember(uid, name);
       if (mounted) {
         setState(() {
           _profileName = name;

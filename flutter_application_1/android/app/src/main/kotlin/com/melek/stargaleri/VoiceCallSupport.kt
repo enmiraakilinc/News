@@ -63,7 +63,7 @@ class VoiceMessageReceiver : BroadcastReceiver() {
         val video = intent.getStringExtra("video") == "true"
         if (!Regex("^[A-Za-z0-9_-]{1,128}$").matches(caller) || caller == uid) return
         if (!Regex("^(chat|couple)/[A-Za-z0-9_-]{1,200}$").matches(source)) return
-        if (System.currentTimeMillis() - created !in -5000..60000) return
+        if (System.currentTimeMillis() - created !in -60000..60000) return
         showIncoming(context, manager, uid, id, created, video)
     }
     private fun showIncoming(context: Context, manager: NotificationManager, uid: String, id: String, created: Long, video: Boolean) {

@@ -411,4 +411,45 @@ void main() {
       await fixture.store.close().timeout(const Duration(seconds: 3));
     },
   );
+  test(
+    'Identical live views share one server stream and replay the last value',
+    () async {
+      final dir = await temporary();
+      final fixture = _Fixture(
+        dir,
+        initial: {
+          'rows': [
+            row('chats/c/messages/m1', '1', {'text': 'merhaba'}),
+          ],
+        },
+        handler: (request) async => throw StateError('Unexpected read'),
+      );
+      final request = <String, dynamic>{
+        'kind': 'query',
+        'query': {'path': 'chats/c/messages', 'filters': []},
+      };
+      final first = Completer<OracleStoreSnapshot>();
+      final a = fixture.store.watch(request).listen((v) {
+        if (!first.isCompleted && v.rows.isNotEmpty) first.complete(v);
+      });
+      await first.future.timeout(const Duration(seconds: 3));
+      final second = Completer<OracleStoreSnapshot>();
+      final b = fixture.store.watch(request).listen((v) {
+        if (!second.isCompleted) second.complete(v);
+      });
+      final replay = await second.future.timeout(const Duration(seconds: 3));
+      expect(replay.rows.single['path'], 'chats/c/messages/m1');
+      expect(fixture.sources.length, 1);
+      await a.cancel();
+      expect(fixture.sources.length, 1);
+      await b.cancel().timeout(const Duration(seconds: 3));
+      final third = Completer<void>();
+      final c = fixture.store.watch(request).listen((_) {
+        if (!third.isCompleted) third.complete();
+      });
+      await third.future.timeout(const Duration(seconds: 3));
+      await c.cancel();
+      await fixture.store.close().timeout(const Duration(seconds: 3));
+    },
+  );
 }

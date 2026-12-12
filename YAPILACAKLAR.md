@@ -16,6 +16,21 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Sohbet hizi ve canli akis (13 Aralik 2026) - kodda (Flutter 328/328, analiz temiz, sunucu 89/89)
+- [x] "Profil bilgisi alinamadi" (melekim): ad hesaba ozel yerelde tutuluyor
+  (`chat_profile_name_<uid>`), oturum gec gelse de son ad gosteriliyor; ag hatasinda 2/5/10 sn
+  sessiz yeniden deneme (`contacts_screen.dart`).
+- [x] Sunucu: `watch` icinde tanimsiz `request` duzeltildi, tick hatalari sureci cokertmiyor
+  (`server/src/main.mjs`, test `server/test/watch-tick.test.mjs`).
+- [x] Ayni canli sorgular telefonda tek SSE akisini paylasiyor (`oracle_primary_store.dart`, test eklendi).
+- [x] Mesaj/sohbet listesi akis yeniden baglanirken guncellemeleri ve bekleyen mesajlari gizlemiyor
+  (`chat_service.dart` `_liveOrLocal`); akis kopukken 10 sn'de bir yedek okuma; one gelince
+  gonderim kuyrugu hemen calisiyor.
+- [x] Gelen arama saat toleransi -5 sn -> -60 sn (`VoiceCallSupport.kt`). Kotlin derlemesi APK ile dogrulanacak.
+- [ ] Commit/push, APK, sunucu deploy (her biri ayri onayla).
+- [ ] Telefonda deneme: mesaj gonder/al geri-ileri yapmadan, profil satiri, arama zili (on/arka plan).
+- [ ] Sunucu journal'inda cokme kaydi salt-okunur kontrol (SSH izni gerekiyor).
+
 ### 1.18.9+2140 - yayinlandi (Flutter 327/327, analiz temiz, Kotlin OK, sunucu 88/88)
 - [x] APK derlendi (onayli, 7 Aralik 2026): `artifacts/releases/1.18.9/`, 47096251 bayt,
   SHA-256 ba80f1e6...dc2f9b745, imza sertifikasi dogrulandi (c9419e64...), versionCode 2140,

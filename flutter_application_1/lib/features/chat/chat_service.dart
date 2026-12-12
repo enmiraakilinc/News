@@ -169,6 +169,21 @@ class ChatService {
     return uid;
   }
 
+  /// Ilk sunucu yanitindan once eski disk kopyasi gosterilmez. Ama bir kez
+  /// sunucudan veri geldiyse, akis yeniden baglanirken gelen guncellemeler ve
+  /// bekleyen kendi yazmalarimiz da gecer; yoksa mesaj ancak sohbetten cikip
+  /// girince gorunuyordu.
+  static bool Function(QuerySnapshot<Map<String, dynamic>>) _liveOrLocal() {
+    var seenServer = false;
+    return (snapshot) {
+      if (!snapshot.metadata.isFromCache) {
+        seenServer = true;
+        return true;
+      }
+      return seenServer || snapshot.metadata.hasPendingWrites;
+    };
+  }
+
   static Stream<T> _ready<T>(
     Stream<T> Function() source, {
     Future<T?> Function()? cached,
@@ -578,7 +593,7 @@ class ChatService {
           .collection('chats')
           .where('members', arrayContains: _uid)
           .snapshots()
-          .where((snapshot) => !snapshot.metadata.isFromCache)
+          .where(_liveOrLocal())
           .asyncMap((snapshot) async {
             final result = snapshot.docs
                 .map(_conversation)
@@ -677,7 +692,7 @@ class ChatService {
                 .orderBy('sentAt', descending: true)
                 .limit(limit)
                 .snapshots()
-                .where((snapshot) => !snapshot.metadata.isFromCache),
+                .where(_liveOrLocal()),
             nextRefreshAt: (snapshot) {
               final now = DateTime.now();
               DateTime? next;
