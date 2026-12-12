@@ -27,7 +27,15 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
   (`chat_service.dart` `_liveOrLocal`); akis kopukken 10 sn'de bir yedek okuma; one gelince
   gonderim kuyrugu hemen calisiyor.
 - [x] Gelen arama saat toleransi -5 sn -> -60 sn (`VoiceCallSupport.kt`). Kotlin derlemesi APK ile dogrulanacak.
-- [ ] Commit/push, APK, sunucu deploy (her biri ayri onayla).
+- [x] Commit/push yapildi (onayli, 13 Aralik 2026): `e0cfe69`, `origin main`.
+- [x] APK derlendi (onayli, 13 Aralik 2026): 1.18.10+2141, `artifacts/releases/1.18.10/`, 47104088 bayt,
+  SHA-256 5143ed38...c91bfbba, imza sertifikasi dogrulandi (c9419e64...), arm64 + x86_64.
+  `pubspec.yaml` surum degisikligi henuz commit edilmedi. Telefonda denenmedi.
+- [x] Sunucu deploy (onayli, 13 Aralik 2026 01:42): `tools/server/deploy_watch_tick_fix.py`, yalnizca
+  `server/src/main.mjs`; once sunucudaki dosyanin `ba587d8` ile ayni oldugu dogrulandi. Yedek:
+  `/var/lib/neural-backups/watch-tick-fix-before-20261213014219`. neural-api ayakta, genel adres cevap veriyor.
+- [x] Commit/push (onayli, 13 Aralik 2026): surum (`pubspec.yaml`), deploy betigi, CLAUDE.md, YAPILACAKLAR; `origin main`.
+- [ ] GitHub release `v1.18.10`, uygulama ici guncelleme kaydi ve bildirimi (her biri ayri onayla).
 - [ ] Telefonda deneme: mesaj gonder/al geri-ileri yapmadan, profil satiri, arama zili (on/arka plan).
 - [ ] Sunucu journal'inda cokme kaydi salt-okunur kontrol (SSH izni gerekiyor).
 
