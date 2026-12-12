@@ -1,8 +1,7 @@
-• Web paneldeki "Uygulamaya geç" butonu uygulamayı artık doğrudan açar.
-• Temalar: Turuncu daha yumuşak ve okunur; Aşk teması Ay ışığı düzeninde koyu kan kırmızısı. Karanlık temalarda yazılar beyaz, aydınlıkta siyah; gönder oku da yazı renginde.
-• Özel temalar adıyla kaydedilir ve tema menüsünde görünür; kalemle düzenlenir veya silinir. Renk, kodla veya görsel renk seçiciyle seçilir.
-• Kişi ayrıntılarında "Cevapsız aramaları sohbete yaz" seçeneği: açılmayan aramalar sohbete "Cevapsız arama" olarak yazılır.
-• Haber menüsü açıkken sol üstteki geri okuyla kapatılabilir.
-• Ders notlarında görseller galeriye kaydedilir, belgeler telefona indirilir, bağlantılar tek dokunuşla kopyalanır.
-• Sohbete video gönderimi daha hızlı ve akıcı; yükleme sürerken mesajlar beklemeden gider.
-Build code: 2140
+Sohbet hızı ve kararlılık:
+• Mesajlar artık sohbetten çıkıp girmeden gider ve gelir; bağlantı koptuğunda kendiliğinden toparlanır.
+• Sohbet ekranları sunucuya daha az bağlantı açar; mesajlaşma daha hızlı ve takılmasız.
+• Uygulama öne gelince bekleyen mesajlar hemen gönderilir.
+• "Profil bilgisi alınamadı" hatası giderildi; adın bağlantı yavaşken de görünür.
+• Telefon saati biraz geride olsa da gelen aramalar çalar.
+Build code: 2141

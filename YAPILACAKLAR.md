@@ -35,7 +35,13 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
   `server/src/main.mjs`; once sunucudaki dosyanin `ba587d8` ile ayni oldugu dogrulandi. Yedek:
   `/var/lib/neural-backups/watch-tick-fix-before-20261213014219`. neural-api ayakta, genel adres cevap veriyor.
 - [x] Commit/push (onayli, 13 Aralik 2026): surum (`pubspec.yaml`), deploy betigi, CLAUDE.md, YAPILACAKLAR; `origin main`.
-- [ ] GitHub release `v1.18.10`, uygulama ici guncelleme kaydi ve bildirimi (her biri ayri onayla).
+- [x] GitHub release `v1.18.10` acildi (onayli, 13 Aralik 2026): hedef `4fc6250`, universal + arm64 APK
+  (47104088 bayt, SHA-256 5143ed38...c91bfbba, GitHub ozetiyle ayni), "Latest". Notlar
+  `docs/releases/NEXT_PUBLIC_NOTES.txt` ("Build code: 2141").
+- [x] Uygulama ici guncelleme kaydi ve bildirimi (onayli, 13 Aralik 2026): `stage_vps.py --version 1.18.10`
+  (aktarilan APK ozeti ayni) ve `publish_primary.py --version 1.18.10`. 19 uyenin guncelleme erisimi
+  korundu, bildirim gonderildi, birincil mod degismedi. Yedek: `private/backups/primary-release-before-1.18.10.json`.
+- [x] Commit/push (onayli, 13 Aralik 2026): surum notlari ve YAPILACAKLAR kaydi, `origin main`.
 - [ ] Telefonda deneme: mesaj gonder/al geri-ileri yapmadan, profil satiri, arama zili (on/arka plan).
 - [ ] Sunucu journal'inda cokme kaydi salt-okunur kontrol (SSH izni gerekiyor).
 
