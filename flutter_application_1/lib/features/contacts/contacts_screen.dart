@@ -26,6 +26,7 @@ import 'contact_details_screen.dart';
 import '../../core/utils/user_errors.dart';
 import '../account/blocked.dart';
 import '../account/profile_screen.dart';
+import '../../core/widgets/above_menu.dart';
 
 class _UnreadMessagesDivider extends StatelessWidget {
   const _UnreadMessagesDivider();
@@ -594,25 +595,31 @@ class _ContactsScreenState extends State<ContactsScreen> {
         ),
       ],
     ),
-    // Menu altta yer bulamadigi icin dugmenin ustune dogru acilir.
-    floatingActionButton: MenuAnchor(
-      menuChildren: [
-        for (final (icon, title, action) in [
-          (Icons.qr_code_2, 'Kod üret', _invite),
-          (Icons.pin_outlined, 'Kod gir', _join),
-          (Icons.group_add_outlined, 'Grup kur', _group),
-        ])
-          MenuItemButton(
-            leadingIcon: Icon(icon),
-            onPressed: _busy ? null : () => _add(action),
-            child: Text(title),
-          ),
-      ],
-      builder: (context, menu, _) => FloatingActionButton(
+    floatingActionButton: Builder(
+      builder: (context) => FloatingActionButton(
         tooltip: 'Ekle',
         onPressed: _busy
             ? null
-            : () => menu.isOpen ? menu.close() : menu.open(),
+            : () async {
+                final action = await showMenuAbove(context, [
+                  for (final (icon, title, action) in [
+                    (Icons.qr_code_2, 'Kod üret', _invite),
+                    (Icons.pin_outlined, 'Kod gir', _join),
+                    (Icons.group_add_outlined, 'Grup kur', _group),
+                  ])
+                    PopupMenuItem(
+                      value: action,
+                      child: Row(
+                        children: [
+                          Icon(icon),
+                          const SizedBox(width: 12),
+                          Text(title),
+                        ],
+                      ),
+                    ),
+                ]);
+                if (mounted && !_busy && action != null) await _add(action);
+              },
         child: const Icon(Icons.add),
       ),
     ),
@@ -1025,7 +1032,7 @@ class _ConversationScreenState extends State<ConversationScreen>
             ),
           ),
         ),
-        PopupMenuButton<String>(
+        AboveMenuButton<String>(
           tooltip: 'Sohbet seçenekleri',
           onSelected: (value) =>
               value == 'block' ? _blockConversation() : _reportConversation(),

@@ -1,6 +1,8 @@
 // Ses oynatma hızını seçtirir.
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/above_menu.dart';
+
 class PlaybackSpeedMenu extends StatelessWidget {
   final double value;
   final bool enabled;
@@ -14,8 +16,7 @@ class PlaybackSpeedMenu extends StatelessWidget {
   static String label(double rate) =>
       '${rate == rate.roundToDouble() ? rate.toInt() : rate}x';
   @override
-  Widget build(BuildContext context) => PopupMenuButton<double>(
-    requestFocus: false,
+  Widget build(BuildContext context) => AboveMenuButton<double>(
     tooltip: 'Oynatma hızı',
     enabled: enabled,
     initialValue: value,

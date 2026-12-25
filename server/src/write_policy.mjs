@@ -368,9 +368,18 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
  if(p[0]==='accountEmailAliases'&&p.length===2&&create&&/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(p[1])
     &&!p[1].endsWith('@accounts.neural.invalid')
     &&only(b,['owner','email'])&&b.owner===uid&&b.email===email&&/^[a-f0-9]{32}@accounts[.]neural[.]invalid$/.test(b.email??'')
-    &&!await read('accountLoginEmails/'+uid)&&(await readAfter('accountLoginEmails/'+uid))?.email===p[1])return allow();
- if(p[0]==='accountLoginEmails'&&p.length===2&&create&&p[1]===uid&&only(b,['email'])&&b.email===p[1]
+    &&(await readAfter('accountLoginEmails/'+uid))?.email===p[1]){
+  // Değiştirmede eski e-posta aynı işlemde silinmeli; yoksa onunla giriş açık kalır.
+  const old=(await read('accountLoginEmails/'+uid))?.email;
+  if(!old||!await readAfter('accountEmailAliases/'+old))return allow();
+ }
+ if(p[0]==='accountEmailAliases'&&p.length===2&&remove&&a?.owner===uid){
+  const next=(await readAfter('accountLoginEmails/'+uid))?.email;
+  if(next&&next!==p[1])return allow();
+ }
+ if(p[0]==='accountLoginEmails'&&p.length===2&&b&&p[1]===uid&&only(b,['email'])
     &&/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(b.email??'')&&!String(b.email).endsWith('@accounts.neural.invalid')
-    &&(await readAfter('accountEmailAliases/'+b.email))?.owner===uid)return allow();
+    &&(await readAfter('accountEmailAliases/'+b.email))?.owner===uid
+    &&(!a?.email||a.email!==b.email&&!await readAfter('accountEmailAliases/'+a.email)))return allow();
  return deny();
 }

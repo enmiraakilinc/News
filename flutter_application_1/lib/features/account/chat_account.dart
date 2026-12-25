@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import '../../core/utils/random_id.dart';
 import '../wakeup/wakeup_service.dart';
 import '../../core/utils/user_errors.dart';
+import '../../core/data/oracle_client.dart';
 
 /// Passwords are handled by Firebase Auth, never stored in preferences/Firestore.
 class ChatAccount {
@@ -251,6 +252,7 @@ class ChatAccount {
         .timeout(const Duration(seconds: 15));
   }
 
+  /// Giriş e-postasını ekler veya değiştirir; eski e-postayla giriş kapanır.
   static Future<void> claimEmail(String value) async {
     final key = emailKey(value);
     if (key == null) {
@@ -263,21 +265,32 @@ class ChatAccount {
     }
     final db = FirebaseFirestore.instance;
     final own = db.doc('accountLoginEmails/${user.uid}');
-    await db
-        .runTransaction((transaction) async {
-          final saved = await transaction.get(own);
-          final current = saved.data()?['email'];
-          if (saved.exists && current is String) {
+    try {
+      await db
+          .runTransaction((transaction) async {
+            final saved = await transaction.get(own);
+            final current = saved.data()?['email'];
             if (current == key) return;
-            throw const FormatException('Giriş e-postan zaten kayıtlı.');
-          }
-          transaction.set(db.doc('accountEmailAliases/$key'), {
-            'owner': user.uid,
-            'email': email,
-          });
-          transaction.set(own, {'email': key});
-        })
-        .timeout(const Duration(seconds: 15));
+            if (current is String) {
+              transaction.delete(db.doc('accountEmailAliases/$current'));
+            }
+            transaction.set(db.doc('accountEmailAliases/$key'), {
+              'owner': user.uid,
+              'email': email,
+            });
+            transaction.set(own, {'email': key});
+          })
+          .timeout(const Duration(seconds: 15));
+    } catch (error) {
+      // Başkasının e-postası okunamaz; sunucu yazmayı reddeder.
+      if (error is OracleApiException && error.status == 403 ||
+          error is FirebaseException && error.code == 'permission-denied') {
+        throw const FormatException(
+          'Bu e-posta kullanılamıyor. Başka bir hesapta kayıtlı olabilir.',
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Kayıtlı adı yoksa sohbet adını kullanıcı adına çevirir.

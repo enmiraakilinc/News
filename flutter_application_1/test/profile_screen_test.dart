@@ -48,6 +48,8 @@ void main() {
       expect(find.text(text), findsOneWidget);
     }
     expect(find.byTooltip('Profil resmini değiştir'), findsOneWidget);
+    expect(find.text('Eklemek için dokun'), findsNothing);
+    expect(find.text('Kayıtlı değil'), findsOneWidget);
     await tester.tap(find.text('Engellediklerim'));
     await tester.pumpAndSettle();
     expect(find.text('Ayşe'), findsOneWidget);

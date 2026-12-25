@@ -16,6 +16,13 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Hesap izni, e-posta degistirme, acilir menuler (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] 021'in dusurdugu kullanici adi/e-posta okuma izni geri eklendi (`sql/025_login_reads.sql`).
+- [x] Profilde ad/e-posta gorunur; e-posta Sifre ve giris ekranindan degisir.
+- [x] Menuler dugmenin ustunde acilir (`core/widgets/above_menu.dart`).
+- [ ] Test: flutter analyze/test, server npm test; sql/025 deneme veritabaninda; telefonda deneme.
+- [ ] Onayla: ONCE sunucu (`sql/025_login_reads.sql` + write_policy), sonra APK.
+
 ### Konum, canli konum, + menusu, indirme izni (26 Aralik 2026) - kodda, TEST EDILMEDI
 - [x] Konum alma duzeltildi; Google Haritalar'da acilir; canli konum.
 - [x] Canli konum arka planda da guncellenir (Android konum on plan servisi; bildirim yazisi ayarlanabilir).
@@ -730,3 +737,6 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] Bekleme surelerinin aciklamasi kullaniciya raporlandi.
 
 - [x] 26.12: Sunucu yayinlandi (kod + 001-024 SQL). Yedek: pre-deploy-20261225T224251Z. Panel, Worker, firestore.rules, APK, commit bekliyor.
+- [x] 26.12: 1.18.12 (2143) yayinlandi, 29179ad. Telefonda denenmedi. Worker ve firestore.rules bekliyor.
+- [x] 26.12: Worker yayinlandi (9fb0746b) + NEURAL_ADMIN_UID. firestore.rules YAYINLANMADI: canlidaki yazmaya kapali surum (2 Kasim) depodakinden farkli.
+- [x] 26.12: sunucu yayinlandi (025 ad/e-posta izni). 1.18.13 (2144) APK derlendi, yayinlanmadi.

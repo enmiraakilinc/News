@@ -147,24 +147,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await _run(() => ChatService.saveName(name));
   }
 
-  Future<void> _addUsername() async {
-    final name = await _ask('Kullanıcı adı');
-    if (name == null || name.isEmpty) return;
-    await _run(() async {
-      await ChatAccount.claimUsername(name);
-      await _load();
-    });
-  }
-
-  Future<void> _addEmail() async {
-    final email = await _ask('Giriş e-postası');
-    if (email == null || email.isEmpty) return;
-    await _run(() async {
-      await ChatAccount.claimEmail(email);
-      await _load();
-    });
-  }
-
   Future<void> _openAccount() async {
     await Navigator.push(
       context,
@@ -300,16 +282,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ListTile(
                           leading: const Icon(Icons.alternate_email),
                           title: const Text('Kullanıcı adı'),
-                          subtitle: Text(info.username ?? 'Eklemek için dokun'),
-                          onTap: _busy || info.username != null
-                              ? null
-                              : _addUsername,
+                          subtitle: Text(info.username ?? 'Kayıtlı değil'),
                         ),
                         ListTile(
                           leading: const Icon(Icons.mail_outline),
                           title: const Text('E-posta'),
-                          subtitle: Text(info.email ?? 'Eklemek için dokun'),
-                          onTap: _busy || info.email != null ? null : _addEmail,
+                          subtitle: Text(info.email ?? 'Kayıtlı değil'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _busy ? null : _openAccount,
                         ),
                       ],
                       ListTile(

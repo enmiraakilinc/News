@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/widgets/above_menu.dart';
 import '../account/admin_only.dart';
 import '../account/ban_gate.dart' show banDurationLabel;
 import '../chat/report_flow.dart' show reportReasons;
@@ -277,7 +278,7 @@ class _UsersTabState extends State<_UsersTab> {
       ),
       trailing: !canBan
           ? null
-          : PopupMenuButton<String>(
+          : AboveMenuButton<String>(
               tooltip: 'İşlemler',
               onSelected: (choice) async {
                 if (choice == 'ban') {

@@ -7,6 +7,7 @@ import '../../core/utils/date_format.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/widgets/in_app_browser.dart';
+import '../../core/widgets/above_menu.dart';
 import '../media/message_content.dart';
 import 'news_notes.dart';
 import 'news_feed.dart';
@@ -1087,7 +1088,7 @@ class _ArticlePageState extends State<_ArticlePage> {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
+              AboveMenuButton<String>(
                 tooltip: 'Yorum seçenekleri',
                 onSelected: (value) => _changeComment(i, value == 'delete'),
                 itemBuilder: (_) => const [

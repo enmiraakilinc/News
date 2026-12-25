@@ -53,6 +53,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   final _email = TextEditingController();
   final _resetLogin = TextEditingController();
   String? _usernameShown;
+  String? _emailShown;
   String? _error;
   bool _busy = true;
   bool _login = false;
@@ -94,6 +95,50 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
       final name = await ChatAccount.attachIdentity();
       if (mounted && name != null) setState(() => _usernameShown = name);
     } catch (_) {}
+    try {
+      final email = await ChatAccount.savedEmail();
+      if (mounted) setState(() => _emailShown = email);
+    } catch (_) {}
+  }
+
+  Future<void> _changeEmail() async {
+    var value = _emailShown ?? '';
+    final email = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Giriş e-postası'),
+        content: TextFormField(
+          initialValue: value,
+          autofocus: true,
+          autocorrect: false,
+          keyboardType: TextInputType.emailAddress,
+          onChanged: (text) => value = text,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, value.trim()),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (email == null || email.isEmpty || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ChatAccount.claimEmail(email);
+      if (mounted) setState(() => _emailShown = ChatAccount.emailKey(email));
+    } catch (error) {
+      if (mounted) setState(() => _error = ChatAccount.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -319,6 +364,14 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 12),
+              if (!_forced && !_login)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('E-posta'),
+                  subtitle: Text(_emailShown ?? 'Kayıtlı değil'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: _busy ? null : _changeEmail,
+                ),
               FilledButton.tonalIcon(
                 onPressed: _busy
                     ? null

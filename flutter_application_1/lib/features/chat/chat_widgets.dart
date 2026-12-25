@@ -9,6 +9,7 @@ import 'message_selection.dart';
 import 'dart:async';
 import 'dart:io';
 import '../../core/utils/random_id.dart';
+import '../../core/widgets/above_menu.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1168,8 +1169,7 @@ class _ChatComposerState extends State<ChatComposer>
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                PopupMenuButton<String>(
-                  requestFocus: false,
+                AboveMenuButton<String>(
                   onOpened: _hideComposerKeyboard,
                   onCanceled: () => _focus.canRequestFocus = true,
                   enabled: !_sending,
@@ -1252,8 +1252,7 @@ class _ChatComposerState extends State<ChatComposer>
                     ),
                   ),
                 ),
-                PopupMenuButton<String>(
-                  requestFocus: false,
+                AboveMenuButton<String>(
                   onOpened: _hideComposerKeyboard,
                   onCanceled: () => _focus.canRequestFocus = true,
                   enabled: !_sending,

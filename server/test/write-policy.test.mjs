@@ -173,6 +173,25 @@ test('account alias cannot claim another UID or email',async()=>{
  await run('accountEmailAliases/melek@example.com',null,{owner:'alice',email},{email,readAfter:named});
  await denied(run('accountEmailAliases/melek@accounts.neural.invalid',null,{owner:'alice',email},{email,readAfter:named}));
 });
+test('login email changes only for its owner and closes the old address',async()=>{
+ const email='0123456789abcdef0123456789abcdef@accounts.neural.invalid';
+ const alias={owner:'alice',email},index={email:'new@example.com'};
+ const docs={'accountLoginEmails/alice':{email:'old@example.com'},'accountEmailAliases/old@example.com':alias};
+ const read=async p=>docs[p];
+ const after={'accountLoginEmails/alice':index,'accountEmailAliases/new@example.com':alias,'accountEmailAliases/old@example.com':null};
+ const readAfter=async p=>p in after?after[p]:docs[p];
+ const options={email,read,readAfter};
+ await run('accountEmailAliases/new@example.com',null,alias,options);
+ await run('accountLoginEmails/alice',docs['accountLoginEmails/alice'],index,options);
+ await run('accountEmailAliases/old@example.com',alias,null,options);
+ // Eski adres silinmeden yenisi eklenemez.
+ const keep={email,read,readAfter:async p=>p==='accountEmailAliases/old@example.com'?alias:readAfter(p)};
+ await denied(run('accountEmailAliases/new@example.com',null,alias,keep));
+ await denied(run('accountLoginEmails/alice',docs['accountLoginEmails/alice'],index,keep));
+ // Başkası silemez; başkasının adresi alınamaz.
+ await denied(run('accountEmailAliases/old@example.com',alias,null,{...options,uid:'bob'}));
+ await denied(run('accountEmailAliases/new@example.com',{owner:'bob',email},alias,options));
+});
 test('timestamp comparisons keep nanoseconds and fail closed on missing bounds',async()=>{
  const a=Instant.parse('2026-10-24T18:00:00.123456788Z');
  await denied(run('chats/direct/messages/a',null,{...message,sentAt:a}));

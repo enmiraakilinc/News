@@ -18,6 +18,7 @@ import '../media/local_audio_dialog.dart';
 import '../../core/widgets/pdf_viewer_screen.dart';
 import 'package:open_filex/open_filex.dart';
 import '../../core/utils/search_text.dart';
+import '../../core/widgets/above_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
 import '../pair/paired_gate.dart';
@@ -387,7 +388,7 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
                           padding: EdgeInsets.only(right: 4),
                           child: Icon(Icons.push_pin, size: 18),
                         ),
-                      PopupMenuButton<String>(
+                      AboveMenuButton<String>(
                         enabled: !_busy,
                         tooltip: 'Klasör işlemleri',
                         onSelected: (action) {

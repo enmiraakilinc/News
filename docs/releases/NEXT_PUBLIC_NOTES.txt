@@ -1,9 +1,5 @@
-Yenilikler:
-• Profil resmine basınca hesap sayfası açılıyor.
-• + menüsünden anlık ya da canlı konum paylaşabilir, sesli mesaj kaydedebilirsin.
-• Fotoğrafın indirme iznini sonradan değiştirebilirsin.
-• Kendi temanda daha fazla ayar var; ortak dilekler düzenlenebiliyor.
-• Ders notlarında saklama süresi seçilebiliyor.
-• Sohbet listesi ve ekleme menüsü yenilendi.
-• Yeni günün soruları 7 Şubat'ta başlıyor.
-• Şikâyet ve hesap kısıtlama ekranları yenilendi.
+Düzeltmeler:
+• Hesap sayfasında kullanıcı adın ve e-postan artık görünüyor.
+• Kullanıcı adı ve e-posta işlemlerindeki "iznin yok" hatası giderildi.
+• E-posta adresini "Şifre ve giriş" ekranından değiştirebilirsin.
+• Açılır menüler artık basılan düğmenin hemen üstünde açılıyor.
