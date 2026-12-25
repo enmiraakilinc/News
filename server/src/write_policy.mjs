@@ -60,7 +60,19 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   return true;
  };
  const deny=()=>{throw new ApiError(403,'permission-denied','Bu işlem için erişim iznin yok.');};
+ // Engel iki yönlüdür: hangi taraf engellediyse birbirlerine ulaşamazlar.
+ const blocks=async(owner,other)=>has((await read('chatAccounts/'+owner+'/personalConfig/blocked'))?.peers,other);
+ const blocked=async(x,y)=>await blocks(x,y)||await blocks(y,x);
+ const blockedChat=async chatId=>{
+  const chat=await read('chats/'+chatId);
+  if(!chat||chat.group===true||chat.members?.length!==2)return false;
+  return blocked(uid,chat.members.find(u=>u!==uid));
+ };
  if(p[0]==='couples'){
+  // Ders dosyası: süre yalnızca 1 hafta, 1 ay veya süresiz; ileri tarihli kayıtla uzatılamaz.
+  if(p.length===6&&p[2]==='courses'&&p[4]==='entries'&&b
+     &&(Object.hasOwn(b,'keepDays')&&![0,7,30].includes(b.keepDays)
+       ||!equal(a?.createdAt,b.createdAt)&&before(now,b.createdAt)))return deny();
   if(p.length>2)return await member('couples',p[1])?allow():deny();
   if(create)return has(b.members,uid)?allow():deny();
   if(remove)return has(a?.members,uid)?allow():deny();
@@ -75,6 +87,9 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
  if(p[0]==='invites'&&p.length===2)return create||remove?allow():deny();
  if(p[0]==='chatAccounts'&&p.length===4&&p[2]==='personalConfig'&&p[3]==='presence'){
   return p[1]===uid&&(remove||only(b,['peers'])&&list(b.peers)&&b.peers.length<=500&&b.peers.every(id)&&new Set(b.peers).size===b.peers.length)?allow():deny();
+ }
+ if(p[0]==='chatAccounts'&&p.length===4&&p[2]==='personalConfig'&&p[3]==='blocked'){
+  return p[1]===uid&&b&&only(b,['peers'])&&list(b.peers)&&b.peers.length<=500&&b.peers.every(id)&&new Set(b.peers).size===b.peers.length&&!b.peers.includes(uid)?allow():deny();
  }
  if(p[0]==='chatAccounts'&&p.length===4&&p[2]==='presence'){
   const validGame=!Object.hasOwn(b??{},'game')||b.game===null
@@ -123,7 +138,9 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   return deny();
  }
  if(p[0]==='chatProfiles'&&p.length===2){
-  return b&&p[1]===uid&&only(b,['name','emoji','photo'])&&str(b.name,1,40)&&image(b)?allow():deny();
+  // photoHidden yalnızca yönetim işleminde değişir; sahibi aynen korumak zorunda.
+  return b&&p[1]===uid&&only(b,['name','emoji','photo','photoHidden'])&&(a?.photoHidden??false)===(b.photoHidden??false)
+    &&str(b.name,1,40)&&image(b)?allow():deny();
  }
  if(['chatContactLabels','coupleContactLabels'].includes(p[0])&&p.length===4&&p[2]==='names'&&p[3]===uid){
   if(!await member(p[0]==='chatContactLabels'?'chats':'couples',p[1]))return deny();
@@ -154,7 +171,7 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
       &&Object.keys(b.newsSendAllow).every(k=>k===uid||equal(b.newsSendAllow[k],a?.newsSendAllow?.[k])))return allow();
    // Haberlere gonderme sinyali: yalnizca karsi uyeye ve yalnizca o izin verdiyse.
    if(update&&a.group!==true&&changes(a,b,['newsSend'])&&map(b.newsSend)&&Object.keys(b.newsSend).length<=2
-      &&await member('chats',p[1])){
+      &&await member('chats',p[1])&&!await blockedChat(p[1])){
     const keys=changed(a.newsSend??{},b.newsSend);
     if(keys.length===1&&keys[0]!==uid&&has(a.members,keys[0])&&a.newsSendAllow?.[keys[0]]===true
        &&at(b.newsSend[keys[0]],now))return allow();
@@ -165,7 +182,18 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
      ||new Set(b.members).size!==b.members.length||!b.members.every(u=>typeof u==='string')
      ||!map(b.names)||Object.keys(b.names).length!==b.members.length||!b.members.every(u=>Object.hasOwn(b.names,u))
      ||b.names[uid]!==(await read('chatProfiles/'+uid))?.name||!str(b.title,0,60)||!at(b.updatedAt,now))return deny();
-   if(b.group===true&&b.title.length>0&&b.members.length>=3)return allow();
+   // Engel: iki taraftan biri digerini engellediyse ortak sohbet veya grup kurulamaz.
+   for(const other of b.members)if(other!==uid&&await blocked(uid,other))return deny();
+   if(b.group===true&&b.title.length>0&&b.members.length>=3){
+    // Gruba yalnızca kurucunun birebir sohbeti olan kişiler eklenebilir.
+    // Birebir sohbetin kimliği uygulamadaki directId ile aynıdır.
+    for(const other of b.members){
+     if(other===uid)continue;
+     const direct=await read('chats/direct_'+[uid,other].sort().join('_'));
+     if(direct?.group!==false||direct.members?.length!==2||!has(direct.members,uid)||!has(direct.members,other))return deny();
+    }
+    return allow();
+   }
    if(b.group===false&&b.members.length===2&&typeof b.inviteCode==='string'){
     const invite=await readAfter('chatInvites/'+b.inviteCode);
     if(invite?.usedBy===uid&&activeInvite(invite,now)&&has(b.members,invite.owner)&&b.names[invite.owner]===invite.name)return allow();
@@ -176,9 +204,11 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    if(!await member('chats',p[1]))return deny();
    if(remove)return p[3]===uid?allow():deny();
    return p[3]===uid&&only(b,['typing','updatedAt'])&&typeof b.typing==='boolean'
-    &&at(b.updatedAt,now)?allow():deny();
+    &&at(b.updatedAt,now)&&!await blockedChat(p[1])?allow():deny();
   }
   if(p.length!==4||p[2]!=='messages'||!await member('chats',p[1]))return deny();
+  // Engelde yeni içerik gitmez; silme, gizleme ve okundu bilgisi serbest kalır.
+  if(b&&changed(a,b).some(k=>['text','sentAt','reactions'].includes(k))&&await blockedChat(p[1]))return deny();
   if(create&&only(b,['sender','text','sentAt','openAt','readBy','replyTo','scheduled'])&&b.sender===uid
     &&str(b.text,1,800000)&&at(b.sentAt,now)&&b.openAt instanceof Instant
     &&typeof(b.scheduled??true)==='boolean'&&((b.scheduled??true)||at(b.openAt,now))
@@ -234,7 +264,8 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   }
   if(p.length!==2)return denyCall();
   if(create&&await voice(b)&&only(b,['sourceKey','sourceType','sourceId','caller','callee','state','offer','createdAt','video'])
-     &&b.caller===uid&&typeof(b.video??false)==='boolean'&&b.state==='ringing'&&at(b.createdAt,now)&&description(b.offer,'offer'))return allow();
+     &&b.caller===uid&&typeof(b.video??false)==='boolean'&&b.state==='ringing'&&at(b.createdAt,now)&&description(b.offer,'offer')
+     &&!await blocked(uid,b.callee))return allow();
   if(!await voice(a))return denyCall();
   if(remove&&a.caller===uid&&(a.state==='ended'||a.state==='ringing'&&expired(a,now,90000)))return allow();
   if(update){
@@ -262,13 +293,13 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   if(p.length!==2)return deny();
   if(create&&only(b,['owner','chatId','coupleId','name','kind','size','chunks','createdAt','ready','instantCapture','senderDownloadOk','recipientDownloadOk','downloadUsed','downloadable'])&&b.owner===uid
      &&(!Object.hasOwn(b,'instantCapture')||b.instantCapture===true&&b.kind==='photo')
-     // Yalnizca foto/video "indirilemez" isaretlenebilir; isaret sonradan degismez.
+     // Yalnizca foto/video "indirilemez" isaretlenebilir; sonradan yalnizca gonderen degistirir.
      &&(!Object.hasOwn(b,'downloadable')||b.downloadable===false&&['photo','video'].includes(b.kind))
      &&(!Object.hasOwn(b,'senderDownloadOk')||typeof b.senderDownloadOk==='boolean')
      &&(!Object.hasOwn(b,'recipientDownloadOk')||typeof b.recipientDownloadOk==='boolean')
      &&(!Object.hasOwn(b,'downloadUsed')||typeof b.downloadUsed==='boolean')
      &&(typeof b.chatId==='string'&&b.coupleId===null||typeof b.coupleId==='string'&&b.chatId===null)
-     &&await mediaMember(b)&&str(b.name,1,800)&&['file','photo','video','audio'].includes(b.kind)
+     &&await mediaMember(b)&&!(typeof b.chatId==='string'&&await blockedChat(b.chatId))&&str(b.name,1,800)&&['file','photo','video','audio'].includes(b.kind)
      &&integer(b.size,1,104857600)
      &&integer(b.chunks,1,228)&&b.chunks===Math.ceil(b.size/460800)&&at(b.createdAt,now)&&b.ready===false)return allow();
   if(!await mediaMember(a))return deny();
@@ -277,7 +308,9 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
      &&(changes(a,b,['ready'])&&a.ready===false&&b.ready===true&&!mediaExpired(a,now)
        ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)
        ||a.ready===true&&!mediaExpired(a,now)&&changes(a,b,['expiresAt'])
-         &&b.expiresAt instanceof Instant&&before(now,b.expiresAt)&&before(mediaExpiry(a),b.expiresAt)))return allow();
+         &&b.expiresAt instanceof Instant&&before(now,b.expiresAt)&&before(mediaExpiry(a),b.expiresAt)
+       ||a.ready===true&&!mediaExpired(a,now)&&['photo','video'].includes(a.kind)&&changes(a,b,['downloadable'])
+         &&typeof b.downloadable==='boolean'))return allow();
   if(update&&a.instantCapture===true&&a.ready===true&&!mediaExpired(a,now)&&a.downloadable!==false){
    if(uid===a.owner&&a.senderDownloadOk!==true&&changes(a,b,['senderDownloadOk'])&&b.senderDownloadOk===true)return allow();
    if(uid!==a.owner&&a.recipientDownloadOk!==true&&changes(a,b,['recipientDownloadOk'])&&b.recipientDownloadOk===true)return allow();
@@ -295,6 +328,7 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
      &&['photo','video'].includes(media.kind)&&media.downloadable!==false
      &&b.sourceKey===(typeof media.chatId==='string'?'chat/'+media.chatId:'couple/'+media.coupleId)
      &&at(b.expiresAt,mediaExpiry(media))&&b.status==='pending'&&at(b.requestedAt,now);
+  if(freshRequest&&typeof media.chatId==='string'&&await blockedChat(media.chatId))return deny();
   if(create&&freshRequest)return allow();
   // Her indirme ayri izin ister: kullanilan veya reddedilen istek yeniden
   // "bekliyor" olarak acilabilir; onceki izin yeni indirmeye gecmez.
@@ -303,15 +337,22 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
      &&at(b.expiresAt,mediaExpiry(media)))return allow();
   if(update&&a.ownerUid===uid&&media.owner===uid&&a.status==='pending'&&changes(a,b,['status','decidedAt'])
      &&['approved','declined'].includes(b.status)&&at(b.decidedAt,now))return allow();
-  if(update&&a.requesterUid===uid&&a.status==='approved'&&changes(a,b,['status','usedAt'])&&b.status==='used'&&at(b.usedAt,now))return allow();
+  if(update&&a.requesterUid===uid&&a.status==='approved'&&media.downloadable!==false&&changes(a,b,['status','usedAt'])&&b.status==='used'&&at(b.usedAt,now))return allow();
   return deny();
  }
  if(p[0]==='sharedLocations'&&p.length===2){
-  if(create&&only(b,['owner','chatId','coupleId','latitude','longitude','createdAt'])&&b.owner===uid
+  const latitudeOk=v=>typeof v==='number'&&v>=-90&&v<=90,longitudeOk=v=>typeof v==='number'&&v>=-180&&v<=180;
+  const liveMs=a&&[15,60,480].includes(a.liveMinutes)?a.liveMinutes*60000:0;
+  // Canli konum: yalnizca paylasan, yalnizca sure dolmadan ve yalnizca konumu gunceller.
+  if(update&&liveMs&&a.owner===uid&&await mediaMember(a)&&!(typeof a.chatId==='string'&&await blockedChat(a.chatId))
+     &&!expired(a,now,liveMs)&&changes(a,b,['latitude','longitude','updatedAt'])
+     &&latitudeOk(b.latitude)&&longitudeOk(b.longitude)&&at(b.updatedAt,now))return allow();
+  if(create&&only(b,['owner','chatId','coupleId','latitude','longitude','createdAt','liveMinutes'])&&b.owner===uid
+     &&(!Object.hasOwn(b,'liveMinutes')||[15,60,480].includes(b.liveMinutes))
      &&(typeof b.chatId==='string'&&b.coupleId===null||typeof b.coupleId==='string'&&b.chatId===null)
-     &&await mediaMember(b)&&typeof b.latitude==='number'&&b.latitude>=-90&&b.latitude<=90
+     &&await mediaMember(b)&&!(typeof b.chatId==='string'&&await blockedChat(b.chatId))&&typeof b.latitude==='number'&&b.latitude>=-90&&b.latitude<=90
      &&typeof b.longitude==='number'&&b.longitude>=-180&&b.longitude<=180&&at(b.createdAt,now))return allow();
-  if(remove&&await mediaMember(a)&&(a.owner===uid||expired(a,now,3600000)))return allow();
+  if(remove&&await mediaMember(a)&&(a.owner===uid||expired(a,now,liveMs||3600000)))return allow();
   return deny();
  }
  if(p[0]==='accountCodeAliases'&&p.length===2&&create&&/^[0-9]{12}$/.test(p[1])

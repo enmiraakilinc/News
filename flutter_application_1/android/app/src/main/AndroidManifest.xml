@@ -4,6 +4,7 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 <uses-permission android:name="android.permission.WAKE_LOCK" />
 <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -19,7 +20,7 @@
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-<!-- Requested only when a user chooses to share a one-time location in chat. -->
+<!-- Requested only when a user chooses to share a location in chat. -->
 <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -47,6 +48,7 @@
         <service android:name=".WakeAlarmService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".WakeAlarmActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <service android:name=".MicrophoneSessionService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".LocationShareService" android:exported="false" android:foregroundServiceType="location" />
         <service android:name=".VoiceOngoingService" android:exported="false" android:foregroundServiceType="microphone|camera" />
         <activity android:name=".IncomingCallActivity" android:exported="false" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <receiver android:name=".VoiceCallDeclineReceiver" android:exported="false" />

@@ -21,8 +21,9 @@ import {ApiError,docPath,mediaPaths} from './access.mjs';
 import {authenticate} from './auth.mjs';
 import {compileQuery} from './query.mjs';
 import {AdminPanelAuth,cookieValue,sessionCookie,clearedSessionCookie,ADMIN_COOKIE} from './admin_session.mjs';
-import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,listBans,banAccount,unbanAccount,deleteOwnAccount,reportAbuse,listReports,closeReport,pruneReports} from './admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,banRecord,listBans,banAccount,unbanAccount,deleteOwnAccount,reportAbuse,listReports,closeReport,pruneReports} from './admin_accounts.mjs';
 import {turnServers,turnUsage} from './turn.mjs';
+import {accountMe,adminAction,assertGroupsOpen} from './admin_staff.mjs';
 import {createNewsFeed} from './news.mjs';
 function loadEnv(){
  try{
@@ -40,21 +41,23 @@ function loadEnv(){
 loadEnv();
 initializeApp({projectId:process.env.FIREBASE_PROJECT_ID});
 const pool=new pg.Pool({host:process.env.PGHOST||'/var/run/postgresql',database:process.env.PGDATABASE||'neural_haber',user:process.env.PGUSER||'neural_api',max:8,statement_timeout:10000,idle_in_transaction_session_timeout:10000});
-async function authenticateActive(request,{allowReset=false}={}){
+// allowBanned yalnizca engelli kisinin kendi kaydi ve hesap silme icindir.
+async function authenticateActive(request,{allowReset=false,allowBanned=false}={}){
  const auth=await authenticate(request);
- if(auth.resetRequired&&!allowReset)throw new ApiError(403,'permission-denied','Devam etmek için önce yeni şifre belirle.');
- if(auth.uid){
-  const access=await accountAccess(pool,auth.uid);
-  if(access.deleted)throw new ApiError(401,'unauthenticated','Bu hesap kullanıma kapatılmış.');
-  if(access.banned)throw new ApiError(401,'unauthenticated','Bu hesap yönetici tarafından engellendi.');
- }
+ const access=auth.uid?await accountAccess(pool,auth.uid):{};
+ if(access.deleted)throw new ApiError(401,'unauthenticated','Bu hesap kullanıma kapatılmış.');
+ if(access.banned&&!allowBanned)throw new ApiError(401,'unauthenticated','Hesabın engellendi');
+ // Engelli kisi yeni sifre belirleyemez; bu sart onun iki ucunu kilitlememeli.
+ if(auth.resetRequired&&!allowReset&&!access.banned)throw new ApiError(403,'permission-denied','Devam etmek için önce yeni şifre belirle.');
  return auth;
 }
 const panelAuth=new AdminPanelAuth(pool,process.env.NEURAL_PANEL_PASS);
 const subscriptions=new Set(),buckets=new Map();
-const services=new Services(pool);
+const services=new Services(pool,{isBanned:async uid=>(await accountAccess(pool,uid)).banned});
 let scheduling=false;
 let lastExpiryPrune=0;
+// Engellenen hesabın açık canlı izlemeleri hemen kapanır.
+function dropSubscriptions(uid){for(const s of subscriptions)if(s.uid===uid)s.end();}
 const scheduleTimer=setInterval(async()=>{
  if(scheduling)return;scheduling=true;
  try{
@@ -158,10 +161,14 @@ async function watch(body,auth,response,request){
  const tick=async()=>{
   if(closed)return;
   if(running){dirty=true;return;}running=true;
-  try{output(await read(body,auth));}catch(e){try{logRequestFailure(e,request,'watch_tick');}catch{}try{if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}catch{}}
+  // Engel, izleme kurulurken verilmis olabilir; her turda yeniden bakilir.
+  try{
+   if(auth.uid&&(await accountAccess(pool,auth.uid)).banned){response.end();return;}
+   output(await read(body,auth));
+  }catch(e){try{logRequestFailure(e,request,'watch_tick');}catch{}try{if(!closed){response.write('event: failure\ndata: '+JSON.stringify(errorBody(e))+'\n\n');response.end();}}catch{}}
   finally{running=false;if(dirty){dirty=false;queueMicrotask(()=>{tick().catch(()=>{});});}}
  };
- const sub={uid:auth.uid,notify:(changed)=>{
+ const sub={uid:auth.uid,end:()=>response.end(),notify:(changed)=>{
   if(!affectsWatch(body,changed))return;
   dirty=true;
   if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;if(!closed){dirty=false;tick().catch(()=>{});}},25);
@@ -189,7 +196,13 @@ const server=http.createServer(async(request,response)=>{
   if(request.url==='/account/me'&&request.method==='GET'){
    const auth=await authenticateActive(request);
    rateLimit(auth.uid,request.socket.remoteAddress);
-   send(response,200,{admin:!!auth.uid&&auth.uid===process.env.NEURAL_ADMIN_UID});return;
+   send(response,200,await accountMe(pool,auth,process.env.NEURAL_ADMIN_UID));return;
+  }
+  if(request.url==='/account/ban'&&request.method==='GET'){
+   const auth=await authenticateActive(request,{allowBanned:true});
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   send(response,200,await banRecord(pool,auth.uid));return;
   }
   if(request.url==='/storage/status'&&request.method==='GET'){
    const auth=await authenticateActive(request);
@@ -250,11 +263,12 @@ const server=http.createServer(async(request,response)=>{
    }
    if(request.method==='POST'&&url.pathname==='/admin/api/accounts/ban'){
     const body=await bodyOf(request,1024);
-    send(response,200,await banAccount(pool,getAuth(),body?.uid,body?.reason,process.env.NEURAL_ADMIN_UID));return;
+    const banned=await banAccount(pool,getFirestore(),body?.uid,body?.reason,process.env.NEURAL_ADMIN_UID);
+    dropSubscriptions(body.uid);send(response,200,banned);return;
    }
    if(request.method==='POST'&&url.pathname==='/admin/api/accounts/unban'){
     const body=await bodyOf(request,1024);
-    send(response,200,await unbanAccount(pool,getAuth(),body?.uid));return;
+    send(response,200,await unbanAccount(pool,getAuth(),getFirestore(),body?.uid));return;
    }
    if(request.method==='GET'&&url.pathname==='/admin/api/releases'){
     send(response,200,await listReleases(services.store));return;
@@ -305,8 +319,19 @@ const server=http.createServer(async(request,response)=>{
    const manual=JSON.parse(readFileSync(new URL('./pages/news.json',import.meta.url),'utf8'));
    response.end(JSON.stringify([...manual,...await newsFeed()]));return;
   }
-  if(request.method==='POST'&&['/account/delete','/account/report'].includes(url.pathname)){
+  if(url.pathname.startsWith('/account/admin/')){
    const auth=await authenticateActive(request);
+   const action=url.pathname.slice('/account/admin/'.length);
+   const get=action==='users'||action==='reports'||action==='groups';
+   if(request.method!==(get?'GET':'POST'))throw new ApiError(404,'not-found','Bu adres bulunamadı.');
+   rateLimit(auth.uid,request.headers['x-real-ip']??request.socket.remoteAddress);
+   const body=get?null:await bodyOf(request,2048);
+   const result=await adminAction(action,{pool,authAdmin:getAuth(),firestore:getFirestore(),auth,adminUid:process.env.NEURAL_ADMIN_UID,body});
+   if(action==='ban')dropSubscriptions(body.uid);
+   send(response,200,result);return;
+  }
+  if(request.method==='POST'&&['/account/delete','/account/report'].includes(url.pathname)){
+   const auth=await authenticateActive(request,{allowBanned:url.pathname==='/account/delete'});
    if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
    rateLimit(auth.uid,request.socket.remoteAddress);
    const body=await bodyOf(request,2048);
@@ -381,7 +406,9 @@ const server=http.createServer(async(request,response)=>{
    const auth=await authenticateActive(request);
    if(!auth.uid)throw new ApiError(401,'unauthenticated','Oturumunu yeniden aç.');
    rateLimit(auth.uid,request.socket.remoteAddress);
-   const result=await commit(pool,await bodyOf(request,8*1024*1024),auth);
+   const body=await bodyOf(request,8*1024*1024);
+   await assertGroupsOpen(pool,body);
+   const result=await commit(pool,body,auth);
    void services.notifyChatMessages(result.createdMessages,auth,result.requestId).catch(error=>{
     console.error(JSON.stringify({event:'chat_notification_failed',code:String(error.code??'unknown').slice(0,50)}));
    });

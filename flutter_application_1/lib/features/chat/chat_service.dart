@@ -23,8 +23,10 @@ class ChatProfile {
   final Uint8List? photo;
   ChatProfile({required this.name, this.emoji = '👤', this.photo});
   factory ChatProfile.fromData(Map<String, dynamic> data) {
+    // Yönetim gizlediyse fotoğraf ve emoji hiç gösterilmez.
+    final hidden = data['photoHidden'] == true;
     Uint8List? photo;
-    final encoded = data['photo'];
+    final encoded = hidden ? null : data['photo'];
     if (encoded is String && encoded.length <= 32768 && encoded.isNotEmpty) {
       try {
         photo = base64Decode(encoded);
@@ -32,7 +34,7 @@ class ChatProfile {
     }
     return ChatProfile(
       name: data['name'] as String? ?? '',
-      emoji: data['emoji'] as String? ?? '👤',
+      emoji: hidden ? '👤' : data['emoji'] as String? ?? '👤',
       photo: photo,
     );
   }

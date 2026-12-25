@@ -1,9 +1,9 @@
-Yeni görünüm ve düzeltmeler:
-• Ana sayfa, haberler, sohbet ve ayarlar ekranları yenilendi.
-• Haberler gazete düzeninde; artık içinde arama da yapılabiliyor.
-• Mesaj durumu tiklerle gösteriliyor, okununca mavi oluyor.
-• Telefon saati biraz geride olsa da arama bildiriminden arama açılıyor.
-• Zor ağlarda aramaların bağlanması için aktarım sunucusu eklendi.
-• Hesabını silebilir ve bir kullanıcıyı şikâyet edebilirsin.
-• PIN telefonda artık düz yazı olarak saklanmıyor.
-Build code: 2142
+Yenilikler:
+• Profil resmine basınca hesap sayfası açılıyor.
+• + menüsünden anlık ya da canlı konum paylaşabilir, sesli mesaj kaydedebilirsin.
+• Fotoğrafın indirme iznini sonradan değiştirebilirsin.
+• Kendi temanda daha fazla ayar var; ortak dilekler düzenlenebiliyor.
+• Ders notlarında saklama süresi seçilebiliyor.
+• Sohbet listesi ve ekleme menüsü yenilendi.
+• Yeni günün soruları 7 Şubat'ta başlıyor.
+• Şikâyet ve hesap kısıtlama ekranları yenilendi.

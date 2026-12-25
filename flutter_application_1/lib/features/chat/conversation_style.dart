@@ -2,21 +2,25 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'reaction_picker.dart';
+import '../../core/theme/chat_theme.dart';
 
 /// The supplied conversation reference, expressed through the active theme.
 class ConversationColors {
   final ColorScheme scheme;
-  const ConversationColors(this.scheme);
+  final Color? receivedOverride;
+  const ConversationColors(this.scheme, [this.receivedOverride]);
   Color get background => scheme.surface;
   Color get panel => scheme.surfaceContainerLowest;
   Color get sent => scheme.primaryContainer;
   Color get onSent => scheme.onPrimaryContainer;
-  Color get received => scheme.brightness == Brightness.dark
-      ? Color.alphaBlend(
-          scheme.onSurface.withValues(alpha: .10),
-          scheme.surface,
-        )
-      : panel;
+  Color get received =>
+      receivedOverride ??
+      (scheme.brightness == Brightness.dark
+          ? Color.alphaBlend(
+              scheme.onSurface.withValues(alpha: .10),
+              scheme.surface,
+            )
+          : panel);
   Color get onReceived => scheme.onSurface;
   Color get line => scheme.outlineVariant.withValues(alpha: .45);
 
@@ -129,7 +133,10 @@ class _ConversationActionsState extends State<_ConversationActions> {
   late final _favorites = loadReactionFavorites();
   @override
   Widget build(BuildContext context) {
-    final colors = ConversationColors(Theme.of(context).colorScheme);
+    final colors = ConversationColors(
+      Theme.of(context).colorScheme,
+      Theme.of(context).extension<BubbleStyle>()?.received,
+    );
     final scheme = colors.scheme;
     final foreground = widget.mine ? colors.onSent : colors.onReceived;
     return Column(

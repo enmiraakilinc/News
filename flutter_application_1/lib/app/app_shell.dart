@@ -1,9 +1,11 @@
 // Uygulama penceresini, temayı ve ilk ekranı kurar.
 import 'package:flutter/material.dart';
+import '../features/account/ban_gate.dart';
 import '../features/account/chat_account.dart';
 import '../core/theme/chat_theme.dart';
 import '../features/calls/voice_call.dart';
 import '../features/contacts/chat_presence.dart';
+import '../features/location/location_share.dart';
 import '../features/startup/startup_gate.dart';
 
 import 'app_runtime.dart';
@@ -20,10 +22,15 @@ class SystemGalleryApp extends StatelessWidget {
         builder: (_, revision, child) => MaterialApp(
           key: ValueKey(revision),
           navigatorKey: appNavigatorKey,
-          builder: (context, child) => ChatPresenceSession(
-            child: VoiceCallInbox(
-              navigator: appNavigatorKey,
-              child: BottomSystemBarGuard(child: child!),
+          builder: (context, child) => BanGate(
+            onLeave: EntryScreen.leavePrivateArea,
+            child: ChatPresenceSession(
+              child: VoiceCallInbox(
+                navigator: appNavigatorKey,
+                child: BottomSystemBarGuard(
+                  child: LiveLocationBanner(child: child!),
+                ),
+              ),
             ),
           ),
           debugShowCheckedModeBanner: false,

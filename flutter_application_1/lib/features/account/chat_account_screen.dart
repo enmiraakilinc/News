@@ -3,6 +3,41 @@ import 'package:flutter/material.dart';
 import 'chat_account.dart';
 import '../pair/couple_service.dart';
 
+/// Silme onayı; onaylanırsa yazılan şifre döner.
+Future<String?> askDeletePassword(BuildContext context) async {
+  var password = '';
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Hesabını kalıcı olarak sil?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Hesabın, mesajların ve dosyaların sunucudan silinir. Geri alınamaz.',
+          ),
+          TextField(
+            obscureText: true,
+            onChanged: (value) => password = value,
+            decoration: const InputDecoration(labelText: 'Şifren'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Vazgeç'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Sil'),
+        ),
+      ],
+    ),
+  );
+  return ok == true ? password : null;
+}
+
 class ChatAccountScreen extends StatefulWidget {
   const ChatAccountScreen({super.key});
   @override
@@ -246,37 +281,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   );
 
   Future<void> _deleteAccount() async {
-    var password = '';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hesabını kalıcı olarak sil?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Hesabın, mesajların ve dosyaların sunucudan silinir. Geri alınamaz.',
-            ),
-            TextField(
-              obscureText: true,
-              onChanged: (value) => password = value,
-              decoration: const InputDecoration(labelText: 'Şifren'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sil'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final password = await askDeletePassword(context);
+    if (password == null || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -406,7 +412,14 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
               ),
             if (active && !_change)
               TextButton(
-                onPressed: _busy ? null : () => setState(() => _change = true),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _change = true;
+                        _login = false;
+                        _error = null;
+                        _password.clear();
+                      }),
                 child: const Text('Şifreyi Değiştir'),
               ),
             if (active && !_login && !_change)

@@ -4,6 +4,62 @@ import '../pair/couple_service.dart';
 import '../../core/utils/user_errors.dart';
 import 'chat_media.dart';
 
+/// Gönderilmiş fotoğraf/videonun indirme iznini gönderen sonradan değiştirir.
+Future<void> changeChatDownloadable(
+  BuildContext context,
+  String message,
+) async {
+  try {
+    final id = ChatMedia.idFrom(message);
+    final data = await ChatMedia.expiryInfo(id);
+    if (!context.mounted) return;
+    final current = chatMediaDownloadable(data);
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('İndirme izni'),
+        children: [
+          for (final value in const [true, false])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, value),
+              child: ListTile(
+                leading: Icon(value ? Icons.download : Icons.block),
+                title: Text(value ? 'İndirilebilir' : 'İndirilemez'),
+                subtitle: Text(
+                  value
+                      ? 'Her indirme isteği sana sorulur.'
+                      : 'Karşı taraf yalnızca izleyebilir.',
+                ),
+                trailing: value == current ? const Icon(Icons.check) : null,
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || choice == current) return;
+    await ChatMedia.setDownloadable(id, choice);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            choice
+                ? 'Artık indirme izni istenebilir.'
+                : 'Artık indirilemez. Daha önce galeriye kaydedilen kopya silinmez.',
+          ),
+        ),
+      );
+    }
+  } catch (error) {
+    if (context.mounted) {
+      showUserError(
+        context,
+        error,
+        fallback: 'İndirme izni değiştirilemedi. Yeniden dene.',
+      );
+    }
+  }
+}
+
 Future<void> extendChatAttachment(BuildContext context, String message) async {
   try {
     final id = ChatMedia.idFrom(message);

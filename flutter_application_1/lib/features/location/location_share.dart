@@ -1,16 +1,117 @@
-// Konum paylaşımını başlatır ve bitirir.
+// Konum paylaşımını başlatır, canlı konumu günceller ve bitirir.
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/notifications/notif_prefs.dart';
+import '../account/ban_gate.dart' show banProbe;
 import '../pair/couple_service.dart';
 import 'offline_location_map.dart';
 
 const locationPrefix = 'NEURAL_LOCATION:';
 
+/// Canlı konum süreleri (dakika). Sunucu kuralları yalnızca bunları kabul eder.
+const liveLocationDurations = {15: '15 dakika', 60: '1 saat', 480: '8 saat'};
+
+Uri googleMapsUri(double latitude, double longitude) => Uri.https(
+  'www.google.com',
+  '/maps/search/',
+  {'api': '1', 'query': '$latitude,$longitude'},
+);
+
+/// Paylaşımın biteceği an; eski kayıtlarda (liveMinutes yok) 1 saat.
+DateTime locationExpiry(DateTime created, Object? liveMinutes) =>
+    created.add(Duration(minutes: liveMinutes is int ? liveMinutes : 60));
+
+String _clock(DateTime time) =>
+    '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
 class LocationShares {
   static const _channel = MethodChannel('app/location');
+  static const _liveKey = 'live_location_shares';
+
+  /// Bu cihazda süren canlı paylaşımlar: kimlik -> bitiş (ms).
+  static final live = ValueNotifier<Map<String, int>>(const {});
+  static Timer? _ticker;
+  static bool _updating = false;
+  static bool _serviceOn = false;
+
+  /// "Durdur"a basıldı: silme başarısız olsa da konum gönderilmez.
+  static bool _halted = false;
+
+  static bool get _resumed {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  /// Ön plan servisini paylaşım durumuna uydurur. Yalnızca uygulama öndeyken
+  /// başlatır; durdurma her durumda yapılır.
+  @visibleForTesting
+  static Future<void> syncService() async {
+    if (live.value.isEmpty || _halted) return _stopService();
+    if (!_resumed) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final text = await notifText(
+        prefs.getBool('notif_disguised') ?? false
+            ? kNotifLiveLocationDisguised
+            : kNotifLiveLocation,
+      );
+      // Yazı okunurken paylaşım durmuş olabilir.
+      if (live.value.isEmpty || _halted || !_resumed) return;
+      final until = live.value.values.reduce((a, b) => a > b ? a : b);
+      _serviceOn = true;
+      await _channel.invokeMethod<void>('startService', {
+        'text': text,
+        'millis': until - DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      _serviceOn = false;
+    }
+  }
+
+  static Future<void> _stopService() async {
+    _serviceOn = false;
+    try {
+      await _channel.invokeMethod<void>('stopService');
+    } catch (_) {}
+  }
+
+  /// Çıkış ve ban: önce servis kapanır, paylaşımlar silinebildiği kadar silinir.
+  static Future<void> shutdown() async {
+    _halted = true;
+    await _stopService();
+    final ids = live.value.keys.toList();
+    live.value = const {};
+    _ticker?.cancel();
+    _ticker = null;
+    try {
+      await (await SharedPreferences.getInstance()).remove(_liveKey);
+    } catch (_) {}
+    for (final id in ids) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('sharedLocations')
+            .doc(id)
+            .delete()
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _current() async {
+    try {
+      // İzin penceresi de bu süreye dahil; konum arama sınırı yerel tarafta 20 sn.
+      return await _channel
+          .invokeMapMethod<String, dynamic>('current')
+          .timeout(const Duration(seconds: 90));
+    } on TimeoutException {
+      await _channel.invokeMethod<void>('cancel').catchError((_) {});
+      rethrow;
+    }
+  }
 
   static Future<void> send(
     BuildContext context, {
@@ -18,33 +119,36 @@ class LocationShares {
     String? coupleId,
     required Future<void> Function(String, DateTime?) onSend,
   }) async {
-    final confirmed = await showDialog<bool>(
+    // 0: şu anki konum, diğerleri canlı paylaşım süresi.
+    final minutes = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Konumunu 1 saat paylaş?'),
-        content: const Text(
-          'Şu an bulunduğun konum yalnızca bu sohbetin katılımcılarıyla bir saat paylaşılır. Hareketlerin takip edilmez. İstediğin an paylaşımı durdurabilirsin.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Konum paylaş'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 0),
+            child: const Text('Şu anki konum'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Paylaş'),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
+            child: Text(
+              'Canlı konum (uygulama arka plandayken de güncellenir)',
+              style: TextStyle(fontSize: 12),
+            ),
           ),
+          for (final entry in liveLocationDurations.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, entry.key),
+              child: Text('Canlı konum · ${entry.value}'),
+            ),
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) return;
+    if (minutes == null || !context.mounted) return;
     Map<String, dynamic>? point;
     try {
-      point = await _channel
-          .invokeMapMethod<String, dynamic>('current')
-          .timeout(const Duration(seconds: 25));
+      point = await _current();
     } catch (error) {
-      await _channel.invokeMethod<void>('cancel').catchError((_) {});
       if (!context.mounted) return;
       final denied = error is PlatformException && error.code == 'denied';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -68,11 +172,15 @@ class LocationShares {
       'latitude': point['latitude'],
       'longitude': point['longitude'],
       'createdAt': FieldValue.serverTimestamp(),
+      if (minutes > 0) 'liveMinutes': minutes,
     });
+    final now = DateTime.now().millisecondsSinceEpoch;
     // Store only a share ID and a time for eventual deletion, never coordinates.
+    // cleanupExpired kayıttan 1 saat sonrasını siler; canlı paylaşımda zaman
+    // buna göre kaydırılır.
     await (await SharedPreferences.getInstance()).setInt(
       'location_cleanup_${doc.id}',
-      DateTime.now().millisecondsSinceEpoch,
+      minutes > 0 ? now + (minutes - 60) * 60000 : now,
     );
     try {
       await onSend(locationPrefix + doc.id, null);
@@ -80,10 +188,124 @@ class LocationShares {
       await remove(doc.id).catchError((_) {});
       rethrow;
     }
+    if (minutes > 0) {
+      live.value = {...live.value, doc.id: now + minutes * 60000};
+      await _saveLive();
+      _startTicker();
+      _halted = false;
+      await syncService();
+    }
   }
 
-  static Future<void> remove(String id) =>
-      FirebaseFirestore.instance.collection('sharedLocations').doc(id).delete();
+  static Future<void> remove(String id) async {
+    // Son paylaşımsa servis, silme sunucuyu beklerken açık kalmasın.
+    if (live.value.length == 1 && live.value.containsKey(id)) {
+      await _stopService();
+    }
+    await FirebaseFirestore.instance
+        .collection('sharedLocations')
+        .doc(id)
+        .delete();
+    if (live.value.containsKey(id)) await _forget(id);
+  }
+
+  static Future<void> stopAll() async {
+    _halted = true;
+    await _stopService();
+    for (final id in live.value.keys.toList()) {
+      try {
+        await remove(id);
+      } on FirebaseException catch (error) {
+        if (error.code != 'not-found' && error.code != 'permission-denied') {
+          rethrow;
+        }
+        await _forget(id);
+      }
+    }
+  }
+
+  static Future<void> _forget(String id) async {
+    live.value = {...live.value}..remove(id);
+    await _saveLive();
+    if (live.value.isEmpty) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+    await syncService();
+  }
+
+  static Future<void> _saveLive() async =>
+      (await SharedPreferences.getInstance()).setStringList(_liveKey, [
+        for (final e in live.value.entries)
+          '${CoupleService.uid}|${e.key}|${e.value}',
+      ]);
+
+  /// Uygulama yeniden açılınca süresi bitmemiş canlı paylaşımları sürdürür.
+  static Future<void> restoreLive() async {
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final restored = <String, int>{};
+    for (final row in prefs.getStringList(_liveKey) ?? const <String>[]) {
+      final parts = row.split('|');
+      if (parts.length != 3 || parts[0] != CoupleService.uid) continue;
+      final until = int.tryParse(parts[2]);
+      if (until != null && until > now) restored[parts[1]] = until;
+    }
+    live.value = restored;
+    _halted = false;
+    if (restored.isNotEmpty) _startTicker();
+  }
+
+  static void _startTicker() {
+    _ticker ??= Timer.periodic(const Duration(seconds: 30), (_) => update());
+  }
+
+  /// Uygulama önde değilken yalnızca ön plan servisi açıksa konum gönderilir.
+  static Future<void> update() async {
+    if (_updating) return;
+    _updating = true;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final entry in live.value.entries.toList()) {
+        if (entry.value > now) continue;
+        // Önce unutulur: çevrimdışıyken silme beklese de servis kapanır.
+        await _forget(entry.key);
+        await remove(entry.key).catchError((_) {});
+      }
+      if (live.value.isEmpty || _halted) return;
+      // Gizli bölüm kapalıyken BanGate bakmaz; paylaşım sürerken burada bakılır.
+      if ((await banProbe())?.banned == true) return await shutdown();
+      await syncService();
+      if (!_resumed && !_serviceOn) return;
+      final point = await _current();
+      if (point == null || _halted) return;
+      for (final id in live.value.keys.toList()) {
+        try {
+          await FirebaseFirestore.instance
+              .collection('sharedLocations')
+              .doc(id)
+              .update({
+                'latitude': point['latitude'],
+                'longitude': point['longitude'],
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+        } on FirebaseException catch (error) {
+          if (error.code == 'not-found' || error.code == 'permission-denied') {
+            await _forget(id);
+          }
+        }
+      }
+    } on PlatformException catch (error) {
+      // İzin geri alındıysa her turda yeniden izin penceresi açılmasın.
+      if (error.code == 'denied') await stopAll().catchError((_) {});
+      // Konum uygulama ayarlarından kapatıldı.
+      if (error.code == 'disabled') await _stopService();
+    } on TimeoutException {
+      // Sonraki turda yeniden denenir.
+    } finally {
+      _updating = false;
+    }
+  }
 
   static Future<void> cleanupExpired() async {
     final prefs = await SharedPreferences.getInstance();
@@ -105,6 +327,94 @@ class LocationShares {
       }
     }
   }
+}
+
+/// Canlı konum paylaşılırken tüm sayfaların üstünde duran şerit.
+class LiveLocationBanner extends StatefulWidget {
+  final Widget child;
+  const LiveLocationBanner({super.key, required this.child});
+  @override
+  State<LiveLocationBanner> createState() => _LiveLocationBannerState();
+}
+
+class _LiveLocationBannerState extends State<LiveLocationBanner>
+    with WidgetsBindingObserver {
+  String? _owner;
+  Timer? _first;
+
+  Future<void> _resume() async {
+    try {
+      // Buradan oturum açılmaz; oturum yoksa sonraki öne gelişte bakılır.
+      final uid = CoupleService.uid;
+      if (uid != _owner) {
+        await LocationShares.restoreLive();
+        _owner = uid;
+      }
+      await LocationShares.update();
+    } catch (_) {}
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Açılışta Firebase hazır olsun diye kısa gecikme.
+    _first = Timer(const Duration(seconds: 5), () => unawaited(_resume()));
+  }
+
+  @override
+  void dispose() {
+    _first?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_resume());
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<Map<String, int>>(
+        valueListenable: LocationShares.live,
+        child: widget.child,
+        builder: (context, shares, child) => Column(
+          children: [
+            if (shares.isNotEmpty)
+              Material(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: SafeArea(
+                  bottom: false,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 12),
+                      const Icon(Icons.my_location, size: 18),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text('Canlı konum paylaşılıyor'),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            LocationShares.stopAll().catchError((_) {}),
+                        child: const Text('Durdur'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            // Ağaçtaki yer sabit kalır; şerit açılıp kapanınca sayfalar sıfırlanmaz.
+            Expanded(
+              key: const ValueKey('live-location-page'),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: shares.isNotEmpty,
+                child: child!,
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class LocationShareCard extends StatefulWidget {
@@ -134,6 +444,21 @@ class _LocationShareCardState extends State<LocationShareCard> {
     super.dispose();
   }
 
+  Future<void> _openMaps(double latitude, double longitude) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        googleMapsUri(latitude, longitude),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Google Haritalar açılamadı.')),
+      );
+    }
+  }
+
   @override
   Widget build(
     BuildContext context,
@@ -155,7 +480,8 @@ class _LocationShareCardState extends State<LocationShareCard> {
       }
       final created = data?['createdAt'];
       if (created is! Timestamp) return const Text('📍 Konum yükleniyor…');
-      final expires = created.toDate().add(const Duration(hours: 1));
+      final isLive = data!['liveMinutes'] is int;
+      final expires = locationExpiry(created.toDate(), data['liveMinutes']);
       if (!expires.isAfter(DateTime.now())) {
         return const Text('📍 Konum paylaşımı sona erdi');
       }
@@ -167,52 +493,50 @@ class _LocationShareCardState extends State<LocationShareCard> {
           LocationShares.remove(widget.id).catchError((_) {});
         });
       }
+      final latitude = (data['latitude'] as num).toDouble();
+      final longitude = (data['longitude'] as num).toDouble();
+      final updated = data['updatedAt'];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            '📍 Anlık konum',
-            style: TextStyle(fontWeight: FontWeight.w600),
+          Text(
+            isLive ? '📍 Canlı konum' : '📍 Konum',
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('Haritada göster'),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (ctx) => Dialog(
+          const SizedBox(height: 4),
+          Semantics(
+            button: true,
+            label: 'Konumu Google Haritalar\'da aç',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _openMaps(latitude, longitude),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
                 child: SizedBox(
-                  width: 420,
-                  height: 440,
-                  child: Column(
-                    children: [
-                      AppBar(
-                        title: const Text('Paylaşılan konum'),
-                        automaticallyImplyLeading: false,
-                        actions: [
-                          IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                      Expanded(
-                        child: OfflineLocationMap(
-                          latitude: (data!['latitude'] as num).toDouble(),
-                          longitude: (data['longitude'] as num).toDouble(),
-                          expiresAt: expires,
-                        ),
-                      ),
-                    ],
+                  width: 240,
+                  height: 160,
+                  child: AbsorbPointer(
+                    // Konum değişince harita yeni merkezle yeniden kurulur.
+                    child: OfflineLocationMap(
+                      key: ValueKey('$latitude,$longitude'),
+                      latitude: latitude,
+                      longitude: longitude,
+                      expiresAt: expires,
+                      preview: true,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-          Text(
-            'Bitiş: ${expires.hour.toString().padLeft(2, '0')}:${expires.minute.toString().padLeft(2, '0')}',
-          ),
-          if (data!['owner'] == CoupleService.uid)
+          const Text('Google Haritalar için dokun'),
+          if (isLive)
+            Text(
+              'Son güncelleme: ${_clock((updated is Timestamp ? updated : created).toDate())}',
+            ),
+          Text('Bitiş: ${_clock(expires)}'),
+          if (data['owner'] == CoupleService.uid)
             TextButton(
               onPressed: () async {
                 try {

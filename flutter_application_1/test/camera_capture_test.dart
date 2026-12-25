@@ -466,7 +466,7 @@ void main() {
         );
         await tester.enterText(find.byType(TextField), 'Draft');
         expect(tester.testTextInput.isVisible, isTrue);
-        await tester.tap(find.byTooltip('Fotoğraf, video veya konum'));
+        await tester.tap(find.byTooltip('Fotoğraf veya video'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(entry.key));
         await tester.pump(const Duration(milliseconds: 400));

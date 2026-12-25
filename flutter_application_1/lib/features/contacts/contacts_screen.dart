@@ -24,7 +24,8 @@ import '../location/location_share.dart';
 import '../media/chat_media.dart';
 import 'contact_details_screen.dart';
 import '../../core/utils/user_errors.dart';
-import '../account/chat_account_screen.dart';
+import '../account/blocked.dart';
+import '../account/profile_screen.dart';
 
 class _UnreadMessagesDivider extends StatelessWidget {
   const _UnreadMessagesDivider();
@@ -230,45 +231,21 @@ class _ContactsScreenState extends State<ContactsScreen> {
     }
   }
 
-  Future<void> _addContact() async {
+  /// Alttaki + menusunun uc secenegi de once profil adi ister.
+  Future<void> _add(Future<void> Function() action) async {
     if (await _knownName() == null) {
       if (mounted) await _name();
       if (!mounted || _profileName == null) return;
     }
-    if (!mounted) return;
-    final choice = await _pick(const [
-      (
-        'invite',
-        Icons.add,
-        'Kod üret',
-        'Kod 1 saat geçerli, tek kişi için kullanılır.',
-      ),
-      ('join', Icons.pin_outlined, 'Kod gir', 'Arkadaşının verdiği kodu yaz.'),
-    ]);
-    if (!mounted || choice == null) return;
-    choice == 'invite' ? await _invite() : await _join();
+    if (mounted) await action();
   }
 
-  Future<void> _profileSheet() async {
-    final name = await _knownName();
-    if (!mounted) return;
-    final choice = await _pick([
-      ('name', Icons.edit_outlined, name ?? 'Profil adını belirle', 'Adım'),
-      ('photo', Icons.add_a_photo_outlined, 'Fotoğraf veya emoji', null),
-      ('account', Icons.manage_accounts_outlined, 'Sohbet hesabı', null),
-    ]);
-    if (!mounted || choice == null) return;
-    if (choice == 'name') {
-      await _name(name);
-    } else if (choice == 'photo') {
-      await _run(() => editProfileAvatar(context));
-    } else {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const ChatAccountScreen()),
-      );
-      if (mounted) _retry();
-    }
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ProfileScreen()),
+    );
+    if (mounted) _retry();
   }
 
   Future<void> _remove(Conversation chat) async {
@@ -495,6 +472,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   Future<void> _group() async {
     final contacts = <String, String>{};
+    // Gruba yalnizca birebir sohbet kisileri eklenir; grup sohbetleri taranmaz.
     for (final chat in _conversations.where((c) => !c.group)) {
       for (final entry in chat.names.entries) {
         if (entry.key != CoupleService.uid) contacts[entry.key] = entry.value;
@@ -603,23 +581,40 @@ class _ContactsScreenState extends State<ContactsScreen> {
       title: const Text('Sohbetler'),
       actions: [
         IconButton(
-          onPressed: _busy ? null : _group,
-          icon: const Icon(Icons.group_add_outlined),
-          tooltip: 'Grup kur',
-        ),
-        IconButton(
           tooltip: 'Profilim ve hesabım',
-          onPressed: _busy ? null : _profileSheet,
+          onPressed: _busy ? null : _openProfile,
+          // Avatarın kendi dokunması resmi büyütüyordu ve hesap sayfasına
+          // ulaşılamıyordu; burada o da profili açar.
           icon: CoupleService.uid == null
               ? const Icon(Icons.account_circle_outlined)
-              : ProfileAvatar(userId: CoupleService.uid!),
+              : ProfileAvatar(
+                  userId: CoupleService.uid!,
+                  onTap: _busy ? null : _openProfile,
+                ),
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _busy ? null : _addContact,
-      icon: const Icon(Icons.person_add_alt),
-      label: const Text('Kişi ekle'),
+    // Menu altta yer bulamadigi icin dugmenin ustune dogru acilir.
+    floatingActionButton: MenuAnchor(
+      menuChildren: [
+        for (final (icon, title, action) in [
+          (Icons.qr_code_2, 'Kod üret', _invite),
+          (Icons.pin_outlined, 'Kod gir', _join),
+          (Icons.group_add_outlined, 'Grup kur', _group),
+        ])
+          MenuItemButton(
+            leadingIcon: Icon(icon),
+            onPressed: _busy ? null : () => _add(action),
+            child: Text(title),
+          ),
+      ],
+      builder: (context, menu, _) => FloatingActionButton(
+        tooltip: 'Ekle',
+        onPressed: _busy
+            ? null
+            : () => menu.isOpen ? menu.close() : menu.open(),
+        child: const Icon(Icons.add),
+      ),
     ),
     body: Column(
       children: [
@@ -643,7 +638,13 @@ class _ContactsScreenState extends State<ContactsScreen> {
             if (mounted) setState(() {});
           },
         ),
-        const Divider(height: 1, indent: 76),
+        // Mektuplar girisi diger sohbetlerden kalin cizgiyle ayrilir.
+        Divider(
+          key: const ValueKey('letters-divider'),
+          height: 6,
+          thickness: 6,
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
         Expanded(
           child: FutureBuilder<String?>(
             future: _profile,
@@ -699,7 +700,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             child: Padding(
                               padding: EdgeInsets.all(24),
                               child: Text(
-                                'Henüz kişi yok. "Kişi ekle" ile davet kodu üret veya arkadaşının kodunu gir.',
+                                'Henüz kişi yok. Alttaki + düğmesinden davet kodu üret veya arkadaşının kodunu gir.',
                                 textAlign: TextAlign.center,
                               ),
                             ),
@@ -976,6 +977,37 @@ class _ConversationScreenState extends State<ConversationScreen>
     });
   }
 
+  Future<void> _blockConversation() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bu kişi engellensin mi?'),
+        content: const Text(
+          'Kişi ve sohbet iki taraftan da silinir. Engeli profilinden '
+          'kaldırmadan seninle yeniden sohbet kuramaz.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Engelle'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final id = widget.conversation.id;
+    // Engel yazılamazsa sohbet de silinmez.
+    await _action(() async {
+      await BlockList.blockChat(id);
+      await ChatService.deleteDirect(id);
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
   @override
   Widget build(BuildContext context) => ChatScaffold(
     starsSource: 'chat/${widget.conversation.id}',
@@ -995,9 +1027,12 @@ class _ConversationScreenState extends State<ConversationScreen>
         ),
         PopupMenuButton<String>(
           tooltip: 'Sohbet seçenekleri',
-          onSelected: (_) => _reportConversation(),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'report', child: Text('Şikâyet et')),
+          onSelected: (value) =>
+              value == 'block' ? _blockConversation() : _reportConversation(),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'report', child: Text('Şikâyet et')),
+            if (!widget.conversation.group)
+              const PopupMenuItem(value: 'block', child: Text('Engelle')),
           ],
         ),
       ],

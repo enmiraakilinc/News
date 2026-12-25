@@ -10,6 +10,7 @@ import {checkStorage,storageStatus} from './storage.mjs';
 import {notifyCall} from './calls.mjs';
 import {resolveAccount} from './account_login.mjs';
 import {privateUpdates} from './updates.mjs';
+import {isBanned} from './banned.mjs';
 let cache;
 const reply = (status, message) => Response.json({message}, {status});
 const b64 = value => btoa(typeof value === 'string' ? value : String.fromCharCode(...new Uint8Array(value))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
@@ -55,6 +56,7 @@ export async function handle(request, env, deps={}) {
     }
     if(!uid||uid===recipientUid) return reply(403,'Bu kişiyi uyandıramazsın.');
     const token=await(deps.token?deps.token():accessToken(env,fetcher));
+    if(await isBanned(fetcher,env,token,uid)) return reply(403,'Bu kişiyi uyandıramazsın.');
     const root=`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`, base=`https://firestore.googleapis.com/v1/${root}`;
     const api=(url,options={})=>fetcher(url,{...options,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'}});
     const get=async key=>{const r=await api(`${base}/${key}`);if(r.status===404)return null;if(!r.ok)throw Error('read');return r.json();};

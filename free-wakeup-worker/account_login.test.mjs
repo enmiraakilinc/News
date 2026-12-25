@@ -10,6 +10,7 @@ function fixture({limited=false,authenticated=true,missing=false}={}) {
   const fetch=async(url,options)=>{
     calls.push({url,options});
     if(url.includes('accounts:lookup'))return Response.json({users:[{localId:'anon-user'}]},{status:authenticated?200:401});
+    if(url.includes('/bannedAccounts/'))return new Response('',{status:404});
     return Response.json({fields:{email:{stringValue:'a'.repeat(32)+'@accounts.neural.invalid'},owner:{stringValue:'private-owner'}}},{status:missing?404:200});
   };
   return {env,calls,deps:{fetch,token:async()=>'server-token'}};

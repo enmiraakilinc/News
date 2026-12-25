@@ -16,6 +16,34 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Konum, canli konum, + menusu, indirme izni (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Konum alma duzeltildi; Google Haritalar'da acilir; canli konum.
+- [x] Canli konum arka planda da guncellenir (Android konum on plan servisi; bildirim yazisi ayarlanabilir).
+- [ ] Play'e cikilacaksa: on plan servisi (konum) beyani.
+- [x] Sesli mesaj ve konum + menusunde; gonderen indirme iznini sonradan degistirir.
+- [ ] Test: flutter analyze/test, server npm test, rules; telefonda konum denemesi.
+- [ ] Onayla: once sunucu (`sql/024_live_location.sql` + write_policy) ve firestore.rules, sonra APK.
+
+### Yonetim: sureli/kalici ban, fotograf gizleme, gruplar, Yetkilendir (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] 1 saat / 24 saat / 7 gun / kalici ban; asil yonetici banini gorevli degistiremez.
+- [x] Fotograf gizleme, grup timeout ve gruptan cikarma, 6 yetki, kisi ayrintisinda Yetkilendir.
+- [x] Sikayet sebepleri genisletildi; sikayette son 80 mesaj (500 karakter) goruluyor.
+- [ ] Test: sunucu, worker, rules, Flutter testleri + analyze; sql/023 bir deneme veritabaninda.
+- [ ] Onayla: ONCE `server/sql/023_moderation.sql`, sonra sunucu + panel + Worker + rules, en son APK.
+- [ ] Karar: giris kayitlari sekmesi (Girisler) eklenmedi.
+
+### Ban: hesap acik, sebep gorunur, gizli alan kapali (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Hesap kapatilmaz; engel sunucu, firestore.rules ve Worker'da uygulanir. Kisi yalnizca
+  kendi kaydini (`GET /account/ban`) ve hesap silmeyi kullanir.
+- [ ] Test: sunucu, worker, rules, Flutter testleri + analyze.
+- [ ] Onayla: once sunucu + Worker + firestore.rules deploy, sonra yeni APK.
+
+### Ban sebebi ve yonetici erisimi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Worker depolama ucu yalnizca `NEURAL_ADMIN_UID` hesabina acik; degisken yoksa kapali.
+- [ ] Test: sunucu, worker ve Flutter testleri + analyze.
+- [ ] Onayla: Worker ayarina `NEURAL_ADMIN_UID`, sunucu + panel + Worker deploy, yeni APK.
+- [ ] Karar: web paneli sifreyle korunuyor, UID denetimi yok.
+
 ### Play kopyasindan tasinan ozellikler (25 Aralik 2026) - kodda (Flutter 333/333, sunucu 98/98, worker 19/19)
 - [x] Sureli gecici sifre (000000 kalkti), hesap silme, sikayet/ban (panel dahil), yonetici ayrimi,
   sunucudan haber, TURN kodu. Paket adi, uygulama ici guncelleme ve izinler degismedi.
@@ -37,6 +65,8 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 - [x] 26 Aralik: Oracle sunucusu yayinlandi (onayli). health 200, news 103, nginx ayari depoyla esitlendi.
   Panel, worker, firestore.rules ve APK gitmedi. Telefonda deneme bekliyor.
 - [x] 26 Aralik: 1.18.11+2142 APK derlendi (artifacts/releases/1.18.11, imza dogrulandi). Yayinlanmadi, telefonda deneme bekliyor.
+- [x] 26 Aralik: 1.18.11+2142 herkese yayinlandi (commit edc9399, GitHub release, sunucu, guncelleme
+  bildirimi). Telefonda deneme bekliyor. Not: enmiraakilinc/News deposu HERKESE ACIK.
 - [x] PIN tuzlu ozet olarak saklaniyor, allowBackup=false (Flutter 334/334). Sifre sifirlama siniri
   zaten X-Real-IP kullaniyor.
 - [ ] General Mobile: mesaj bildirimi ayari, izin, pil kisitlamasi kontrolu. Huawei (GMS yok): HMS gerekir.
@@ -698,3 +728,5 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
   disk sifrelemesi ayri is parcaciginda.
 - [x] Kotlin derlemesi (yeni `app/network` kanali) basarili; sunucu testleri 71/71.
 - [x] Bekleme surelerinin aciklamasi kullaniciya raporlandi.
+
+- [x] 26.12: Sunucu yayinlandi (kod + 001-024 SQL). Yedek: pre-deploy-20261225T224251Z. Panel, Worker, firestore.rules, APK, commit bekliyor.

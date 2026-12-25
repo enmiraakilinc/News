@@ -139,14 +139,16 @@ export async function purgeAccount(pool, firestore, auth, uid) {
 
 
 // --- Engelleme (ban) ---
-// Engellenen hesap: sunucu API'si istekleri reddeder (authenticateActive), Firebase
-// hesabi devre disi birakilir ve acik oturumlarin yenileme anahtarlari iptal edilir.
-// Hesap ve verileri silinmez; engel kaldirilinca hesap eskisi gibi kullanilir.
+// Engellenen hesap kapatilmaz, oturumu acik kalir. Engeli sunucu uygular
+// (authenticateActive); Firestore'a dogrudan giden yollar bannedAccounts/{uid}
+// belgesine bakar (firestore.rules, free-wakeup-worker). Kisi yalnizca kendi
+// engel kaydini okuyabilir ve hesabini silebilir.
 const UID_PATTERN=/^[A-Za-z0-9_-]{1,128}$/;
 let banSchema=null;
 export function ensureBanSchema(pool){
  banSchema??=pool.query(`CREATE TABLE IF NOT EXISTS neural.banned_accounts(
-  uid text PRIMARY KEY,reason text NOT NULL DEFAULT '',banned_at timestamptz NOT NULL DEFAULT now())`)
+  uid text PRIMARY KEY,reason text NOT NULL DEFAULT '',banned_at timestamptz NOT NULL DEFAULT now(),
+  until timestamptz,banned_by text)`)
   .catch(error=>{banSchema=null;throw error;});
  return banSchema;
 }
@@ -156,42 +158,70 @@ export function resetBanSchemaForTest(){banSchema=null;}
 export async function accountAccess(pool,uid){
  await ensureBanSchema(pool);
  const result=await pool.query(`SELECT EXISTS(SELECT 1 FROM neural.deleted_accounts WHERE uid=$1) AS deleted,
-  EXISTS(SELECT 1 FROM neural.banned_accounts WHERE uid=$1) AS banned`,[uid]);
- return {deleted:result.rows[0]?.deleted===true,banned:result.rows[0]?.banned===true};
+  EXISTS(SELECT 1 FROM neural.banned_accounts WHERE uid=$1 AND (until IS NULL OR until>now())) AS banned`,[uid]);
+ const row=result.rows[0];
+ return {deleted:row?.deleted===true,banned:row?.banned===true};
 }
 
 export async function listBans(pool){
  await ensureBanSchema(pool);
- const result=await pool.query(`SELECT b.uid,b.reason,b.banned_at,a.username,a.display_name,a.email
+ const result=await pool.query(`SELECT b.uid,b.reason,b.banned_at,b.until,b.banned_by,a.username,a.display_name,a.email
   FROM neural.banned_accounts b
   LEFT JOIN LATERAL (SELECT * FROM neural.admin_list_accounts() x WHERE x.uid=b.uid LIMIT 1) a ON true
+  WHERE b.until IS NULL OR b.until>now()
   ORDER BY b.banned_at DESC LIMIT 500`);
  return {rows:result.rows.map(row=>({
-  uid:row.uid,reason:row.reason,bannedAt:row.banned_at,
+  uid:row.uid,reason:row.reason,bannedAt:row.banned_at,until:row.until??null,bannedBy:row.banned_by??null,
   username:row.username,displayName:row.display_name,email:row.email,
  }))};
 }
 
-export async function banAccount(pool,auth,uid,reason,adminUid){
+/** Kisinin kendi engel kaydi. uid istekten degil, dogrulanmis oturumdan gelir. */
+export async function banRecord(pool,uid){
+ await ensureBanSchema(pool);
+ const result=await pool.query('SELECT reason,until FROM neural.banned_accounts WHERE uid=$1 AND (until IS NULL OR until>now())',[uid]);
+ const row=result.rows[0];
+ return row?{banned:true,reason:row.reason,until:row.until??null}:{banned:false,reason:'',until:null};
+}
+
+/** Görevli, asıl yöneticinin süren banını değiştiremez ve kaldıramaz. */
+async function assertNotFounderBan(pool,uid,founderUid){
+ const result=await pool.query('SELECT banned_by FROM neural.banned_accounts WHERE uid=$1 AND (until IS NULL OR until>now())',[uid]);
+ const row=result.rows[0];
+ if(row&&(!row.banned_by||row.banned_by===founderUid))
+  throw new ApiError(403,'permission-denied','Bu engeli yalnızca asıl yönetici değiştirebilir.');
+}
+
+export const BAN_HOURS=[1,24,168];
+
+/** hours verilmezse ban kalıcıdır. staff verilirse işlemi yapan görevlidir. */
+export async function banAccount(pool,firestore,uid,reason,adminUid,{hours=null,staff=null}={}){
  if(typeof uid!=='string'||!UID_PATTERN.test(uid))throw new ApiError(400,'invalid-argument','Geçersiz hesap UID.');
  if(adminUid&&uid===adminUid)throw new ApiError(400,'invalid-argument','Yönetici hesabı engellenemez.');
  const text=typeof reason==='string'?reason.trim():'';
  if(text.length>200)throw new ApiError(400,'invalid-argument','Engelleme sebebi en fazla 200 karakter olabilir.');
+ if(hours!==null&&!BAN_HOURS.includes(hours))throw new ApiError(400,'invalid-argument','Askı süresi geçersiz.');
  await ensureBanSchema(pool);
- await pool.query(`INSERT INTO neural.banned_accounts(uid,reason) VALUES($1,$2)
-  ON CONFLICT(uid) DO UPDATE SET reason=EXCLUDED.reason`,[uid,text]);
- try {
-  await auth.updateUser(uid,{disabled:true});
-  await auth.revokeRefreshTokens(uid);
- } catch (error) { if (error?.code !== 'auth/user-not-found') throw error; }
+ if(staff)await assertNotFounderBan(pool,uid,adminUid);
+ const until=hours===null?null:new Date(Date.now()+hours*3600000);
+ await pool.query(`INSERT INTO neural.banned_accounts(uid,reason,until,banned_by) VALUES($1,$2,$3,$4)
+  ON CONFLICT(uid) DO UPDATE SET reason=EXCLUDED.reason,until=EXCLUDED.until,banned_by=EXCLUDED.banned_by,banned_at=now()`,
+  [uid,text,until,staff??adminUid??null]);
+ // Yazilamazsa hata doner; sunucu engeli yine gecerlidir, islem yeniden denenir.
+ await firestore.doc('bannedAccounts/'+uid).set({bannedAt:new Date(),until});
  return {banned:true};
 }
 
-export async function unbanAccount(pool,auth,uid){
+export async function unbanAccount(pool,auth,firestore,uid,{founderUid=null}={}){
  if(typeof uid!=='string'||!UID_PATTERN.test(uid))throw new ApiError(400,'invalid-argument','Geçersiz hesap UID.');
  await ensureBanSchema(pool);
+ // founderUid yalnızca işlemi görevli yapıyorsa verilir.
+ if(founderUid)await assertNotFounderBan(pool,uid,founderUid);
+ // Once Firestore isareti: hata olursa hesap listede kalir ve yeniden denenebilir.
+ await firestore.doc('bannedAccounts/'+uid).delete();
  const result=await pool.query('DELETE FROM neural.banned_accounts WHERE uid=$1',[uid]);
  if(!result.rowCount)throw new ApiError(404,'not-found','Bu hesap engelli listesinde yok.');
+ // Eski surumde devre disi birakilan hesaplar yeniden acilir.
  try { await auth.updateUser(uid,{disabled:false}); }
  catch (error) { if (error?.code !== 'auth/user-not-found') throw error; }
  return {unbanned:true};
@@ -223,7 +253,7 @@ export async function reportAbuse(pool,store,auth,body){
 /** uid verilirse yalnızca o hesabın şikâyet edildiği kayıtlar döner. */
 export async function listReports(pool,uid=null){
  if(uid!==null&&!UID_PATTERN.test(uid))throw new ApiError(400,'invalid-argument','Geçersiz hesap UID.');
- const result=await pool.query(`SELECT id,reporter,members,reason,reported_at,closed_at,messages FROM neural.abuse_reports
+ const result=await pool.query(`SELECT id,reporter,chat_id,members,reason,reported_at,closed_at,messages FROM neural.abuse_reports
   WHERE reported_at>now()-interval '90 days'
    AND ($1::text IS NULL OR ($1=ANY(string_to_array(members,',')) AND reporter<>$1))
   ORDER BY (closed_at IS NULL) DESC,reported_at DESC LIMIT 200`,[uid]);
@@ -235,7 +265,7 @@ export async function listReports(pool,uid=null){
  }
  const person=id=>({uid:id,name:names.get(id)??id});
  return {rows:result.rows.map(row=>({
-  id:row.id,reason:row.reason,reportedAt:row.reported_at,closedAt:row.closed_at,
+  id:row.id,chatId:row.chat_id,reason:row.reason,reportedAt:row.reported_at,closedAt:row.closed_at,
   reporter:person(row.reporter),
   targets:row.members.split(',').filter(id=>id&&id!==row.reporter).map(person),
   messages:row.messages.map(m=>({...person(m.sender),text:m.text,sentAt:m.sentAt})),

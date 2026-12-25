@@ -328,6 +328,34 @@ Future<void> _offerRollback() async {
   });
 }
 
+/// Hesap kapatıldıysa yalnızca bunu söyler; sebep istemciye hiç gelmez.
+Future<void> _showAccountClosed() async {
+  try {
+    await FirebaseAuth.instance.currentUser?.reload();
+    return;
+  } on FirebaseAuthException catch (e) {
+    if (e.code != 'user-disabled') return;
+  } catch (_) {
+    return;
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hesabın kapatıldı'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tamam'),
+          ),
+        ],
+      ),
+    );
+  });
+}
+
 /// Firebase, izinler ve arka plan görevi — UI açıldıktan sonra, bloklamadan.
 Future<void> initializeBackground(void Function() dispatcher) async {
   try {
@@ -346,6 +374,7 @@ Future<void> initializeBackground(void Function() dispatcher) async {
     await checkIncomingContent();
     unawaited(_offerRollback());
   } catch (_) {}
+  unawaited(_showAccountClosed());
 
   try {
     await Workmanager().initialize(dispatcher);

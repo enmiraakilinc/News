@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/notifications/incoming_call_settings.dart';
 import '../storage/storage_monitor.dart';
 import '../account/admin_only.dart';
+import 'admin_screen.dart';
 import '../../core/security/feature_access.dart';
 import 'exit_reasons.dart';
 
@@ -31,6 +32,7 @@ class AppSettingsScreen extends StatelessWidget {
         ?extra,
         const Divider(height: 24),
         const SettingsHeader('Uygulama'),
+        const StaffOnlyAdminEntry(),
         const AdminOnly(child: StorageStatusCard()),
         const UpdateCheckTile(),
         ListTile(
@@ -125,7 +127,7 @@ class _AppPermissionsScreenState extends State<AppPermissionsScreen>
           (
             'location',
             'Konum',
-            'Yalnızca sen paylaşınca; arka planda takip yapılmaz.',
+            'Yalnızca sen paylaşınca; canlı paylaşım arka planda da sürer.',
           ),
         ])
           ListTile(

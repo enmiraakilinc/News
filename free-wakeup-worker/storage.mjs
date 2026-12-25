@@ -25,7 +25,10 @@ export async function storageStatus(request, env, deps) {
   try {
     const login = await deps.fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(env.FIREBASE_API_KEY)}`,
       {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({idToken:auth.slice(7)})});
-    if (!login.ok || !(await login.json()).users?.[0]?.localId) return Response.json({message:'Yeniden giriş yapmalısın.'},{status:401});
+    const uid = login.ok ? (await login.json()).users?.[0]?.localId : null;
+    if (!uid) return Response.json({message:'Yeniden giriş yapmalısın.'},{status:401});
+    // Yalnızca asıl yönetici. NEURAL_ADMIN_UID tanımlı değilse uç kimseye açılmaz.
+    if (!env.NEURAL_ADMIN_UID || uid !== env.NEURAL_ADMIN_UID) return Response.json({message:'Depolamayı yalnızca yönetici görebilir.'},{status:403});
     const object = env.WAKE_RATE.get(env.WAKE_RATE.idFromName('storage-reports'));
     const claim = await object.fetch(new Request('https://internal/storage/reserve', {method:'POST'}));
     if (claim.ok) {

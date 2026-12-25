@@ -21,7 +21,7 @@ export function loginEmailKey(value){
  return text;
 }
 export class Services {
- constructor(pool,{push=deliverPush}={}){this.store=new ServiceStore(pool);this.push=push;this.deadTokens=new Set();}
+ constructor(pool,{push=deliverPush,isBanned=async()=>false}={}){this.store=new ServiceStore(pool);this.push=push;this.isBanned=isBanned;this.deadTokens=new Set();}
  async account(body,auth,ip){
   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
   const login=typeof body.login==='string'?body.login.trim():'';
@@ -45,6 +45,12 @@ export class Services {
   if(!/^[a-f0-9]{32}@accounts\.neural\.invalid$/.test(email??''))throw new ApiError(404,'not-found','Hesap kodu veya şifre yanlış.');
   return {email};
  }
+ // İki taraftan biri diğerini engellediyse arama ve uyandırma iletilmez (sql/022).
+ async blocked(a,b){
+  const blocks=async(owner,other)=>(await this.store.get('chatAccounts/'+owner+'/personalConfig/blocked'))
+   ?.peers?.arrayValue?.values?.some(v=>v.stringValue===other)===true;
+  return await blocks(a,b)||await blocks(b,a);
+ }
  async call(body,auth){
   if(!/^[A-Za-z0-9]{20}$/.test(body.id??'')||!['ring','end'].includes(body.action))throw new ApiError(400,'invalid-argument','Geçersiz arama.');
   const call=await this.store.get('voiceCalls/'+body.id),caller=str(call,'caller'),callee=str(call,'callee');
@@ -54,6 +60,8 @@ export class Services {
   if(ringing&&(auth.uid!==caller||str(call,'state')!=='ringing'||!Number.isFinite(age)||age < -5000||age>60000)||!ringing&&str(call,'state')!=='ended')throw new ApiError(409,'failed-precondition','Arama sona ermiş.');
   if(!await this.store.reserve('call:'+body.id+':'+body.action+':'+auth.uid,3,60000))throw new ApiError(429,'resource-exhausted','Arama isteği zaten iletildi.');
   const recipient=ringing?callee:(auth.uid===caller?callee:caller);
+  if(await this.isBanned(auth.uid)||await this.isBanned(recipient))throw new ApiError(403,'permission-denied','Bu kişiyle işlem yapılamaz.');
+  if(ringing&&await this.blocked(caller,callee))throw new ApiError(403,'permission-denied','Bu kişiyle işlem yapılamaz.');
   const devices=await this.store.list('chatAccounts/'+recipient+'/callDevices');
   const sourceKey=str(call,'sourceType')+'/'+str(call,'sourceId');
   const createdAt=Date.parse(call?.createdAt?.timestampValue);
@@ -99,6 +107,7 @@ export class Services {
     }));
     let registered=0;
     for(const {recipientUid,devices} of recipientDevices){
+     if(await this.isBanned(recipientUid))continue;
      // En yeni kayitlar once denenir; FCM'in "kayitli degil" dedigi eski
      // token'lar bu surec boyunca bir daha denenmez.
      const fresh=devices.filter(d=>str(d,'token')&&!this.deadTokens.has(str(d,'token')))
@@ -137,6 +146,8 @@ export class Services {
   await requirePair(this.store,sourceKey,uid,recipientUid);
   const key=uid+':'+recipientUid;
   if(path==='/nudge/cancel'){await this.store.cancel(key);return {message:'Zamanlanmış uyandırma iptal edildi.'};}
+  // Zamanlanmis ve eski istemci uyandirmalari da buradan gecer.
+  if(await this.isBanned(uid)||await this.isBanned(recipientUid)||await this.blocked(uid,recipientUid))throw new ApiError(403,'permission-denied','Bu kişiyle işlem yapılamaz.');
   const permissions=(await this.store.list('chatAccounts/'+recipientUid+'/wakePermissions')).filter(p=>bool(p,'enabled')&&str(p,'sourceKey')===sourceKey&&/^[a-f0-9]{32}$/.test(str(p,'deviceId')??''));
   if(!permissions.length)throw new ApiError(403,'permission-denied','Bu kişi bu sohbetten uyandırılmayı açmamış.');
   if(path==='/nudge/schedule'){

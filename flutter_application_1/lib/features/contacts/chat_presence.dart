@@ -601,7 +601,15 @@ class _BlinkingTypingLabelState extends State<_BlinkingTypingLabel>
 class LastSeenSwitch extends StatefulWidget {
   final String source;
   final String? peer;
-  const LastSeenSwitch({super.key, required this.source, this.peer});
+
+  /// Verilirse anahtar tek sohbet yerine bu kişilerin hepsine uygulanır.
+  final Future<List<String>> Function()? loadPeers;
+  const LastSeenSwitch({
+    super.key,
+    required this.source,
+    this.peer,
+    this.loadPeers,
+  });
   @override
   State<LastSeenSwitch> createState() => _LastSeenSwitchState();
 }
@@ -617,7 +625,9 @@ class _LastSeenSwitchState extends State<LastSeenSwitch> {
 
   Future<void> _load() async {
     try {
-      final peers = await ChatPresence.peersFor(widget.source, widget.peer);
+      final peers = widget.loadPeers != null
+          ? await widget.loadPeers!()
+          : await ChatPresence.peersFor(widget.source, widget.peer);
       final allowed = await ChatPresence.sharedPeers();
       if (mounted) {
         setState(() {
@@ -634,7 +644,11 @@ class _LastSeenSwitchState extends State<LastSeenSwitch> {
   @override
   Widget build(BuildContext context) => SwitchListTile(
     title: const Text('Son görülmemi paylaş'),
-    subtitle: const Text('Bu kişiyle paylaşılır. Kapalıyken bu kişi göremez.'),
+    subtitle: Text(
+      widget.loadPeers == null
+          ? 'Bu kişiyle paylaşılır. Kapalıyken bu kişi göremez.'
+          : 'Birebir sohbet ettiğin herkes için açar veya kapatır.',
+    ),
     value: _enabled,
     onChanged: _busy || _peers.isEmpty
         ? null

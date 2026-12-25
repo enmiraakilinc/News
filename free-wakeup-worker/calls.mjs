@@ -1,4 +1,5 @@
 // Eski hatırlatma isteğini VPS adresine iletir.
+import {isBanned} from './banned.mjs';
 export async function notifyCall(request, env, {fetch: fetcher, token}) {
   const reply=(status,message)=>Response.json({message},{status});
   const auth=request.headers.get('Authorization')??'';
@@ -12,6 +13,7 @@ export async function notifyCall(request, env, {fetch: fetcher, token}) {
     if(!login.ok)return reply(401,'Yeniden giriş yapmalısın.');
     const uid=(await login.json()).users?.[0]?.localId;
     const access=await token();
+    if(uid&&await isBanned(fetcher,env,access,uid))return reply(403,'Bu aramaya erişemezsin.');
     const base=`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
     const api=(url,options={})=>fetcher(url,{...options,headers:{Authorization:`Bearer ${access}`,'Content-Type':'application/json'}});
     const response=await api(`${base}/voiceCalls/${body.id}`);

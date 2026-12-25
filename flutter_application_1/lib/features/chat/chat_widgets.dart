@@ -2,6 +2,7 @@
 import '../media/media_expiry_dialog.dart';
 import '../media/media_expiry_scope.dart';
 import 'conversation_style.dart';
+import '../../core/theme/chat_theme.dart';
 import 'delivery_status.dart';
 import '../media/chat_media.dart';
 import 'message_selection.dart';
@@ -75,7 +76,12 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final colors = ConversationColors(scheme);
+    final style = Theme.of(context).extension<BubbleStyle>();
+    final colors = ConversationColors(scheme, style?.received);
+    final radius = style?.radius ?? ThemeDetails.defaultRadius;
+    final round = Radius.circular(radius);
+    final tail = Radius.circular(radius < 4 ? radius : 4);
+    final fontScale = style?.fontScale;
     final foreground = scheduled
         ? scheme.onTertiaryContainer
         : mine
@@ -91,6 +97,9 @@ class MessageBubble extends StatelessWidget {
         !text.startsWith(mediaPrefix);
     final messageKey = messageId ?? starMessageId ?? 'time_$copyOrder';
     final canExtend = mine && text.startsWith(mediaPrefix);
+    final canChangeDownload =
+        canExtend &&
+        (text.contains('"kind":"photo"') || text.contains('"kind":"video"'));
     final canSelect = canCopy && starMessageId != null && selection != null;
     final selecting = selection?.ids.isNotEmpty == true;
     final selected = selection?.ids.contains(starMessageId) == true;
@@ -135,10 +144,10 @@ class MessageBubble extends StatelessWidget {
                 ? colors.sent
                 : colors.received,
             borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(18),
-              topRight: const Radius.circular(18),
-              bottomLeft: Radius.circular(mine ? 18 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 18),
+              topLeft: round,
+              topRight: round,
+              bottomLeft: mine ? round : tail,
+              bottomRight: mine ? tail : round,
             ),
             boxShadow: const [
               BoxShadow(
@@ -149,7 +158,7 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(radius),
             onTap: selecting ? (canSelect ? toggleSelection : null) : onTap,
             onLongPress:
                 onReply == null &&
@@ -176,6 +185,12 @@ class MessageBubble extends StatelessWidget {
                             'expiry',
                             'Erişim süresini uzat',
                             Icons.more_time,
+                          ),
+                        if (canChangeDownload)
+                          const ConversationAction(
+                            'download-permission',
+                            'İndirme iznini değiştir',
+                            Icons.file_download_outlined,
                           ),
                         if (canSelect)
                           const ConversationAction(
@@ -242,6 +257,8 @@ class MessageBubble extends StatelessWidget {
                     switch (action) {
                       case 'expiry':
                         await extendChatAttachment(context, text);
+                      case 'download-permission':
+                        await changeChatDownloadable(context, text);
                       case 'select':
                         toggleSelection();
                       case 'info':
@@ -272,7 +289,17 @@ class MessageBubble extends StatelessWidget {
                         onReport?.call();
                     }
                   },
-            child: Padding(
+            child: MediaQuery(
+              data: fontScale == null
+                  ? MediaQuery.of(context)
+                  : MediaQuery.of(context).copyWith(
+                      textScaler: TextScaler.linear(
+                        MediaQuery.textScalerOf(context).scale(14) /
+                            14 *
+                            fontScale,
+                      ),
+                    ),
+              child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -368,6 +395,7 @@ class MessageBubble extends StatelessWidget {
                   _statusLine(foreground, colors.read),
                 ],
               ),
+            ),
             ),
           ),
         ),
@@ -883,26 +911,8 @@ class _ChatComposerState extends State<ChatComposer>
 
   Future<void> _selectMedia(String kind) async {
     _hideComposerKeyboard();
-    if (kind == 'downloadable') {
-      setState(() => _downloadable = !_downloadable);
-      _focus.canRequestFocus = true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _downloadable
-                ? 'Fotoğraf ve videolar indirilebilir gidecek; her indirme isteği sana sorulur.'
-                : 'Fotoğraf ve videolar indirilemez gidecek; karşı taraf yalnızca izleyebilir.',
-          ),
-        ),
-      );
-      return;
-    }
     try {
-      if (kind == 'voice') {
-        await _voiceMessage();
-      } else if (kind == 'location') {
-        await _shareLocation();
-      } else if ((kind == 'galleryPhoto' || kind == 'galleryVideo') &&
+      if((kind == 'galleryPhoto' || kind == 'galleryVideo') &&
           widget.pickMedia == null) {
         await _galleryBatch(kind == 'galleryVideo');
       } else {
@@ -1167,7 +1177,16 @@ class _ChatComposerState extends State<ChatComposer>
                   icon: const Icon(Icons.add),
                   onSelected: (value) {
                     _focus.canRequestFocus = true;
-                    value == 'file' ? _attach() : _schedule();
+                    switch (value) {
+                      case 'file':
+                        _attach();
+                      case 'voice':
+                        _voiceMessage();
+                      case 'location':
+                        _shareLocation();
+                      default:
+                        _schedule();
+                    }
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(
@@ -1177,7 +1196,22 @@ class _ChatComposerState extends State<ChatComposer>
                         label: 'Dosya gönder',
                       ),
                     ),
-                    if (widget.coupleId != null)
+                    if (widget.onShareLocation != null)
+                      const PopupMenuItem(
+                        value: 'location',
+                        child: ConversationMenuLabel(
+                          icon: Icons.location_on_outlined,
+                          label: 'Konum paylaş',
+                        ),
+                      ),
+                    const PopupMenuItem(
+                      value: 'voice',
+                      child: ConversationMenuLabel(
+                        icon: Icons.mic_none_rounded,
+                        label: 'Sesli mesaj kaydet',
+                      ),
+                    ),
+                    if(widget.coupleId != null)
                       const PopupMenuItem(
                         value: 'later',
                         child: ConversationMenuLabel(
@@ -1223,23 +1257,10 @@ class _ChatComposerState extends State<ChatComposer>
                   onOpened: _hideComposerKeyboard,
                   onCanceled: () => _focus.canRequestFocus = true,
                   enabled: !_sending,
-                  tooltip: 'Fotoğraf, video veya konum',
+                  tooltip: 'Fotoğraf veya video',
                   icon: const Icon(Icons.camera_alt_outlined),
                   onSelected: _selectMedia,
                   itemBuilder: (_) => [
-                    CheckedPopupMenuItem(
-                      value: 'downloadable',
-                      checked: _downloadable,
-                      child: const Text('İndirilebilir'),
-                    ),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(
-                      value: 'voice',
-                      child: ConversationMenuLabel(
-                        icon: Icons.mic_none_rounded,
-                        label: 'Sesli mesaj kaydet',
-                      ),
-                    ),
                     const PopupMenuItem(
                       value: 'photo',
                       child: ConversationMenuLabel(
@@ -1268,14 +1289,6 @@ class _ChatComposerState extends State<ChatComposer>
                         label: 'Galeriden video seç',
                       ),
                     ),
-                    if (widget.onShareLocation != null)
-                      const PopupMenuItem(
-                        value: 'location',
-                        child: ConversationMenuLabel(
-                          icon: Icons.location_on_outlined,
-                          label: 'Konum paylaş · 1 saat',
-                        ),
-                      ),
                   ],
                 ),
                 const SizedBox(width: 2),

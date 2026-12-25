@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../chat/chat_service.dart';
 import '../contacts/contact_names.dart';
+import '../location/location_share.dart';
 import '../pair/couple_service.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -206,6 +207,17 @@ class ChatAccount {
     return name is String ? name : null;
   }
 
+  static Future<String?> savedEmail() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || currentCode == null) return null;
+    final doc = await FirebaseFirestore.instance
+        .doc('accountLoginEmails/${user.uid}')
+        .get()
+        .timeout(const Duration(seconds: 8));
+    final email = doc.data()?['email'];
+    return email is String ? email : null;
+  }
+
   /// Mevcut kimliğe kullanıcı adı bağlar. Şifre ve eski kod aynı kalır.
   static Future<String> claimUsername(String name) async {
     final key = usernameKey(name);
@@ -332,6 +344,7 @@ class ChatAccount {
       password: password,
     );
     if (result.user?.uid != previous) {
+      await LocationShares.shutdown();
       // Cihazdaki gizli kelime eşleşmesi korunur; yeni hesap gizli kelime
       // kanıtıyla bağa arka planda otomatik katılır.
       await (await SharedPreferences.getInstance()).setString(
@@ -355,6 +368,8 @@ class ChatAccount {
 
   /// Ends the authenticated account session without deleting account data.
   static Future<void> signOut() async {
+    // Oturum açıkken çağrılır ki paylaşım sunucudan da silinebilsin.
+    await LocationShares.shutdown();
     await FirebaseAuth.instance.signOut();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('my_uid');
@@ -494,7 +509,7 @@ class ChatAccount {
           'Bağlantı kurulamadı. İnternetini kontrol et.',
         'operation-not-allowed' => 'Şifreli giriş henüz sunucuda etkin değil.',
         'weak-password' => 'Daha güçlü bir şifre belirle.',
-        'user-disabled' => 'Bu hesap durdurulmuş.',
+        'user-disabled' => 'Hesabın kapatıldı',
         'invalid-email' => 'Hesap kodu veya şifre yanlış.',
         _ => userError(error),
       };

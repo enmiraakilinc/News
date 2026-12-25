@@ -147,6 +147,9 @@ export async function commit(pool,body,auth){
   }catch(e){
    await db.query('ROLLBACK');
    if(['40001','40P01'].includes(e.code)&&attempt<3)continue;
+   // sql/021: uzun sureli ders dosyasi kurallari.
+   if(e.code==='NH001')throw new ApiError(413,'resource-exhausted','Uzun süreli saklama alanı doldu.');
+   if(e.code==='NH002')throw new ApiError(403,'permission-denied','Bu dosyanın saklama süresi devam ediyor.');
    throw e;
   }finally{db.release();}
  }

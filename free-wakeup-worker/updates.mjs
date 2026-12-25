@@ -1,5 +1,6 @@
 // Eski hatırlatma isteğini VPS adresine iletir.
 import {streamReleaseAsset} from './release_asset.mjs';
+import {isBanned} from './banned.mjs';
 const json = (status, message) => Response.json({message}, {status, headers:{'Cache-Control':'no-store'}});
 // Access is granted by the administrator, never by client-writable profiles.
 export async function privateUpdates(request, env, {fetch:fetcher=fetch, token}={}) {
@@ -17,6 +18,7 @@ export async function privateUpdates(request, env, {fetch:fetcher=fetch, token}=
     const uid = user?.localId;
     if (!uid || user.disabled || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return json(401,'Yeniden giriş yapmalısın.');
     const admin = await token();
+    if (await isBanned(fetcher, env, admin, uid)) return json(401,'Hesabın engellendi.');
     const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
     const get = key => fetcher(`${base}/${key}`, {headers:{Authorization:`Bearer ${admin}`}});
     const access = await get(`updateAccess/${uid}`);

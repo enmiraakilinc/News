@@ -1,12 +1,16 @@
 // Şikâyet penceresi ve ardından engelleme önerisi.
 import 'package:flutter/material.dart';
 
+import '../account/blocked.dart';
 import '../account/chat_account.dart';
 
 const reportReasons = [
-  'Taciz veya hakaret',
-  'İstenmeyen mesaj',
-  'Uygunsuz içerik',
+  'Spam',
+  'Taciz / hakaret',
+  'Nefret söylemi',
+  'Cinsel içerik',
+  'Yasa dışı içerik',
+  'Uygunsuz profil fotoğrafı',
   'Diğer',
 ];
 
@@ -90,7 +94,7 @@ Future<bool> reportChat(
       title: const Text('Bu kişi engellensin mi?'),
       content: const Text(
         'Engellersen kişi her iki taraftan da silinir. Yeniden konuşmak için '
-        'yeni bir davet kodu gerekir.',
+        'engeli profilinden kaldırman ve yeni bir davet kodu gerekir.',
       ),
       actions: [
         TextButton(
@@ -104,5 +108,14 @@ Future<bool> reportChat(
       ],
     ),
   );
-  return block == true;
+  if (block != true) return false;
+  try {
+    await BlockList.blockChat(chatId);
+  } catch (_) {
+    // Liste yazılamasa da kişi silinir; kullanıcı bunu bilmeli.
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Kişi engel listesine eklenemedi.')),
+    );
+  }
+  return true;
 }

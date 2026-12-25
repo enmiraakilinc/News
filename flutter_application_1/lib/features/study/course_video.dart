@@ -11,10 +11,23 @@ import '../media/audio_file_types.dart';
 const courseVideoLifetime = Duration(days: 7);
 
 /// Video ve ses 1 hafta saklanir. Belgeler kisisel derslerde kalicidir;
-/// ortak derslerde sunucu dosya parcalarini 1 hafta tuttugu icin onlar da 1 hafta.
+/// ortak derslerde yuklerken secilen sure (1 hafta, 1 ay, suresiz) gecerlidir.
 bool courseVideoExpired(LessonNote note, {bool shared = true}) =>
     !(note.kind == 'document' && !shared) &&
-    !note.created.add(courseVideoLifetime).isAfter(DateTime.now());
+    note.keepDays != 0 &&
+    !note.created
+        .add(
+          note.keepDays == 30
+              ? const Duration(days: 30)
+              : courseVideoLifetime,
+        )
+        .isAfter(DateTime.now());
+
+String courseKeepLabel(int keepDays) => switch (keepDays) {
+  0 => 'süresiz saklanır',
+  30 => '1 ay saklanır',
+  _ => '1 hafta saklanır',
+};
 
 class CourseVideo {
   static int _limit(String kind) =>
@@ -54,6 +67,7 @@ class CourseVideo {
     String kind = 'video',
     String extension = 'mp4',
     String? fileName,
+    int keepDays = 7,
   }) async {
     final size = await source.length();
     if (!courseFileKinds.contains(kind)) {
@@ -88,6 +102,7 @@ class CourseVideo {
           _ => 'Video yükleniyor…',
         },
         created: DateTime.now(),
+        keepDays: keepDays,
       ),
     );
     final input = await File(source.path).open();
@@ -112,6 +127,7 @@ class CourseVideo {
       }
       return count;
     } catch (_) {
+      await markCourseEntryDeleting(_entry(shared, folder, id));
       final rows = await _entry(shared, folder, id).collection('chunks').get();
       for (final row in rows.docs) {
         await row.reference.delete();
@@ -136,8 +152,11 @@ class CourseVideo {
       );
       if (await file.exists()) await file.delete();
     } else {
+      await markCourseEntryDeleting(
+        _entry(repo as SharedCourseRepository, folder, note.id),
+      );
       final rows = await _entry(
-        repo as SharedCourseRepository,
+        repo,
         folder,
         note.id,
       ).collection('chunks').get();
@@ -154,7 +173,7 @@ class CourseVideo {
     File destination,
   ) async {
     if (courseVideoExpired(note, shared: repo.shared)) {
-      throw Exception('Dosyanın bir haftalık erişim süresi doldu.');
+      throw Exception('Dosyanın erişim süresi doldu.');
     }
     if (repo is LocalCourseRepository) {
       final file = await localFile(

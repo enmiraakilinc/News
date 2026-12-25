@@ -135,6 +135,25 @@ const kNotifNews = ContentNotif(
   defaultText: 'Yeni haberler eklendi.',
 );
 
+/// Canlı konum sürerken duran bildirimin gerçek ve gizleme yazısı. Hangisinin
+/// çıkacağını "Bildirimlerde gizle" ayarı belirler.
+const kNotifLiveLocation = ContentNotif(
+  collection: 'live_location',
+  id: 1850,
+  seenKey: 'seen_live_location',
+  templateKey: 'tmpl_live_location',
+  label: 'Konum paylaşımı',
+  defaultText: 'Haberler güncel tutuluyor.',
+);
+const kNotifLiveLocationDisguised = ContentNotif(
+  collection: 'live_location',
+  id: 1850,
+  seenKey: 'seen_live_location',
+  templateKey: 'tmpl_live_location_disguised',
+  label: 'Konum paylaşımı (gizleme)',
+  defaultText: 'Yeni haberler kontrol ediliyor.',
+);
+
 class ContentNotificationSettings extends StatelessWidget {
   const ContentNotificationSettings({super.key, this.newsOnly = false});
   final bool newsOnly;
@@ -152,6 +171,20 @@ class ContentNotificationSettings extends StatelessWidget {
                   kNotifStorage,
                 ])
         FeatureNotificationSwitch(kind: kind),
+      if (!newsOnly)
+        for (final (kind, title) in const [
+          (kNotifLiveLocation, 'Konum paylaşımı bildirimi yazısı'),
+          (kNotifLiveLocationDisguised, 'Konum paylaşımı gizleme yazısı'),
+        ])
+          ListTile(
+            leading: const Icon(Icons.edit_notifications_outlined),
+            title: Text(title),
+            onTap: () => editNotifText(
+              context,
+              kind,
+              hint: 'Canlı konum paylaşırken bildirim çubuğunda duran yazı.',
+            ),
+          ),
     ],
   );
 }
@@ -504,7 +537,11 @@ Future<String> notifText(ContentNotif n) async {
 
 /// Bu türün bildirim yazısını düzenleme penceresi. Her özellik kendi
 /// sayfasından çağırır.
-Future<void> editNotifText(BuildContext context, ContentNotif n) async {
+Future<void> editNotifText(
+  BuildContext context,
+  ContentNotif n, {
+  String? hint,
+}) async {
   final prefs = await SharedPreferences.getInstance();
   final mevcut = (prefs.getString(n.templateKey) ?? '').trim();
   final c = TextEditingController(
@@ -520,10 +557,11 @@ Future<void> editNotifText(BuildContext context, ContentNotif n) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "Bu bölüme yeni bir şey eklenince telefonda çıkacak yazı. "
-            "Gizli kalsın istersen masum bir metin yazabilirsin.",
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+          Text(
+            hint ??
+                "Bu bölüme yeni bir şey eklenince telefonda çıkacak yazı. "
+                    "Gizli kalsın istersen masum bir metin yazabilirsin.",
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 12),
           TextField(

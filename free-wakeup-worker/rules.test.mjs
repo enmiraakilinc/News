@@ -16,6 +16,18 @@ before(async()=>{
   });
 });
 after(async()=>{await env?.cleanup();});
+test('A banned account keeps its session but reads and writes nothing, including the ban marker',async()=>{
+  await env.withSecurityRulesDisabled(async context=>{
+    await setDoc(doc(context.firestore(),'chats/banned-chat'),{members:['banned','peer']});
+    await setDoc(doc(context.firestore(),'bannedAccounts/banned'),{bannedAt:Timestamp.now()});
+  });
+  const db=env.authenticatedContext('banned').firestore();
+  await assertFails(getDoc(doc(db,'chats/banned-chat')));
+  await assertFails(setDoc(doc(db,'chatAccounts/banned/callDevices/'+'d'.repeat(32)),{enabled:true,token:'test-token-long-enough-for-device',updatedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(db,'bannedAccounts/banned')));
+  await assertFails(getDoc(doc(db,'bannedAccounts/banned')));
+  await assertSucceeds(getDoc(doc(peer,'chats/banned-chat')));
+});
 test('Video signaling is optional, boolean, immutable and retains real two-member access',async()=>{
   const data={sourceKey:'chat/one',sourceType:'chat',sourceId:'one',caller:'owner',callee:'peer',state:'ringing',offer:{type:'offer',sdp:'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'},createdAt:serverTimestamp(),video:true};
   await assertSucceeds(setDoc(doc(owner,'voiceCalls/video-call'),data));

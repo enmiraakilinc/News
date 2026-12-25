@@ -1,4 +1,5 @@
 // Eski hatırlatma isteğini VPS adresine iletir.
+import {isBanned} from './banned.mjs';
 // Codes are login identifiers, never a substitute for the Firebase password.
 // No passwords pass through this worker; alias documents stay owner-only.
 export async function resolveAccount(request, env, {fetch: fetcher=fetch, token}={}) {
@@ -22,6 +23,7 @@ export async function resolveAccount(request, env, {fetch: fetcher=fetch, token}
     const uid=(await login.json()).users?.[0]?.localId;
     if(!uid) return reply(401,'Yeniden giriş yapmalısın.');
     if(!await reserve(`uid:${uid}`,10)||!await reserve(`code:${body.code}`,6)) return reply(429,'Çok fazla deneme yapıldı. 10 dakika sonra yeniden dene.');
+    if(await isBanned(fetcher,env,await token(),uid)) return reply(401,'Hesabın engellendi.');
     const r=await fetcher(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/accountCodeAliases/${body.code}`,{headers:{Authorization:`Bearer ${await token()}`}});
     if(r.status===404) return reply(404,'Hesap kodu veya şifre yanlış.');
     if(!r.ok) throw Error('lookup');

@@ -16,6 +16,8 @@ import '../../app/app_runtime.dart';
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key});
 
+  static void leavePrivateArea() => _EntryScreenState._live?._backToNews();
+
   @visibleForTesting
   static void resetForTesting() {
     _EntryScreenState._unlockedThisRun = false;

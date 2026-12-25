@@ -413,37 +413,23 @@ class _CounterScreenState extends State<CounterScreen> {
           }
         },
         child: sohbet
-            ? Stack(
-                alignment: Alignment.center,
-                children: [
-                  // Yanlardaki boşluk, yazının rozetin altına girmesini önler.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 64,
-                      vertical: 12,
+            // Tam genislikteki tek satir: simge ve yazi solda, rozet ile ok sagda.
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 10, 12),
+                child: Row(
+                  children: [
+                    simge,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _kartYazisi(baslik),
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        simge,
-                        const SizedBox(width: 10),
-                        Flexible(child: _kartYazisi(baslik)),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    right: 10,
-                    top: 0,
-                    bottom: 0,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ChatTotalBadge(baseCount: yeni),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    ),
-                  ),
-                ],
+                    ChatTotalBadge(baseCount: yeni),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
               )
             : Stack(
                 fit: StackFit.expand,

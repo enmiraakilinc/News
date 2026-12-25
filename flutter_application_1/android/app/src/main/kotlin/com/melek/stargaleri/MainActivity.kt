@@ -11,10 +11,8 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
-import java.util.concurrent.Executor
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,7 +37,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var videoParts: VideoParts
     private val secureChannel = "app/secure_screen"
     private var locationResult: MethodChannel.Result? = null
-    private var locationCancellation: CancellationSignal? = null
+    private var ownsLocationService = false
     private var locationListener: LocationListener? = null
     private val locationHandler = Handler(Looper.getMainLooper())
     private var locationTimeout: Runnable? = null
@@ -127,8 +125,6 @@ class MainActivity : FlutterActivity() {
         locationResult = null
         locationTimeout?.let { locationHandler.removeCallbacks(it) }
         locationTimeout = null
-        locationCancellation?.cancel()
-        locationCancellation = null
         locationListener?.let {
             (getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(it)
         }
@@ -142,34 +138,34 @@ class MainActivity : FlutterActivity() {
         if (locationResult == null) return
         val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val precise = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        // A recent fix avoids cold GPS starts and works with approximate access.
-        val recent = manager.getProviders(true).mapNotNull { provider ->
+        fun recent(maxAge: Long) = manager.getProviders(true).mapNotNull { provider ->
             try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null }
-        }.filter { System.currentTimeMillis() - it.time in 0..120000 }
+        }.filter { System.currentTimeMillis() - it.time in 0..maxAge }
             .minByOrNull { it.accuracy }
-        if (recent != null) { finishLocation(recent); return }
-        val provider = when {
-            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            precise && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            else -> { finishLocation(null, "disabled"); return }
+        // "O anki konum": yalnizca cok taze kayit beklemeden kullanilir.
+        recent(30000)?.let { finishLocation(it); return }
+        // Tek saglayiciya guvenilmez: ag konumu bircok telefonda bos doner, GPS
+        // kapali alanda gec kalir. Acik olanlarin hepsi dinlenir, ilk gelen alinir.
+        val providers = manager.getProviders(true).filter {
+            it != LocationManager.PASSIVE_PROVIDER && (precise || it != LocationManager.GPS_PROVIDER)
         }
-        try {
-            if (Build.VERSION.SDK_INT >= 30) {
-                val cancellation = CancellationSignal()
-                locationCancellation = cancellation
-                manager.getCurrentLocation(provider, cancellation,
-                    Executor { task -> runOnUiThread(task) }) { location -> finishLocation(location) }
-            } else {
-                val listener = object : LocationListener {
-                    override fun onLocationChanged(location: Location) { finishLocation(location) }
-                    override fun onProviderDisabled(provider: String) { finishLocation(null, "disabled") }
-                    override fun onProviderEnabled(provider: String) {}
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                }
-                locationListener = listener
-                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-            }
-        } catch (_: Exception) { finishLocation(null) }
+        if (providers.isEmpty()) { finishLocation(null, "disabled"); return }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { finishLocation(location) }
+            override fun onProviderDisabled(provider: String) {}
+            override fun onProviderEnabled(provider: String) {}
+            @Deprecated("Eski Android surumleri cagirir")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        locationListener = listener
+        for (provider in providers) {
+            try { manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper()) }
+            catch (_: Exception) {}
+        }
+        // Sure izin penceresi kapandiktan sonra baslar; dolarsa en fazla 2 dakikalik kayit kullanilir.
+        val timeout = Runnable { finishLocation(recent(120000), "timeout") }
+        locationTimeout = timeout
+        locationHandler.postDelayed(timeout, 20000)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -201,6 +197,8 @@ class MainActivity : FlutterActivity() {
         VoiceCallBridge.channel = null
         if (::videoParts.isInitialized) videoParts.close()
         finishLocation(null, "cancelled")
+        // Flutter motoru kapanınca konum güncellenemez. Hemen kapanan ikinci kopya servise dokunmaz.
+        if (ownsLocationService) stopService(android.content.Intent(this, LocationShareService::class.java))
         callVideoProcessors.values.forEach { (track, processor) ->
             runCatching { track.removeProcessor(processor) }
             runCatching { processor.close() }
@@ -485,14 +483,28 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "cancel") {
                     finishLocation(null, "cancelled")
                     result.success(null)
+                } else if (call.method == "startService") {
+                    // İzinsiz başlatılan konum servisi uygulamayı çökertir; önce bakılır.
+                    if (!getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.feature_access_location", true) ||
+                        (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
+                        result.error("denied", "Konum izni yok.", null)
+                    } else try {
+                        val service = android.content.Intent(this, LocationShareService::class.java)
+                            .putExtra("text", call.argument<String>("text"))
+                            .putExtra("millis", call.argument<Number>("millis")?.toLong() ?: 0L)
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+                        ownsLocationService = true
+                        result.success(null)
+                    } catch (_: Exception) { result.error("start_failed", "Servis başlatılamadı.", null) }
+                } else if (call.method == "stopService") {
+                    stopService(android.content.Intent(this, LocationShareService::class.java))
+                    result.success(null)
                 } else if (call.method != "current") result.notImplemented()
                 else if (!getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.feature_access_location", true)) result.error("disabled", "Konum kullanımı uygulama ayarlarında kapalı.", null)
                 else if (locationResult != null) result.error("busy", "Konum istegi suruyor", null)
                 else {
                     locationResult = result
-                    val timeout = Runnable { finishLocation(null, "timeout") }
-                    locationTimeout = timeout
-                    locationHandler.postDelayed(timeout, 20000)
                     if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) readLocation()
                     else requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,

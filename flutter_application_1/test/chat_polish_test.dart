@@ -129,7 +129,7 @@ void main() {
       expect(find.text('Geleceğe gönder'), findsOneWidget);
       await tester.tapAt(const Offset(300, 10));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Fotoğraf, video veya konum'));
+      await tester.tap(find.byTooltip('Fotoğraf veya video'));
       await tester.pumpAndSettle();
       expect(find.text('Galeriden fotoğraf seç'), findsOneWidget);
       expect(find.text('Galeriden video seç'), findsOneWidget);

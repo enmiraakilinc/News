@@ -72,12 +72,15 @@ class _WishesScreenState extends State<WishesScreen> {
   String _msg(Object e) => e.toString().replaceFirst('Exception: ', '');
 
   // ── Ekleme ───────────────────────────────────────────────
-  Future<void> _addWish() async {
-    final c = TextEditingController();
+  Future<void> _addWish() => _writeWish(null);
+
+  /// [w] verilirse var olan dilek düzenlenir.
+  Future<void> _writeWish(Wish? w) async {
+    final c = TextEditingController(text: w?.text ?? '');
     final ekle = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Yeni Dilek"),
+        title: Text(w == null ? "Yeni Dilek" : "Dileği Düzenle"),
         content: TextField(
           controller: c,
           autofocus: true,
@@ -96,14 +99,16 @@ class _WishesScreenState extends State<WishesScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text("Ekle"),
+            child: Text(w == null ? "Ekle" : "Kaydet"),
           ),
         ],
       ),
     );
     if (ekle == true && c.text.trim().isNotEmpty) {
       try {
-        await CoupleService.addWish(c.text.trim());
+        w == null
+            ? await CoupleService.addWish(c.text.trim())
+            : await CoupleService.editWish(w.id, c.text.trim());
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(
@@ -372,6 +377,13 @@ class _WishesScreenState extends State<WishesScreen> {
                 tooltip: "Fotoğrafı gizli resimlere ekle",
                 color: Theme.of(context).colorScheme.primary,
                 onPressed: () => _addPhotoToVault(w),
+              ),
+            // Çözülemeyen metin düzenlenirse asıl dilek kaybolur.
+            if (!w.text.startsWith('(çözülemedi'))
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                tooltip: "Dileği düzenle",
+                onPressed: () => _writeWish(w),
               ),
             IconButton(
               icon: const Icon(Icons.delete_outline, size: 20),

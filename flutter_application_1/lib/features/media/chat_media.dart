@@ -1026,6 +1026,12 @@ class ChatMedia {
     }
   }
 
+  /// Sunucu kuralları bu alanı yalnızca gönderene değiştirtir.
+  static Future<void> setDownloadable(String id, bool value) async {
+    await CoupleService.ensureReady();
+    await _collection.doc(id).update({'downloadable': value});
+  }
+
   static Future<void> remove(String id, {bool explicitly = false}) async {
     final ref = _collection.doc(id);
     final data = (await ref.get(

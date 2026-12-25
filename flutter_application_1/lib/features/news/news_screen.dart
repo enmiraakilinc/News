@@ -195,7 +195,12 @@ class _NewsScreenState extends State<_NewsScreen> {
   String? _category;
   String? _query; // null: arama kapali
   List<FeedItem> _remote = [];
-  List<FeedItem> get _feed => [..._remote, ..._builtIn];
+  // Webb haberi her zaman en üstte.
+  List<FeedItem> get _feed => [
+    _builtIn.first,
+    ..._remote,
+    ..._builtIn.skip(1),
+  ];
 
   /// Sunucuya ulasilamadi; ustte serit gosterilir.
   bool _offline = false;

@@ -15,6 +15,7 @@ import 'news_send.dart';
 import '../calls/voice_call.dart';
 import '../calls/call_state.dart';
 import '../media/shared_conversation_media_screen.dart';
+import '../settings/admin_screen.dart' show GrantPermsTile;
 
 class ContactChatHeader extends StatelessWidget {
   final String contactId, fallbackName, sourceKey;
@@ -307,6 +308,8 @@ class ContactDetailsScreen extends StatelessWidget {
                   chatId: NewsSend.chatIdOf(sourceKey)!,
                   peer: userId,
                 ),
+              if (members == null && userId != null)
+                GrantPermsTile(userId: userId!),
               if (members == null) ...[
                 ListTile(
                   leading: const Icon(Icons.videocam_outlined),

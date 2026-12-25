@@ -1038,6 +1038,16 @@ class CoupleService {
     });
   }
 
+  /// Yanlış yazılan dileğin metnini değiştirir; ikiniz de düzenleyebilirsiniz.
+  static Future<void> editWish(String id, String text) async {
+    final ref = await _coupleRef();
+    final sec = await secret();
+    if (ref == null || sec == null) throw Exception('Önce eşleşmelisin');
+    await ref.collection('wishes').doc(id).update({
+      'cipher': _encrypt(text, sec),
+    });
+  }
+
   /// Dilekleri canlı dinler. Bekleyenler üstte (yeni→eski), gerçekleşenler
   /// altta (son gerçekleşen üstte) sıralanır — istemci tarafında, indeks gerekmez.
   static Stream<List<Wish>> wishesStream(String coupleId, String secret) {

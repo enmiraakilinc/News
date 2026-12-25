@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/starred/starred_messages.dart';
 import '../../features/chat/chat_downloads.dart';
 import '../../features/chat/message_selection.dart';
+import '../../features/chat/conversation_style.dart';
 import '../../features/media/media_expiry_scope.dart';
 import '../../features/contacts/chat_presence.dart';
 
@@ -13,16 +14,72 @@ class ThemeSelection extends ValueNotifier<String> {
   void refresh() => notifyListeners();
 }
 
+/// Ozel temanin istege bagli ayrintilari; null olan alan "Otomatik" demektir.
+class ThemeDetails {
+  final int? sent, received, background;
+  final double? radius, fontScale;
+  const ThemeDetails({
+    this.sent,
+    this.received,
+    this.background,
+    this.radius,
+    this.fontScale,
+  });
+  static const defaultRadius = 18.0;
+
+  Map<String, dynamic> toJson() => {
+    if (sent != null) 'sent': sent,
+    if (received != null) 'received': received,
+    if (background != null) 'background': background,
+    if (radius != null) 'radius': radius,
+    if (fontScale != null) 'fontScale': fontScale,
+  };
+
+  factory ThemeDetails.fromJson(Map raw) {
+    int? color(String key) =>
+        raw[key] is int ? 0xff000000 | (raw[key] as int) : null;
+    double? number(String key, double min, double max) => raw[key] is num
+        ? (raw[key] as num).toDouble().clamp(min, max).toDouble()
+        : null;
+    return ThemeDetails(
+      sent: color('sent'),
+      received: color('received'),
+      background: color('background'),
+      radius: number('radius', 0, 28),
+      fontScale: number('fontScale', .85, 1.4),
+    );
+  }
+}
+
+/// Mesaj balonunun temadan gelen ayarlari.
+class BubbleStyle extends ThemeExtension<BubbleStyle> {
+  final Color? received;
+  final double? radius, fontScale;
+  const BubbleStyle({this.received, this.radius, this.fontScale});
+  @override
+  BubbleStyle copyWith({Color? received, double? radius, double? fontScale}) =>
+      BubbleStyle(
+        received: received ?? this.received,
+        radius: radius ?? this.radius,
+        fontScale: fontScale ?? this.fontScale,
+      );
+  @override
+  BubbleStyle lerp(BubbleStyle? other, double t) =>
+      t < .5 || other == null ? this : other;
+}
+
 /// Kullanicinin adlandirip kaydettigi ozel tema.
 class SavedCustomTheme {
   final String id, name;
   final int color;
   final bool dark;
+  final ThemeDetails details;
   const SavedCustomTheme({
     required this.id,
     required this.name,
     required this.color,
     required this.dark,
+    this.details = const ThemeDetails(),
   });
   String get key => 'custom:$id';
   Map<String, dynamic> toJson() => {
@@ -30,6 +87,7 @@ class SavedCustomTheme {
     'name': name,
     'color': color,
     'dark': dark,
+    ...details.toJson(),
   };
   static SavedCustomTheme? fromJson(Object? raw) {
     if (raw is! Map ||
@@ -44,6 +102,7 @@ class SavedCustomTheme {
       name: raw['name'] as String,
       color: 0xff000000 | (raw['color'] as int),
       dark: raw['dark'] as bool,
+      details: ThemeDetails.fromJson(raw),
     );
   }
 }
@@ -100,6 +159,7 @@ class ChatThemes {
     required String name,
     required int color,
     required bool dark,
+    ThemeDetails details = const ThemeDetails(),
   }) async {
     final clean = name.trim();
     if (clean.isEmpty || clean.length > 30) {
@@ -117,6 +177,7 @@ class ChatThemes {
       name: clean,
       color: 0xff000000 | color,
       dark: dark,
+      details: details,
     );
     if (index >= 0) {
       list[index] = theme;
@@ -264,6 +325,7 @@ class ChatThemes {
     // Build text/icon defaults from this scheme too: copying a dark theme and
     // only replacing its colors leaves white controls on the light reference.
     return ThemeData(useMaterial3: true, colorScheme: scheme).copyWith(
+      extensions: theme(value).extensions.values,
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
@@ -286,8 +348,12 @@ class ChatThemes {
     );
   }
 
-  static ThemeData _buildTheme(String requested) {
-    final saved = customTheme(requested);
+  /// Kaydedilmemis taslagin temasi (canli onizleme icin).
+  static ThemeData previewTheme(SavedCustomTheme draft) =>
+      _buildTheme(draft.key, draft);
+
+  static ThemeData _buildTheme(String requested, [SavedCustomTheme? draft]) {
+    final saved = draft ?? customTheme(requested);
     // Silinmis bir ozel tema istenirse hazir tema kullanilir.
     final value = saved != null
         ? requested
@@ -315,15 +381,16 @@ class ChatThemes {
         : value == 'blue'
         ? const Color(0xff608dcc)
         : const Color(0xff479c86);
+    final light = saved != null ? !saved.dark : _isLight(value);
     var scheme = ColorScheme.fromSeed(
       seedColor: seed,
-      brightness: _isLight(value) ? Brightness.light : Brightness.dark,
+      brightness: light ? Brightness.light : Brightness.dark,
       // Soft ve özel temalarda seçilen ton soluklaşmadan korunur.
       dynamicSchemeVariant: ['lilac', 'custom'].contains(value) || saved != null
           ? DynamicSchemeVariant.fidelity
           : DynamicSchemeVariant.tonalSpot,
     );
-    if (!_isLight(value)) scheme = _black(scheme);
+    if (!light) scheme = _black(scheme);
     if (value == 'love') {
       // Ay isigi duzeni: siyah zemin, mor yerine koyu ve asil kan kirmizisi.
       // Vurgu #E5586A siyahta okunur (5.5), balon #7A0C17 beyaz yaziyla 11:1.
@@ -347,16 +414,29 @@ class ChatThemes {
     }
     // Karanlik temalarda yazilar beyaz, aydinlik temalarda siyah. Balon ve
     // gonder dugmesi zemini bu yaziyla en az 4.5 kontrasta getirilir.
-    final text = _isLight(requested) ? Colors.black : Colors.white;
+    final text = light ? Colors.black : Colors.white;
+    final details = saved?.details ?? const ThemeDetails();
+    // Secilen renkler de yazi okunacak kadar acilir veya koyulastirilir.
+    Color? readable(int? color) =>
+        color == null ? null : _behind(Color(color), text);
     scheme = scheme.copyWith(
+      surface: readable(details.background),
       onSurface: text,
-      primaryContainer: _behind(scheme.primaryContainer, text),
+      primaryContainer:
+          readable(details.sent) ?? _behind(scheme.primaryContainer, text),
       onPrimaryContainer: text,
       secondaryContainer: _behind(scheme.secondaryContainer, text),
       onSecondaryContainer: text,
     );
     return ThemeData(
       useMaterial3: true,
+      extensions: [
+        BubbleStyle(
+          received: readable(details.received),
+          radius: details.radius,
+          fontScale: details.fontScale,
+        ),
+      ],
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
       cardTheme: CardThemeData(
@@ -629,6 +709,7 @@ Future<void> chooseThemeOption(
       name: choice.name,
       color: choice.color,
       dark: choice.dark,
+      details: choice.details,
     );
     await apply(key);
   } catch (error) {
@@ -650,11 +731,13 @@ class CustomThemeChoice {
   final bool dark;
   final String name;
   final bool delete;
+  final ThemeDetails details;
   const CustomThemeChoice(
     this.color, {
     required this.dark,
     this.name = 'Özel tema',
     this.delete = false,
+    this.details = const ThemeDetails(),
   });
 }
 
@@ -686,6 +769,124 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
   );
   int? get _color => ChatThemes.parseHexColor(_text.text);
 
+  late final _initial = widget.initial?.details ?? const ThemeDetails();
+  late int? _sent = _initial.sent;
+  late int? _received = _initial.received;
+  late int? _background = _initial.background;
+  late double? _radius = _initial.radius;
+  late double? _fontScale = _initial.fontScale;
+
+  /// Renk secicisi acik olan satir.
+  String? _open;
+
+  ThemeDetails get _details => ThemeDetails(
+    sent: _sent,
+    received: _received,
+    background: _background,
+    radius: _radius,
+    fontScale: _fontScale,
+  );
+
+  Widget _preview() {
+    final theme = ChatThemes.previewTheme(
+      SavedCustomTheme(
+        id: 'preview',
+        name: '',
+        color: _color ?? _hsv.toColor().toARGB32(),
+        dark: _dark,
+        details: _details,
+      ),
+    );
+    final style = theme.extension<BubbleStyle>()!;
+    final colors = ConversationColors(theme.colorScheme, style.received);
+    final radius = Radius.circular(style.radius ?? ThemeDetails.defaultRadius);
+    final tail = Radius.circular(
+      (style.radius ?? ThemeDetails.defaultRadius).clamp(0, 4).toDouble(),
+    );
+    Widget bubble(String text, {required bool mine}) => Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: mine ? colors.sent : colors.received,
+          borderRadius: BorderRadius.only(
+            topLeft: radius,
+            topRight: radius,
+            bottomLeft: mine ? radius : tail,
+            bottomRight: mine ? tail : radius,
+          ),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: mine ? colors.onSent : colors.onReceived,
+            fontSize: 15 * (style.fontScale ?? 1),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      key: const Key('custom-theme-preview'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          bubble('Akşam ne yapalım?', mine: false),
+          bubble('Film seçme sırası sende', mine: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _colorRow(
+    String id,
+    String label,
+    int? value,
+    ValueChanged<int?> set,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListTile(
+        key: Key('custom-theme-$id'),
+        contentPadding: EdgeInsets.zero,
+        leading: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: value == null ? null : Color(value),
+            border: Border.all(color: Theme.of(context).colorScheme.outline),
+          ),
+        ),
+        title: Text(label),
+        subtitle: Text(value == null ? 'Otomatik' : ChatThemes.hexOf(value)),
+        trailing: Icon(_open == id ? Icons.expand_less : Icons.expand_more),
+        onTap: () => setState(() => _open = _open == id ? null : id),
+      ),
+      if (_open == id) ...[
+        HsvColorPicker(
+          value: HSVColor.fromColor(Color(value ?? _color ?? 0xff83abc5)),
+          onChanged: (hsv) => setState(() => set(hsv.toColor().toARGB32())),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: value == null ? null : () => setState(() => set(null)),
+            child: const Text('Otomatiğe dön'),
+          ),
+        ),
+      ],
+    ],
+  );
+
   @override
   void initState() {
     super.initState();
@@ -708,11 +909,12 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
   Widget build(BuildContext context) {
     final color = _color;
     final name = _name.text.trim();
-    return AlertDialog(
-      title: Text(
-        widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
-      ),
-      content: SingleChildScrollView(
+    // Yeterli yukseklik varsa onizleme ustte sabit kalir, yoksa kayar.
+    final pinned =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom >=
+        700;
+    final form = SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -775,8 +977,62 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
               onSelectionChanged: (value) =>
                   setState(() => _dark = value.first),
             ),
+            const SizedBox(height: 16),
+            const Text('Ayrıntılar'),
+            Text(
+              'Yazı okunsun diye renk gerekirse açılır veya koyulaştırılır.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            _colorRow('sent', 'Gönderdiğin balon', _sent, (v) => _sent = v),
+            _colorRow(
+              'received',
+              'Gelen balon',
+              _received,
+              (v) => _received = v,
+            ),
+            _colorRow(
+              'background',
+              'Arka plan',
+              _background,
+              (v) => _background = v,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Balon köşe yuvarlaklığı: '
+              '${(_radius ?? ThemeDetails.defaultRadius).round()}',
+            ),
+            Slider(
+              key: const Key('custom-theme-radius'),
+              max: 28,
+              divisions: 14,
+              value: _radius ?? ThemeDetails.defaultRadius,
+              onChanged: (v) => setState(() => _radius = v),
+            ),
+            Text(
+              'Mesaj yazı boyutu: %${((_fontScale ?? 1) * 100).round()}',
+            ),
+            Slider(
+              key: const Key('custom-theme-font'),
+              min: .85,
+              max: 1.4,
+              divisions: 11,
+              value: _fontScale ?? 1,
+              onChanged: (v) => setState(() => _fontScale = v),
+            ),
+            if (!pinned) _preview(),
           ],
         ),
+    );
+    return AlertDialog(
+      title: Text(
+        widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (pinned) _preview(),
+          Flexible(child: form),
+        ],
       ),
       actions: [
         if (widget.initial != null)
@@ -801,7 +1057,12 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
               ? null
               : () => Navigator.pop(
                   context,
-                  CustomThemeChoice(color, dark: _dark, name: name),
+                  CustomThemeChoice(
+                    color,
+                    dark: _dark,
+                    name: name,
+                    details: _details,
+                  ),
                 ),
           child: const Text('Kaydet'),
         ),

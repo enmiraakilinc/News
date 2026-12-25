@@ -274,7 +274,7 @@ void main() {
       await tester.tap(find.byTooltip('❤️ ifadesini bırak'));
       await tester.pumpAndSettle();
       expect(reaction, '❤️');
-      await tester.tap(find.byTooltip('Fotoğraf, video veya konum'));
+      await tester.tap(find.byTooltip('Fotoğraf veya video'));
       await tester.pumpAndSettle();
       expect(find.text('Galeriden video seç'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: '$name media');

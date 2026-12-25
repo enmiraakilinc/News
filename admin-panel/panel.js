@@ -139,7 +139,7 @@ async function loadReports() {
       }
       action.append(button(`Engelle: ${target.name}`, async () => {
         if (!confirm(`${target.name} hesabı engellensin mi? Uygulamaya giremez; verileri silinmez, engel sonra kaldırılabilir.`)) return;
-        await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: target.uid, reason: `Şikâyet #${row.id}: ${row.reason}`.slice(0, 200)})});
+        await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: target.uid, reason: `Şikâyet #${row.id}: ${row.reason.split(':')[0]}`.slice(0, 200)})});
         showStatus('Hesap engellendi.');
         await loadBans();
         await loadReports();
@@ -183,7 +183,7 @@ async function loadBans() {
       const found = (await api('/admin/api/reports?uid=' + encodeURIComponent(row.uid))).rows || [];
       reports.replaceChildren(...(found.length ? found.map(reportSummary) : [textElement('span', 'Saklanan şikâyet yok.')]));
     }, 'secondary'));
-    tr.append(cell(row.username || row.displayName || row.email || '(adı yok)'), cell(row.uid), cell(row.reason || '—'), cell(row.bannedAt), reports, action);
+    tr.append(cell(row.username || row.displayName || row.email || '(adı yok)'), cell(row.uid), cell((row.reason || '—') + (row.until ? ` (askı bitişi: ${new Date(row.until).toLocaleString('tr-TR')})` : ' (kalıcı)')), cell(row.bannedAt), reports, action);
     labelRow(tr);
     body.append(tr);
   }
@@ -206,7 +206,7 @@ async function loadAccounts() {
       action.append(badge, document.createElement('br'));
     } else {
       action.append(button('Engelle', async () => {
-        const reason = prompt(`${row.username || row.uid} engellensin. Sebep (isteğe bağlı, en fazla 200 karakter):`, '');
+        const reason = prompt(`${row.username || row.uid} engellensin. Sebep (isteğe bağlı, yalnızca yönetim ekranında görünür, en fazla 200 karakter):`, '');
         if (reason === null) return;
         if (!confirm(`${row.username || row.uid} hesabı engellensin mi? Uygulamaya giremez; verileri silinmez, engel sonra kaldırılabilir.`)) return;
         await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: row.uid, reason: reason.slice(0, 200)})});

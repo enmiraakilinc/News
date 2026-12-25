@@ -21,10 +21,10 @@ export class ServiceStore {
  // shortcut: sohbetin bütün mesajları sıralanır; şikâyet yavaşlarsa sentAt için ifade indeksi ekle.
  async lastMessages(chatId){
   const rows=await this.using(async c=>(await c.query(
-   "SELECT document->'fields' AS fields FROM neural.documents WHERE parent_path=$1 AND collection_id='messages' AND ((document #>> '{fields,openAt,timestampValue}')::timestamptz>now()) IS NOT TRUE ORDER BY (document #>> '{fields,sentAt,timestampValue}')::timestamptz DESC NULLS LAST,path DESC LIMIT 10",
+   "SELECT document->'fields' AS fields FROM neural.documents WHERE parent_path=$1 AND collection_id='messages' AND ((document #>> '{fields,openAt,timestampValue}')::timestamptz>now()) IS NOT TRUE ORDER BY (document #>> '{fields,sentAt,timestampValue}')::timestamptz DESC NULLS LAST,path DESC LIMIT 80",
    [`chats/${chatId}/messages`])).rows);
   return rows.reverse().map(({fields})=>({sender:fields?.sender?.stringValue??'',
-   text:(fields?.text?.stringValue??'').slice(0,2000),sentAt:fields?.sentAt?.timestampValue??null}));
+   text:(fields?.text?.stringValue??'').slice(0,500),sentAt:fields?.sentAt?.timestampValue??null}));
  }
  async reserve(key,maximum,windowMs=600000){
   const digest=createHash('sha256').update(key).digest('hex');

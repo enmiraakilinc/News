@@ -11,7 +11,7 @@ test('the server reads the evidence itself and ignores messages sent by the clie
  const inserted=[];
  const client={release(){},async query(sql){
   if(!sql.startsWith('SELECT'))return {rows:[]};
-  assert.match(sql,/LIMIT 10$/);
+  assert.match(sql,/LIMIT 80$/);
   return {rows:[{fields:{sender:{stringValue:'v'},text:{stringValue:'ikinci'}}},{fields:{sender:{stringValue:'u'},text:{stringValue:'ilk'}}}]};
  }};
  const store=new ServiceStore({connect:async()=>client});

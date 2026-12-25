@@ -7,7 +7,8 @@ void main() {
   test(
     'Question schedule starts on the selected question and never repeats',
     () {
-      expect(kSorular.length, 92);
+      expect(kSorular.length, greaterThanOrEqualTo(92 + 120));
+      expect(kSorular[91], endsWith('bu hafta nasıl atabiliriz?'));
       expect(
         kSorular.first,
         'Çocukken doğru sandığın ama sonradan değişen bir fikrin neydi?',
@@ -49,7 +50,11 @@ void main() {
       expect(questionIndexForDate(DateTime(2026, 11, 7)), 0);
       expect(questionIndexForDate(DateTime(2026, 11, 8)), 1);
       expect(questionIndexForDate(DateTime(2027, 2, 6)), 91);
-      expect(questionIndexForDate(DateTime(2027, 2, 7)), isNull);
+      expect(questionIndexForDate(DateTime(2027, 2, 7)), 92);
+      expect(
+        questionIndexForDate(DateTime(2026, 11, 7 + kSorular.length)),
+        isNull,
+      );
     },
   );
 

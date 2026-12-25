@@ -9,3 +9,9 @@ test('watch receives request and never leaves rejected tick promises',()=>{
  assert.match(src,/logRequestFailure\(e,request,'watch_tick'\)/);
  assert.doesNotMatch(src,/void tick\(\)/);
 });
+test('only the own ban record and account deletion are open to a banned account',()=>{
+ assert.match(src,/if\(access\.banned&&!allowBanned\)throw/);
+ assert.match(src,/accountAccess\(pool,auth\.uid\)\)\.banned\)\{response\.end\(\)/);
+ assert.deepEqual(src.match(/\{allowBanned:[^}]*\}/g),
+  ['{allowBanned:true}',"{allowBanned:url.pathname==='/account/delete'}"]);
+});

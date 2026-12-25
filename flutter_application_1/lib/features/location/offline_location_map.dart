@@ -10,11 +10,15 @@ class OfflineLocationMap extends StatefulWidget {
   final double latitude;
   final double longitude;
   final DateTime expiresAt;
+
+  /// Mesaj kartındaki küçük önizleme: açıklama satırları gösterilmez.
+  final bool preview;
   const OfflineLocationMap({
     super.key,
     required this.latitude,
     required this.longitude,
     required this.expiresAt,
+    this.preview = false,
   });
   @override
   State<OfflineLocationMap> createState() => _OfflineLocationMapState();
@@ -54,7 +58,7 @@ class _OfflineLocationMapState extends State<OfflineLocationMap> {
         final data = snapshot.data!;
         return Column(
           children: [
-            const Padding(
+            if (!widget.preview) const Padding(
               padding: EdgeInsets.all(8),
               child: Text(
                 'Çevrimdışı harita • Sokak ayrıntısı yok',
@@ -123,7 +127,7 @@ class _OfflineLocationMapState extends State<OfflineLocationMap> {
                 ],
               ),
             ),
-            const Text(
+            if (!widget.preview) const Text(
               'Harita: Natural Earth · Konum dış servise gönderilmez',
               style: TextStyle(fontSize: 10),
             ),

@@ -67,7 +67,11 @@ class LessonNote {
   final String audioExtension;
   final DateTime created;
   final bool pinned;
+
+  /// Ortak dosyanin saklama suresi (gun): 7, 30 veya 0 (suresiz).
+  final int keepDays;
   const LessonNote({
+    this.keepDays = 7,
     required this.id,
     required this.kind,
     required this.text,
@@ -90,6 +94,7 @@ class LessonNote {
     if (fileName != null) 'fileName': fileName,
     'created': created.toIso8601String(),
     'pinned': pinned,
+    if (keepDays != 7) 'keepDays': keepDays,
   };
   factory LessonNote.fromJson(Map<String, dynamic> d) => LessonNote(
     id: d['id'] as String,
@@ -102,6 +107,7 @@ class LessonNote {
     fileName: d['fileName'] as String?,
     created: DateTime.parse(d['created'] as String),
     pinned: d['pinned'] == true,
+    keepDays: (d['keepDays'] as num?)?.toInt() ?? 7,
   );
 }
 
@@ -611,10 +617,13 @@ class SharedCourseRepository extends CourseRepository {
             final cipher = document.data()['cipher'];
             if (cipher is! String) continue;
             try {
+              final keep = document.data()['keepDays'];
               notes.add(
-                LessonNote.fromJson(
-                  jsonDecode(_open(cipher)) as Map<String, dynamic>,
-                ),
+                LessonNote.fromJson({
+                  ...jsonDecode(_open(cipher)) as Map<String, dynamic>,
+                  // Sunucunun baktigi alan esas alinir.
+                  if (keep is int) 'keepDays': keep,
+                }),
               );
             } catch (_) {}
           }
@@ -664,6 +673,8 @@ class SharedCourseRepository extends CourseRepository {
         'owner': CoupleService.uid,
         'cipher': cipher,
         'createdAt': FieldValue.serverTimestamp(),
+        // server/sql/021_course_retention.sql bu alani okur.
+        if (note.keepDays != 7) 'keepDays': note.keepDays,
       });
     });
   }
@@ -771,11 +782,22 @@ class SharedCourseRepository extends CourseRepository {
   }
 }
 
+/// Suresi uzatilmis dosyanin parcalarini sunucu, kayit once 'deleting'
+/// isaretlenmeden sildirmez.
+Future<void> markCourseEntryDeleting(
+  DocumentReference<Map<String, dynamic>> entry,
+) async {
+  if ((await entry.get()).data()?['keepDays'] != null) {
+    await entry.update({'deleting': true});
+  }
+}
+
 Future<void> _deleteCourseVideoChunks(
   DocumentReference<Map<String, dynamic>> entry,
 ) async {
   final chunks = await entry.collection('chunks').get();
   if (chunks.docs.isEmpty) return;
+  await markCourseEntryDeleting(entry);
   final batch = FirebaseFirestore.instance.batch();
   for (final chunk in chunks.docs) {
     batch.delete(chunk.reference);

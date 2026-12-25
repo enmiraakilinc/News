@@ -269,3 +269,57 @@ test('news send: each member owns their permission, signal only when the peer al
  await denied(run('chats/direct',group,{...group,newsSend:{bob:now}}));
  await denied(run('chats/direct',{...chat,group:true},{...chat,group:true,newsSendAllow:{alice:true}}));
 });
+
+test('block list is private and stops new direct chats and groups',async()=>{
+ const list='chatAccounts/alice/personalConfig/blocked';
+ await run(list,null,{peers:['bob']});
+ await run(list,{peers:['bob']},{peers:[]});
+ await denied(run(list,null,{peers:['alice']}));
+ await denied(run(list,null,{peers:['bob','bob']}));
+ await denied(run('chatAccounts/bob/personalConfig/blocked',null,{peers:['cara']}));
+ const chat={group:false,title:'',members:['bob','alice'],names:{bob:'Bob',alice:'Alice'},createdBy:'alice',updatedAt:now,inviteCode:'12345678'};
+ const group={group:true,title:'Grup',members:['alice','bob','cara'],names:{alice:'Alice',bob:'Bob',cara:'Cara'},createdBy:'alice',updatedAt:now};
+ const invite={usedBy:'alice',createdAt:now,owner:'bob',name:'Bob'};
+ const directs={'chats/direct_alice_bob':{group:false,members:['bob','alice']},
+  'chats/direct_alice_cara':{group:false,members:['alice','cara']}};
+ const create=(path,doc,blocked)=>authorizeWrite({path,before:null,after:doc,uid:'alice',now,
+  read:async p=>p in blocked?{peers:blocked[p]}:directs[p]??source[p],
+  readAfter:async p=>p.startsWith('chatInvites/')?invite:source[p]});
+ await create('chats/new',chat,{});
+ await create('chats/new',group,{});
+ for(const blocked of [{'chatAccounts/bob/personalConfig/blocked':['alice']},{[list]:['bob']}]){
+  await denied(create('chats/new',chat,blocked));
+  await denied(create('chats/new',group,blocked));
+ }
+});
+
+test('a group only takes people the creator has a direct chat with',async()=>{
+ const group={group:true,title:'Grup',members:['alice','bob','cara'],names:{alice:'Alice',bob:'Bob',cara:'Cara'},createdBy:'alice',updatedAt:now};
+ const create=chats=>run('chats/new',null,group,{read:async p=>chats[p]??source[p]});
+ const bob={'chats/direct_alice_bob':{group:false,members:['alice','bob']}};
+ await create({...bob,'chats/direct_alice_cara':{group:false,members:['cara','alice']}});
+ await denied(create(bob));
+ await denied(create({...bob,'chats/direct_alice_cara':{group:true,members:['alice','cara']}}));
+ await denied(create({...bob,'chats/direct_alice_cara':{group:false,members:['alice','mallory']}}));
+});
+
+test('a block stops new content in the direct chat from both sides',async()=>{
+ for(const [owner,other] of [['alice','bob'],['bob','alice']]){
+  const read=async p=>p===`chatAccounts/${owner}/personalConfig/blocked`?{peers:[other]}:source[p];
+  await denied(run('chats/direct/messages/a',null,message,{read}));
+  await denied(run('chats/direct/messages/a',message,{...message,text:'edited',editedAt:now},{read}));
+  await denied(run('chats/direct/messages/a',message,{...message,reactions:{alice:'🌷'}},{read}));
+  await denied(run('chats/direct/typing/alice',null,{typing:true,updatedAt:now},{read}));
+  await denied(run('voiceCalls/a',null,call,{read}));
+  await denied(run('chatMedia/a',null,media,{read}));
+  await run('chats/direct/messages/a',message,null,{read});
+ }
+});
+
+test('course files keep only the offered durations and cannot be future dated',async()=>{
+ const path='couples/pair/courses/c/entries/e',entry={owner:'alice',cipher:'x',createdAt:now};
+ for(const keepDays of [0,7,30])await run(path,null,{...entry,keepDays});
+ await denied(run(path,null,{...entry,keepDays:365}));
+ await denied(run(path,null,{...entry,keepDays:'0'}));
+ await denied(run(path,entry,{...entry,createdAt:now.add(86400000)}));
+});

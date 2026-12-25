@@ -91,6 +91,54 @@ void main() {
     await tester.pump(const Duration(seconds: 24));
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('Plus menu opens upward and groups offer only direct contacts', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    Conversation chat(String id, bool group, Map<String, String> names) =>
+        Conversation(
+          id: id,
+          group: group,
+          title: group ? 'Ders grubu' : '',
+          members: names.keys.toList(),
+          names: names,
+        );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContactsScreen(
+          profileLoader: () async => 'Ben',
+          contactLoader: () async {},
+          conversationsLoader: () => Stream.value([
+            chat('a', false, {'u1': 'Defne'}),
+            chat('b', false, {'u2': 'Ece'}),
+            chat('g', true, {'u3': 'Yabancı'}),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('letters-divider')), findsOneWidget);
+    expect(find.byTooltip('Grup kur'), findsNothing);
+    final plus = find.byType(FloatingActionButton);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    for (final label in ['Kod üret', 'Kod gir', 'Grup kur']) {
+      expect(
+        tester.getBottomLeft(find.text(label)).dy,
+        lessThanOrEqualTo(tester.getTopLeft(plus).dy),
+      );
+    }
+    await tester.tap(find.text('Grup kur'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+          .map((tile) => (tile.title! as Text).data),
+      ['Defne', 'Ece'],
+    );
+    await tester.pump(const Duration(seconds: 24));
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final video in [false, true]) {
     testWidgets(
       'Multiple ${video ? 'videos' : 'photos'} use one confirmation and cancellation sends nothing',
@@ -120,7 +168,7 @@ void main() {
             ),
           ),
         );
-        await tester.tap(find.byTooltip('Fotoğraf, video veya konum'));
+        await tester.tap(find.byTooltip('Fotoğraf veya video'));
         await tester.pumpAndSettle();
         await tester.tap(
           find.text(video ? 'Galeriden video seç' : 'Galeriden fotoğraf seç'),

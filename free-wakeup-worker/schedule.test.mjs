@@ -8,6 +8,7 @@ function fixture({enabled=true,member=true}={}) {
   const env={FIREBASE_PROJECT_ID:'demo',FIREBASE_API_KEY:'public',SERVICE_ACCOUNT_JSON:'unused',WAKE_RATE:{idFromName:k=>k,get:()=>({fetch:async r=>{saved=r.method==='PUT'?await r.json():null;return new Response('',{status:200});}})}};
   const fetch=async url=>{
     if(url.includes('accounts:lookup')) return Response.json({users:[{localId:'sender'}]});
+    if(url.includes('/bannedAccounts/'))return new Response('',{status:404});
     if(url.endsWith('/chats/one'))return Response.json({fields:{members:{arrayValue:{values:(member?['sender','peer']:['other','peer']).map(str)}}}});
     if(url.endsWith(':runQuery'))return Response.json([{document:{fields:{enabled:{booleanValue:enabled},deviceId:str('a'.repeat(32))}}}]);
     if(url.includes('/wakeDevices/'))return Response.json({fields:{token:str('fake-fcm-token')}});

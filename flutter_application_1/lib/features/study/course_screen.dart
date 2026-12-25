@@ -548,6 +548,30 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       if (size != null && (size < 1 || size > 100 * 1024 * 1024)) {
         throw Exception(tooBig);
       }
+      var keepDays = 7;
+      if (document && widget.repository.shared) {
+        if (!mounted) return;
+        final choice = await showDialog<int>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('Belge ne kadar saklansın?'),
+            children: [
+              for (final (days, label) in const [
+                (7, '1 hafta'),
+                (30, '1 ay'),
+                (0, 'Süresiz'),
+              ])
+                SimpleDialogOption(
+                  key: Key('course-keep-$days'),
+                  onPressed: () => Navigator.pop(context, days),
+                  child: Text(label),
+                ),
+            ],
+          ),
+        );
+        if (choice == null || !mounted) return;
+        keepDays = choice;
+      }
       final cache = await getTemporaryDirectory();
       pickedCopy = File(
         '${cache.path}/course_audio_import_${const Uuid().v4()}',
@@ -588,6 +612,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         audioExtension: document ? 'm4a' : ext,
         fileName: fileName,
         created: DateTime.now(),
+        keepDays: keepDays,
       );
       final chunks = await CourseVideo.save(
         widget.repository,
@@ -597,6 +622,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         kind: kind,
         extension: ext,
         fileName: fileName,
+        keepDays: keepDays,
       );
       await widget.repository.add(
         widget.folder.id,
@@ -791,11 +817,11 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       icon: Icon(pdf ? Icons.picture_as_pdf : Icons.description_outlined),
       label: Text(
         expired
-            ? 'Belgenin bir haftalık süresi doldu'
+            ? 'Belgenin saklama süresi doldu'
             : uploading
             ? 'Belge yükleniyor…'
             : '${note.fileName ?? 'Belgeyi aç'}'
-                  '${shared ? ' · 1 hafta saklanır' : ''}',
+                  '${shared ? ' · ${courseKeepLabel(note.keepDays)}' : ''}',
       ),
     );
   }

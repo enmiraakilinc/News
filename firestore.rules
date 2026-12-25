@@ -13,8 +13,22 @@ service cloud.firestore {
 
     function girisYapti() {
       // Geçici şifreyle açılan oturum, yeni şifre belirlenene kadar veriye erişemez.
+      // Engelli hesap acik kalir; isareti sunucu yazar, istemci okuyup yazamaz.
       return request.auth != null
-        && request.auth.token.get('passwordResetRequired', false) != true;
+        && request.auth.token.get('passwordResetRequired', false) != true
+        && !banli();
+    }
+
+    // until yoksa ban kalıcıdır; süreli askı dolunca erişim kendiliğinden açılır.
+    function banli() {
+      return exists(/databases/$(database)/documents/bannedAccounts/$(request.auth.uid))
+        && (get(/databases/$(database)/documents/bannedAccounts/$(request.auth.uid)).data.get('until', null) == null
+          || get(/databases/$(database)/documents/bannedAccounts/$(request.auth.uid)).data.until > request.time);
+    }
+
+    function grupKapali(chatId) {
+      return exists(/databases/$(database)/documents/groupTimeouts/$(chatId))
+        && get(/databases/$(database)/documents/groupTimeouts/$(chatId)).data.until > request.time;
     }
 
     // Public release metadata is needed even before account initialization.
@@ -163,7 +177,8 @@ service cloud.firestore {
     match /chatProfiles/{userId} {
       allow get: if girisYapti();
       allow create, update: if girisYapti() && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['name', 'emoji', 'photo'])
+        && request.resource.data.keys().hasOnly(['name', 'emoji', 'photo', 'photoHidden'])
+        && request.resource.data.get('photoHidden', false) == (resource == null ? false : resource.data.get('photoHidden', false))
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 40
@@ -328,7 +343,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read: if sohbetUyesi(chatId);
-        allow create: if sohbetUyesi(chatId)
+        allow create: if sohbetUyesi(chatId) && !grupKapali(chatId)
           && request.resource.data.keys().hasOnly(['sender', 'text', 'sentAt', 'openAt', 'readBy', 'replyTo', 'scheduled'])
           && request.resource.data.sender == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 800000
@@ -342,7 +357,7 @@ service cloud.firestore {
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
           && request.resource.data.readBy.hasAll(resource.data.readBy)
           && request.resource.data.readBy.hasOnly(resource.data.readBy.concat([request.auth.uid])))
-          || (resource.data.sender == request.auth.uid
+          || (resource.data.sender == request.auth.uid && !grupKapali(chatId)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
             && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 800000
             && request.resource.data.editedAt == request.time)
@@ -351,7 +366,7 @@ service cloud.firestore {
             && request.resource.data.get('hiddenFor', []) is list
             && request.resource.data.hiddenFor.hasAll(resource.data.get('hiddenFor', []))
             && request.resource.data.hiddenFor.hasOnly(resource.data.get('hiddenFor', []).concat([request.auth.uid])))
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          || (!grupKapali(chatId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
             && request.resource.data.reactions is map
             && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid])
             && request.resource.data.reactions.get(request.auth.uid, '') is string
@@ -388,7 +403,7 @@ service cloud.firestore {
         && request.resource.data.requesterUid == request.auth.uid
         && request.resource.data.ownerUid == media().owner
         && media().owner != request.auth.uid && medyaUyesi(media()) && medyaAktif(media())
-        && media().kind in ['photo', 'video']
+        && media().kind in ['photo', 'video'] && media().get('downloadable', true) != false
         && request.resource.data.sourceKey == (media().chatId is string ? 'chat/' + media().chatId : 'couple/' + media().coupleId)
         && request.resource.data.expiresAt == media().createdAt + medyaSuresi(media())
         && request.resource.data.status == 'pending' && request.resource.data.requestedAt == request.time;
@@ -431,7 +446,10 @@ service cloud.firestore {
             && request.resource.data.deleteRequestedAt == request.time)
           || (resource.data.instantCapture == true
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['senderDownloadOk'])
-            && request.resource.data.senderDownloadOk == true)))
+            && request.resource.data.senderDownloadOk == true)
+          || (medyaAktif(resource.data) && resource.data.kind in ['photo', 'video']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadable'])
+            && request.resource.data.downloadable is bool)))
         || (resource.data.instantCapture == true
           && request.auth.uid != resource.data.owner
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['recipientDownloadOk'])
@@ -478,9 +496,14 @@ service cloud.firestore {
         || (data.coupleId is string && uye(data.coupleId));
     }
 
+    function konumBitisi(data) {
+      return data.createdAt + duration.value(data.get('liveMinutes', 60), 'm');
+    }
+
     match /sharedLocations/{shareId} {
       allow create: if girisYapti()
-        && request.resource.data.keys().hasOnly(['owner', 'chatId', 'coupleId', 'latitude', 'longitude', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['owner', 'chatId', 'coupleId', 'latitude', 'longitude', 'createdAt', 'liveMinutes'])
+        && request.resource.data.get('liveMinutes', 60) in [15, 60, 480]
         && request.resource.data.owner == request.auth.uid
         && ((request.resource.data.chatId is string && request.resource.data.coupleId == null)
           || (request.resource.data.coupleId is string && request.resource.data.chatId == null))
@@ -491,10 +514,20 @@ service cloud.firestore {
         && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
         && request.resource.data.createdAt == request.time;
       allow get: if girisYapti() && konumUyesi(resource.data)
-        && request.time < resource.data.createdAt + duration.value(60, 'm');
+        && request.time < konumBitisi(resource.data);
+      // Canlı konum: yalnızca paylaşan, süre dolmadan, yalnızca konumu günceller.
+      allow update: if girisYapti() && konumUyesi(resource.data)
+        && resource.data.owner == request.auth.uid && 'liveMinutes' in resource.data
+        && request.time < konumBitisi(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['latitude', 'longitude', 'updatedAt'])
+        && (request.resource.data.latitude is float || request.resource.data.latitude is int)
+        && (request.resource.data.longitude is float || request.resource.data.longitude is int)
+        && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
+        && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
+        && request.resource.data.updatedAt == request.time;
       allow delete: if girisYapti() && konumUyesi(resource.data)
         && (resource.data.owner == request.auth.uid
-          || request.time >= resource.data.createdAt + duration.value(60, 'm'));
+          || request.time >= konumBitisi(resource.data));
     }
     // Login aliases do not grant chat or couple membership. Password stays in Auth.
     match /accountCodeAliases/{code} {

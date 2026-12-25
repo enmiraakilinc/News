@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listAccounts,listPasswordResetLogs,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,accountAccess,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,accountAccess,banRecord,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
 
 test('account list reads through the privileged list function',async()=>{
  const queries=[];
@@ -106,6 +106,7 @@ function banPool(){
   if(/CREATE TABLE IF NOT EXISTS neural\.banned_accounts/.test(sql))return {rows:[]};
   if(/^INSERT INTO neural\.banned_accounts/.test(sql)){banned.set(params[0],params[1]);return {rows:[],rowCount:1};}
   if(/^DELETE FROM neural\.banned_accounts/.test(sql)){const had=banned.delete(params[0]);return {rows:[],rowCount:had?1:0};}
+  if(/^SELECT reason,until FROM neural\.banned_accounts/.test(sql))return {rows:banned.has(params[0])?[{reason:banned.get(params[0])}]:[]};
   if(/AS deleted/.test(sql))return {rows:[{deleted:false,banned:banned.has(params[0])}]};
   if(/FROM neural\.banned_accounts b/.test(sql))return {rows:[...banned].map(([uid,reason])=>({uid,reason,banned_at:'2026-12-07T10:00:00Z',username:'kisi_'+uid}))};
   throw new Error('unexpected sql '+sql);
@@ -118,12 +119,19 @@ function fakeAuth(){
   async revokeRefreshTokens(uid){calls.push(['revoke',uid]);}};
 }
 
-test('banning disables the Firebase account, blocks API access and lists the account',async()=>{
+function fakeFirestore(){
+ const docs=new Set();
+ return {docs,doc:path=>({async set(){docs.add(path);},async delete(){docs.delete(path);}})};
+}
+
+test('banning keeps the Firebase account open, marks it, blocks API access and lists it',async()=>{
  resetBanSchemaForTest();
- const pool=banPool(),auth=fakeAuth();
- assert.deepEqual(await banAccount(pool,auth,'user123','  spam  ','admin1'),{banned:true});
+ const pool=banPool(),store=fakeFirestore();
+ assert.deepEqual(await banAccount(pool,store,'user123','  spam  ','admin1'),{banned:true});
  assert.equal(pool.banned.get('user123'),'spam');
- assert.deepEqual(auth.calls,[['update','user123',true],['revoke','user123']]);
+ assert.deepEqual([...store.docs],['bannedAccounts/user123']);
+ assert.deepEqual(await banRecord(pool,'user123'),{banned:true,reason:'spam',until:null});
+ assert.deepEqual(await banRecord(pool,'other'),{banned:false,reason:'',until:null});
  assert.deepEqual(await accountAccess(pool,'user123'),{deleted:false,banned:true});
  const list=await listBans(pool);
  assert.deepEqual(list.rows.map(r=>[r.uid,r.reason,r.username]),[['user123','spam','kisi_user123']]);
@@ -133,23 +141,25 @@ test('banning disables the Firebase account, blocks API access and lists the acc
 
 test('unbanning restores access; admin and invalid ids cannot be banned',async()=>{
  resetBanSchemaForTest();
- const pool=banPool(),auth=fakeAuth();
- await banAccount(pool,auth,'user123','',null);
- assert.deepEqual(await unbanAccount(pool,auth,'user123'),{unbanned:true});
- assert.deepEqual(auth.calls.at(-1),['update','user123',false]);
+ const pool=banPool(),auth=fakeAuth(),store=fakeFirestore();
+ await banAccount(pool,store,'user123','',null);
+ assert.deepEqual(await unbanAccount(pool,auth,store,'user123'),{unbanned:true});
+ // Eski surumde devre disi birakilan hesap da acilir.
+ assert.deepEqual(auth.calls,[['update','user123',false]]);
+ assert.equal(store.docs.size,0);
  assert.deepEqual(await accountAccess(pool,'user123'),{deleted:false,banned:false});
- await assert.rejects(unbanAccount(pool,auth,'user123'),/engelli listesinde yok/);
- await assert.rejects(banAccount(pool,auth,'admin1','',"admin1"),/Yönetici/);
- await assert.rejects(banAccount(pool,auth,'bad uid!','',null),/Geçersiz/);
- await assert.rejects(banAccount(pool,auth,'user9','x'.repeat(201),null),/200 karakter/);
+ await assert.rejects(unbanAccount(pool,auth,store,'user123'),/engelli listesinde yok/);
+ await assert.rejects(banAccount(pool,store,'admin1','',"admin1"),/Yönetici/);
+ await assert.rejects(banAccount(pool,store,'bad uid!','',null),/Geçersiz/);
+ await assert.rejects(banAccount(pool,store,'user9','x'.repeat(201),null),/200 karakter/);
 });
 
-test('ban still applies when the Firebase user no longer exists',async()=>{
+test('a failed marker write is reported while the server ban stays in place',async()=>{
  resetBanSchemaForTest();
  const pool=banPool();
- const auth={async updateUser(){const e=new Error('missing');e.code='auth/user-not-found';throw e;},async revokeRefreshTokens(){}};
- assert.deepEqual(await banAccount(pool,auth,'ghost1','',null),{banned:true});
- assert.equal(pool.banned.has('ghost1'),true);
+ const store={doc:()=>({async set(){throw new Error('firestore down');}})};
+ await assert.rejects(banAccount(pool,store,'user123','',null),/firestore down/);
+ assert.equal(pool.banned.has('user123'),true);
 });
 
 test('password reset requests can be rejected or deleted from the panel',async()=>{

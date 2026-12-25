@@ -25,6 +25,19 @@ test('new immediate chat messages push only a generic event to recipient devices
  assert.equal(sent[0].android.ttl,'3600s');
 });
 
+test('a banned account receives no chat push and can neither wake nor be woken',async()=>{
+ const sent=[];
+ const service=new Services({}, {push:async message=>{sent.push(message);return true;},isBanned:async uid=>uid==='recipient'});
+ service.store={
+  get:async path=>path==='chats/direct'?chat:{scheduled:{booleanValue:false},members:chat.members},
+  list:async()=>[{token:encoded('fcm-device-token-123456789')}],
+ };
+ await service.notifyChatMessages(['chats/direct/messages/message'],{uid:'sender'},'request-id');
+ for(const [from,to] of [['sender','recipient'],['recipient','sender']])
+  await assert.rejects(service.nudge('/nudge',{sourceKey:'chat/direct',recipientUid:to},{uid:from}),e=>e.status===403);
+ assert.equal(sent.length,0);
+});
+
 test('scheduled and non-chat documents do not send push notifications',async()=>{
  const sent=[];
  const service=new Services({}, {push:async message=>{sent.push(message);return true;}});
