@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listAccounts,listPasswordResetLogs,completePasswordReset,rejectPasswordReset,deletePasswordReset,accountAccess,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,accountAccess,listBans,banAccount,unbanAccount,resetBanSchemaForTest} from '../src/admin_accounts.mjs';
 
 test('account list reads through the privileged list function',async()=>{
  const queries=[];
@@ -55,10 +55,42 @@ test('approving an old request without uid finds the account by e-mail',async()=
   async setCustomUserClaims(uid,claims){calls.push(['claims',uid,claims]);},
  };
  const result=await completePasswordReset(pool,auth,'7');
- assert.deepEqual(result,{completed:true,uid:'u9'});
- assert.deepEqual(calls,[['byEmail','melek@example.com'],['update','u9','000000'],['claims','u9',{a:1,passwordResetRequired:true}]]);
+ const {temporaryPassword,...rest}=result;
+ assert.deepEqual(rest,{completed:true,uid:'u9'});
+ assert.match(temporaryPassword,/^[A-Za-z0-9_-]{12}$/);
+ const claims=calls[2][2];
+ assert.deepEqual(calls.slice(0,2),[['byEmail','melek@example.com'],['update','u9',temporaryPassword]]);
+ assert.equal(claims.a,1);
+ assert.equal(claims.passwordResetRequired,true);
+ assert.ok(claims.passwordResetExpires>Date.now()&&claims.passwordResetExpires<=Date.now()+30*60*1000);
+ assert.ok(!JSON.stringify([claims,updates]).includes(temporaryPassword));
  assert.match(updates[0].sql,/status='completed',uid=\$2/);
  assert.deepEqual(updates[0].params,['7','u9',['pending','sent','error']]);
+
+ // Aynı işaretle yeni şifre belirleme.
+ const done=[];
+ const account={
+  async getUser(){return{customClaims:claims};},
+  async updateUser(uid,data){done.push(['update',uid,data.password]);},
+  async setCustomUserClaims(uid,next){done.push(['claims',uid,next]);},
+ };
+ const session={uid:'u9',authTime:Date.now()};
+ await assert.rejects(finishPasswordReset(account,{uid:'u9',authTime:Date.now()-600000},'yeni-sifre-1'),/yeniden giriş/);
+ await assert.rejects(finishPasswordReset(account,session,'kisa'),/8–128/);
+ await assert.rejects(finishPasswordReset(account,session,undefined),/8–128/);
+ await assert.rejects(finishPasswordReset(account,session,temporaryPassword),/aynı olamaz/);
+ await assert.rejects(finishPasswordReset(account,{uid:'u9',authTime:claims.passwordResetExpires},'yeni-sifre-1',claims.passwordResetExpires),/süresi doldu/);
+ assert.equal(done.length,0);
+ assert.deepEqual(await finishPasswordReset(account,session,'yeni-sifre-1'),{ok:true});
+ assert.deepEqual(done,[['update','u9','yeni-sifre-1'],['claims','u9',{a:1}]]);
+});
+
+test('old 000000 flags count as expired and rules block flagged sessions',async()=>{
+ const account={async getUser(){return{customClaims:{passwordResetRequired:true}};}};
+ await assert.rejects(finishPasswordReset(account,{uid:'u1',authTime:Date.now()},'yeni-sifre-1'),/süresi doldu/);
+ const rules=readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8');
+ assert.match(rules,/request\.auth\.token\.get\('passwordResetRequired', false\) != true/);
+ assert.equal(rules.match(/request\.auth != null/g).length,1);
 });
 
 test('completed or unknown requests cannot be approved again',async()=>{

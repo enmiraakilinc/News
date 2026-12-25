@@ -610,7 +610,7 @@ class _LettersViewState extends State<_LettersView>
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Chip(
                         label: Text(
-                          formatDisplayDate(day),
+                          chatDayLabel(day),
                           style: const TextStyle(fontSize: 11),
                         ),
                         side: BorderSide.none,
@@ -641,7 +641,9 @@ class _LettersViewState extends State<_LettersView>
                               ? 'Gönderiliyor…'
                               : letter.readByRecipient
                               ? '✓✓ Okundu'
-                              : '✓ İletildi')
+                              : letter.deliveredAt != null
+                              ? '✓✓ İletildi'
+                              : '✓ Gönderildi')
                         : null,
                     info: letter.fromMe && letter.sentDate != null
                         ? MessageInfo(

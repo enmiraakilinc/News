@@ -46,7 +46,6 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Defne'), findsOneWidget);
-      expect(find.text('Profil yükleniyor…'), findsOneWidget);
       expect(tester.takeException(), isNull);
       profile.complete('Ben');
       contacts.complete();
@@ -180,7 +179,11 @@ void main() {
         ),
       ),
     );
-    expect(find.byTooltip('Geleceğe gönder'), findsNothing);
+    await tester.tap(find.byTooltip('Ekle'));
+    await tester.pumpAndSettle();
+    expect(find.text('Geleceğe gönder'), findsNothing);
+    await tester.tapAt(const Offset(400, 10));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -191,7 +194,9 @@ void main() {
         ),
       ),
     );
-    expect(find.byTooltip('Geleceğe gönder'), findsOneWidget);
+    await tester.tap(find.byTooltip('Ekle'));
+    await tester.pumpAndSettle();
+    expect(find.text('Geleceğe gönder'), findsOneWidget);
   });
   testWidgets('Received messages offer delete-for-me', (tester) async {
     await tester.pumpWidget(
@@ -376,7 +381,9 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextField), 'Taslak');
-    await tester.tap(find.byTooltip('Dosya gönder'));
+    await tester.tap(find.byTooltip('Ekle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dosya gönder'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Geri dön'), findsOneWidget);
     await tester.tap(find.text('Vazgeç ve geri dön'));

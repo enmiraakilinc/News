@@ -19,6 +19,8 @@ td { overflow-wrap: anywhere; }
 td button { margin: 2px 4px 2px 0; }
 h2 { margin: 28px 0 8px; font-size: 20px; }
 td.sha { word-break: break-all; font-size: 12px; }
+details p { margin: 6px 0; white-space: pre-wrap; font-size: 14px; }
+summary { cursor: pointer; }
 .badge { display: inline-block; background: #fbe3e1; color: #8c1d18; border-radius: 6px; padding: 2px 8px; font-size: 13px; }
 #status { min-height: 1.4em; color: #2f6b2f; }
 #status.error { color: #b3261e; }

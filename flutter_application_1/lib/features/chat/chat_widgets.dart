@@ -42,6 +42,7 @@ class MessageBubble extends StatelessWidget {
   final bool highlighted;
   final VoidCallback? onDelete;
   final VoidCallback? onEdit;
+  final VoidCallback? onReport;
   final void Function(String)? onReact;
   final Map<String, String> reactions;
   final MessageInfo? info;
@@ -66,6 +67,7 @@ class MessageBubble extends StatelessWidget {
     this.info,
     this.onDelete,
     this.onEdit,
+    this.onReport,
     this.onReact,
     this.reactions = const {},
   });
@@ -154,6 +156,7 @@ class MessageBubble extends StatelessWidget {
                     onDelete == null &&
                     onEdit == null &&
                     onReact == null &&
+                    (mine || onReport == null) &&
                     !canStar &&
                     !canCopy &&
                     !canExtend &&
@@ -216,6 +219,12 @@ class MessageBubble extends StatelessWidget {
                             'Yanıtla',
                             Icons.reply,
                           ),
+                        if (!mine && onReport != null)
+                          const ConversationAction(
+                            'report',
+                            'Şikâyet et',
+                            Icons.flag_outlined,
+                          ),
                         if (onDelete != null)
                           ConversationAction(
                             'delete',
@@ -259,6 +268,8 @@ class MessageBubble extends StatelessWidget {
                         onReply?.call();
                       case 'delete':
                         onDelete?.call();
+                      case 'report':
+                        onReport?.call();
                     }
                   },
             child: Padding(
@@ -354,42 +365,53 @@ class MessageBubble extends StatelessWidget {
                     color: foreground.withValues(alpha: .75),
                   ),
                   if (starred) const Icon(Icons.star, size: 14),
-                  if (chatStatusIsRead(status))
-                    Text.rich(
-                      TextSpan(
-                        text: '$time  ',
-                        children: [
-                          TextSpan(
-                            text: chatReadLabel,
-                            style: TextStyle(
-                              color: colors.read,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          TextSpan(
-                            text: status!.substring(chatReadLabel.length),
-                          ),
-                        ],
-                      ),
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: foreground.withValues(alpha: .75),
-                      ),
-                    )
-                  else
-                    Text(
-                      '$time${status == null ? '' : '  ${status!}'}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: foreground.withValues(alpha: .75),
-                      ),
-                    ),
+                  _statusLine(foreground, colors.read),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Saat ve durum isareti. Durum yazilmaz: saat simgesi gonderiliyor, tek
+  /// tik gonderildi, cift tik iletildi, mavi cift tik okundu.
+  Widget _statusLine(Color foreground, Color readColor) {
+    var rest = status;
+    IconData? icon;
+    String? label;
+    var color = foreground.withValues(alpha: .75);
+    final style = TextStyle(fontSize: 10, color: color);
+    for (final (text, mark, spoken) in const [
+      ('Gönderiliyor…', Icons.schedule, 'Gönderiliyor'),
+      (chatReadLabel, Icons.done_all, 'Okundu'),
+      ('✓✓ İletildi', Icons.done_all, 'İletildi'),
+      ('✓ Gönderildi', Icons.done, 'Gönderildi'),
+    ]) {
+      if (status?.startsWith(text) ?? false) {
+        icon = mark;
+        label = spoken;
+        rest = status!.substring(text.length);
+        if (chatStatusIsRead(status)) color = readColor;
+        break;
+      }
+    }
+    if (icon == null) {
+      return Text('$time${rest == null ? '' : '  $rest'}', style: style);
+    }
+    return Text.rich(
+      TextSpan(
+        text: '$time  ',
+        children: [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Icon(icon, size: 15, color: color, semanticLabel: label),
+          ),
+          TextSpan(text: rest),
+        ],
+      ),
+      style: style,
     );
   }
 }
@@ -1136,12 +1158,35 @@ class _ChatComposerState extends State<ChatComposer>
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (widget.coupleId != null)
-                  IconButton(
-                    onPressed: _sending ? null : _schedule,
-                    icon: const Icon(Icons.schedule_outlined),
-                    tooltip: 'Geleceğe gönder',
-                  ),
+                PopupMenuButton<String>(
+                  requestFocus: false,
+                  onOpened: _hideComposerKeyboard,
+                  onCanceled: () => _focus.canRequestFocus = true,
+                  enabled: !_sending,
+                  tooltip: 'Ekle',
+                  icon: const Icon(Icons.add),
+                  onSelected: (value) {
+                    _focus.canRequestFocus = true;
+                    value == 'file' ? _attach() : _schedule();
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'file',
+                      child: ConversationMenuLabel(
+                        icon: Icons.attach_file,
+                        label: 'Dosya gönder',
+                      ),
+                    ),
+                    if (widget.coupleId != null)
+                      const PopupMenuItem(
+                        value: 'later',
+                        child: ConversationMenuLabel(
+                          icon: Icons.schedule_outlined,
+                          label: 'Geleceğe gönder',
+                        ),
+                      ),
+                  ],
+                ),
                 Expanded(
                   child: _KeyboardOpenBuilder(
                     builder: (context, keyboardOpen) => TextField(
@@ -1172,11 +1217,6 @@ class _ChatComposerState extends State<ChatComposer>
                       ),
                     ),
                   ),
-                ),
-                IconButton(
-                  onPressed: _sending ? null : _attach,
-                  icon: const Icon(Icons.attach_file),
-                  tooltip: 'Dosya gönder',
                 ),
                 PopupMenuButton<String>(
                   requestFocus: false,

@@ -169,6 +169,7 @@ void main() {
           .first,
     );
     await tester.ensureVisible(options);
+    await tester.pumpAndSettle();
     await tester.tap(options);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Düzenle'));
@@ -221,6 +222,10 @@ void main() {
 
   test('PIN survives keyboard spaces and other digit forms', () {
     expect(pinMatches('1703', '1703'), isTrue);
+    final stored = hashPin('1703');
+    expect(stored, isNot(contains(':1703')));
+    expect(pinMatches('1703', stored), isTrue);
+    expect(pinMatches('1704', stored), isFalse);
     expect(pinMatches(' 1703 \n', '1703'), isTrue);
     expect(pinMatches('17\u200B03', '1703'), isTrue);
     expect(pinMatches('\u0661\u0667\u0660\u0663', '1703'), isTrue);

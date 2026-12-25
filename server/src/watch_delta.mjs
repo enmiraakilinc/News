@@ -3,8 +3,14 @@
 // ACL ancestors still invalidate dependent reads immediately.
 export function affectsWatch(request,changed){
  if(typeof changed!=='string')return true;
- if(/^(couples|chats)\/[^/]+$/.test(changed))return true;
  const path=request.kind==='document'?request.path:request.query?.path;
+ const root=/^(couples|chats)\/[^/]+$/.exec(changed);
+ if(root){
+  // Reads inside another chat or couple never depend on this one's membership.
+  // Everything else (media, lists) may, so it still re-runs.
+  const own=path&&/^(couples|chats)\/[^/]+/.exec(path);
+  return !own||own[0]===changed;
+ }
  if(!path)return true;
  if(path===changed||path.startsWith(changed+'/'))return true;
  return request.kind==='query'&&changed.slice(0,changed.lastIndexOf('/'))===path;

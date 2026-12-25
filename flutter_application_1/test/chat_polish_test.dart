@@ -123,8 +123,12 @@ void main() {
         ),
       );
       expect(find.byTooltip('Ek gönder'), findsNothing);
-      expect(find.byTooltip('Dosya gönder'), findsOneWidget);
-      expect(find.byTooltip('Geleceğe gönder'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ekle'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dosya gönder'), findsOneWidget);
+      expect(find.text('Geleceğe gönder'), findsOneWidget);
+      await tester.tapAt(const Offset(300, 10));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Fotoğraf, video veya konum'));
       await tester.pumpAndSettle();
       expect(find.text('Galeriden fotoğraf seç'), findsOneWidget);

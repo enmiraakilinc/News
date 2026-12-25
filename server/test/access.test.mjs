@@ -45,7 +45,7 @@ test('SQL fields and user values are always parameters',()=>{
 });
 test('descending cursor uses document path to break equal timestamp ties',()=>{
  const q=compileQuery({path:'couples/a/letters',orders:[{field:['createdAt'],descending:true}],startAfter:[{timestampValue:'2026-10-24T14:00:00Z'},value('couples/a/letters/z')],limit:50},'alice');
- assert.match(q.text,/< /);assert.match(q.text,/to_jsonb\(path\) DESC/);assert.ok(q.values.includes(50));
+ assert.match(q.text,/< /);assert.match(q.text,/neural\.path_sort\(path\) DESC/);assert.ok(q.values.includes(50));
 });
 test('count honours query limits',()=>{
  const q=compileQuery({path:'couples/a/letters',limit:50},'alice',{count:true});

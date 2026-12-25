@@ -25,3 +25,11 @@ test('order-only updates retain existing media without resending its bytes',()=>
  assert.deepEqual(delta.next({rows:[b,a]}),{patch:{upserts:[],remove:[],order:['b','a']}});
  assert.deepEqual(delta.next({rows:[]}),{patch:{upserts:[],remove:['b','a'],order:[]}});
 });
+
+test('a chat change does not re-run another chat, but still re-runs dependent reads',()=>{
+ const q=path=>({kind:'query',query:{path}});
+ assert.equal(affectsWatch(q('chats/b/messages'),'chats/a'),false);
+ assert.equal(affectsWatch(q('chats/a/messages'),'chats/a'),true);
+ assert.equal(affectsWatch(q('chatMedia/x/chunks'),'chats/a'),true);
+ assert.equal(affectsWatch(q('chats'),'chats/a'),true);
+});

@@ -22,10 +22,12 @@ with tarfile.open(fileobj=payload,mode='w:gz') as archive:
         archive.add(ROOT/'server'/relative,arcname=relative)
     for path in (ROOT/'server/src').glob('*.mjs'):
         archive.add(path,arcname='src/'+path.name)
+    archive.add(ROOT/'server/src/pages/news.json',arcname='src/pages/news.json')
 options={
  'archive':base64.b64encode(payload.getvalue()).decode(),
  'credential':None if args.api_only else args.read_only_credential.read_text(encoding='utf-8'),
- 'sql':[(ROOT/'server/sql'/name).read_text(encoding='utf-8') for name in ('001_documents.sql','002_read_access.sql','003_primary_writes.sql','004_retention.sql','005_services.sql','006_media_expiry.sql','007_presence.sql')],
+ # Eski dosyalar kuralları baştan yazar; hepsi sırayla çalışmazsa sonraki düzeltmeler silinir.
+ 'sql':[path.read_text(encoding='utf-8') for path in sorted((ROOT/'server/sql').glob('*.sql'))],
  'nginx':(ROOT/'server/deploy/nginx.conf').read_text(encoding='utf-8').replace('__NEURAL_HOST__',urlparse(public_url()).hostname or ''),
 }
 # The credential is transmitted on SSH stdin, never command arguments or logs.

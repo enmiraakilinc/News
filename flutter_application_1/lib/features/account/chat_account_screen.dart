@@ -22,6 +22,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
   bool _busy = true;
   bool _login = false;
   bool _change = false;
+  bool _forced = false; // geçici şifre: yeni şifre belirlenmeden vazgeçilemez
 
   @override
   void initState() {
@@ -42,6 +43,18 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
         _busy = false;
       });
     }
+    try {
+      // Uygulama kapatılıp açılsa da zorunluluk sürer.
+      if (legacy != null &&
+          await ChatAccount.passwordChangeRequired() &&
+          mounted) {
+        setState(() {
+          _forced = true;
+          _change = true;
+          _login = false;
+        });
+      }
+    } catch (_) {}
     try {
       final name = await ChatAccount.attachIdentity();
       if (mounted && name != null) setState(() => _usernameShown = name);
@@ -87,7 +100,10 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
       } else if (_change) {
         await ChatAccount.changePassword(_oldPassword.text, _password.text);
         if (mounted) {
-          setState(() => _change = false);
+          setState(() {
+            _change = false;
+            _forced = false;
+          });
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(const SnackBar(content: Text('Şifren değiştirildi.')));
@@ -160,6 +176,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     if (!await ChatAccount.passwordChangeRequired()) return true;
     if (mounted) {
       setState(() {
+        _forced = true;
         _change = true;
         _login = false;
         _oldPassword.text = _password.text;
@@ -204,8 +221,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Talebin yöneticiye iletildi. Onaylanınca şifren 000000 olur; '
-              'bu şifreyle girip kendi yeni şifreni belirlersin.',
+              'Talebin yöneticiye iletildi. Onaylanınca yönetici sana 30 dakika '
+              'geçerli bir geçici şifre verir; girip yeni şifreni belirlersin.',
             ),
           ),
         );
@@ -227,6 +244,57 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
     onSubmitted: (_) => _submit(),
     decoration: InputDecoration(labelText: label),
   );
+
+  Future<void> _deleteAccount() async {
+    var password = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hesabını kalıcı olarak sil?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Hesabın, mesajların ve dosyaların sunucudan silinir. Geri alınamaz.',
+            ),
+            TextField(
+              obscureText: true,
+              onChanged: (value) => password = value,
+              decoration: const InputDecoration(labelText: 'Şifren'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sil'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ChatAccount.deleteAccount(password);
+      if (mounted) {
+        setState(() {
+          _usernameShown = null;
+          _login = true;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = ChatAccount.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -256,6 +324,8 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                             setState(() {
                               _usernameShown = null;
                               _login = true;
+                              _change = false;
+                              _forced = false;
                               _error = null;
                             });
                           }
@@ -272,6 +342,14 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 icon: const Icon(Icons.logout),
                 label: const Text('Çıkış Yap'),
               ),
+              if (!_forced)
+                TextButton(
+                  onPressed: _busy ? null : _deleteAccount,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  child: const Text('Hesabımı sil'),
+                ),
               const Divider(height: 32),
             ],
             if (!active || _login)
@@ -336,7 +414,7 @@ class _ChatAccountScreenState extends State<ChatAccountScreen> {
                 onPressed: _busy ? null : () => setState(() => _login = true),
                 child: const Text('Başka hesaba giriş yap'),
               ),
-            if (active && (_login || _change))
+            if (active && !_forced && (_login || _change))
               TextButton(
                 onPressed: _busy
                     ? null

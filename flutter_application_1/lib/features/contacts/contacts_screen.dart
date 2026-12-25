@@ -1,8 +1,10 @@
 // Kişi listesi ve kalıcı kişi silmedir.
 import '../chat/delivery_status.dart';
+import '../../core/utils/date_format.dart';
 import 'contact_names.dart';
 import '../chat/search/message_search.dart';
 import '../chat/letters_screen.dart';
+import '../chat/report_flow.dart';
 import '../../core/theme/chat_theme.dart';
 import '../media/message_content.dart';
 
@@ -168,9 +170,116 @@ class _ContactsScreenState extends State<ContactsScreen> {
     super.dispose();
   }
 
+  Future<String?> _pick(List<(String, IconData, String, String?)> items) =>
+      showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final (value, icon, title, subtitle) in items)
+                ListTile(
+                  leading: Icon(icon),
+                  title: Text(title),
+                  subtitle: subtitle == null ? null : Text(subtitle),
+                  onTap: () => Navigator.pop(sheet, value),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _chatMenu(Conversation chat) async {
+    final choice = await _pick([
+      ('rename', Icons.edit_outlined, 'Adını değiştir', null),
+      if (!chat.group) ('delete', Icons.delete_outline, 'Kişiyi sil', null),
+      ('report', Icons.flag_outlined, 'Şikâyet et ve engelle', null),
+    ]);
+    if (!mounted || choice == null) return;
+    if (choice == 'delete') {
+      await _remove(chat);
+    } else if (choice == 'report') {
+      await _report(chat);
+    } else {
+      await ContactNames.rename(context, chat.id, chat.displayTitle);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _posniMenu() async {
+    final choice = await _pick(const [
+      ('rename', Icons.edit_outlined, 'Sohbet adını değiştir', null),
+      ('delete', Icons.delete_outline, 'Kişiyi sil', null),
+    ]);
+    if (!mounted || choice == null) return;
+    if (choice == 'delete') {
+      await _removeId(ContactNames.posniId);
+    } else {
+      await ContactNames.rename(context, ContactNames.posniId, 'Posni');
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Profil adi yoksa once ad sorulur; davet kodu ad olmadan calismaz.
+  Future<String?> _knownName() async {
+    try {
+      return _profileName ?? await _profile;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _addContact() async {
+    if (await _knownName() == null) {
+      if (mounted) await _name();
+      if (!mounted || _profileName == null) return;
+    }
+    if (!mounted) return;
+    final choice = await _pick(const [
+      (
+        'invite',
+        Icons.add,
+        'Kod üret',
+        'Kod 1 saat geçerli, tek kişi için kullanılır.',
+      ),
+      ('join', Icons.pin_outlined, 'Kod gir', 'Arkadaşının verdiği kodu yaz.'),
+    ]);
+    if (!mounted || choice == null) return;
+    choice == 'invite' ? await _invite() : await _join();
+  }
+
+  Future<void> _profileSheet() async {
+    final name = await _knownName();
+    if (!mounted) return;
+    final choice = await _pick([
+      ('name', Icons.edit_outlined, name ?? 'Profil adını belirle', 'Adım'),
+      ('photo', Icons.add_a_photo_outlined, 'Fotoğraf veya emoji', null),
+      ('account', Icons.manage_accounts_outlined, 'Sohbet hesabı', null),
+    ]);
+    if (!mounted || choice == null) return;
+    if (choice == 'name') {
+      await _name(name);
+    } else if (choice == 'photo') {
+      await _run(() => editProfileAvatar(context));
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ChatAccountScreen()),
+      );
+      if (mounted) _retry();
+    }
+  }
+
   Future<void> _remove(Conversation chat) async {
     if (chat.group) return;
     await _removeId(chat.id);
+  }
+
+  /// Engelleme kişiyi iki taraftan siler; yeniden yazmak yeni davet ister.
+  Future<void> _report(Conversation chat) async {
+    final block = await reportChat(context, chatId: chat.id, group: chat.group);
+    if (block && mounted) await _deleteContact(chat.id);
   }
 
   Future<void> _removeId(String id) async {
@@ -194,6 +303,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
       ),
     );
     if (ok != true) return;
+    await _deleteContact(id);
+  }
+
+  Future<void> _deleteContact(String id) async {
     // Kişi listeden anında kalkar; sunucu yanıtı (200/204/404) beklenmez.
     if (id != ContactNames.posniId && mounted) {
       setState(() {
@@ -490,70 +603,47 @@ class _ContactsScreenState extends State<ContactsScreen> {
       title: const Text('Sohbetler'),
       actions: [
         IconButton(
-          tooltip: 'Kişisel sohbet hesabı',
-          icon: const Icon(Icons.manage_accounts_outlined),
-          onPressed: _busy
-              ? null
-              : () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ChatAccountScreen(),
-                    ),
-                  );
-                  if (mounted) _retry();
-                },
-        ),
-        IconButton(
           onPressed: _busy ? null : _group,
           icon: const Icon(Icons.group_add_outlined),
           tooltip: 'Grup kur',
         ),
+        IconButton(
+          tooltip: 'Profilim ve hesabım',
+          onPressed: _busy ? null : _profileSheet,
+          icon: CoupleService.uid == null
+              ? const Icon(Icons.account_circle_outlined)
+              : ProfileAvatar(userId: CoupleService.uid!),
+        ),
       ],
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: _busy ? null : _addContact,
+      icon: const Icon(Icons.person_add_alt),
+      label: const Text('Kişi ekle'),
     ),
     body: Column(
       children: [
-        Card(
-          margin: const EdgeInsets.all(16),
-          child: ListTile(
-            leading: const ContactAvatar(contactId: ContactNames.posniId),
-            title: Text(
-              ContactNames.name(ContactNames.posniId, 'Posni'),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: const Text('Mektuplar ve sohbet'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Sohbet adını değiştir',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () async {
-                    await ContactNames.rename(
-                      context,
-                      ContactNames.posniId,
-                      'Posni',
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (_) => _removeId(ContactNames.posniId),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'delete', child: Text('Kişiyi sil')),
-                  ],
-                ),
-              ],
-            ),
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const LettersScreen()),
-              );
-              if (mounted) setState(() {});
-            },
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 8,
           ),
+          leading: const ContactAvatar(contactId: ContactNames.posniId),
+          title: Text(
+            ContactNames.name(ContactNames.posniId, 'Posni'),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: const Text('Mektuplar ve sohbet'),
+          onLongPress: _posniMenu,
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LettersScreen()),
+            );
+            if (mounted) setState(() {});
+          },
         ),
+        const Divider(height: 1, indent: 76),
         Expanded(
           child: FutureBuilder<String?>(
             future: _profile,
@@ -564,44 +654,6 @@ class _ContactsScreenState extends State<ContactsScreen> {
                   profileName == null;
               return Column(
                 children: [
-                  ListTile(
-                    leading: InkWell(
-                      onTap: _busy
-                          ? null
-                          : () => _run(() => editProfileAvatar(context)),
-                      child: CoupleService.uid == null
-                          ? const CircleAvatar(
-                              child: Icon(Icons.person_outline),
-                            )
-                          : ProfileAvatar(userId: CoupleService.uid!),
-                    ),
-                    title: Text(
-                      profileName ??
-                          (profileLoading
-                              ? 'Profil yükleniyor…'
-                              : 'Profil adını belirle'),
-                    ),
-                    subtitle: const Text(
-                      'Kendi profilin · Kişi ayarları sohbetin içinde',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _run(() => editProfileAvatar(context)),
-                          icon: const Icon(Icons.add_a_photo_outlined),
-                          tooltip: 'Kendi profil fotoğrafını veya emojini seç',
-                        ),
-                        IconButton(
-                          onPressed: _busy ? null : () => _name(profileName),
-                          icon: const Icon(Icons.edit_outlined),
-                          tooltip: 'Adını değiştir',
-                        ),
-                      ],
-                    ),
-                  ),
                   if (profileLoading) const LinearProgressIndicator(),
                   if (profile.hasError)
                     ListTile(
@@ -620,34 +672,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                       onPressed: _busy ? null : () => _name(),
                       child: const Text('Kendi profil adını belirle'),
                     ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _busy || profileName == null
-                                ? null
-                                : _invite,
-                            icon: const Icon(Icons.add),
-                            label: const Text('Kod üret'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _busy || profileName == null
-                                ? null
-                                : _join,
-                            icon: const Icon(Icons.pin_outlined),
-                            label: const Text('Kod gir'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   if (_busy) const LinearProgressIndicator(),
-                  const SizedBox(height: 12),
                   Expanded(
                     child: StreamBuilder<List<Conversation>>(
                       stream: _stream,
@@ -674,7 +699,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             child: Padding(
                               padding: EdgeInsets.all(24),
                               child: Text(
-                                'Henüz kişi yok. Bir davet kodu üret veya arkadaşının kodunu gir.',
+                                'Henüz kişi yok. "Kişi ekle" ile davet kodu üret veya arkadaşının kodunu gir.',
                                 textAlign: TextAlign.center,
                               ),
                             ),
@@ -716,45 +741,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                     ? '${chat.members.length} kişi • Grup sohbeti'
                                     : 'Birebir sohbet',
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  ChatUnreadBadge(chatId: chat.id),
-                                  PopupMenuButton<String>(
-                                    onSelected: (value) async {
-                                      if (value == 'delete') {
-                                        await _remove(chat);
-                                      } else {
-                                        await ContactNames.rename(
-                                          context,
-                                          chat.id,
-                                          chat.displayTitle,
-                                        );
-                                        if (mounted) setState(() {});
-                                      }
-                                    },
-                                    itemBuilder: (_) => [
-                                      const PopupMenuItem(
-                                        value: 'rename',
-                                        child: Text('Adını değiştir'),
-                                      ),
-                                      if (!chat.group)
-                                        const PopupMenuItem(
-                                          value: 'delete',
-                                          child: Text('Kişiyi sil'),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              onLongPress: () async {
-                                await ContactNames.rename(
-                                  context,
-                                  chat.id,
-                                  chat.displayTitle,
-                                );
-                                if (mounted) setState(() {});
-                              },
+                              trailing: ChatUnreadBadge(chatId: chat.id),
+                              onLongPress: () => _chatMenu(chat),
                               onTap: () => _openChat(chat),
                             );
                           },
@@ -974,6 +962,20 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
   }
 
+  Future<void> _reportConversation() async {
+    final id = widget.conversation.id;
+    final block = await reportChat(
+      context,
+      chatId: id,
+      group: widget.conversation.group,
+    );
+    if (!block || !mounted) return;
+    await _action(() async {
+      await ChatService.deleteDirect(id);
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
   @override
   Widget build(BuildContext context) => ChatScaffold(
     starsSource: 'chat/${widget.conversation.id}',
@@ -990,6 +992,13 @@ class _ConversationScreenState extends State<ConversationScreen>
                   MessageSearchScreen(source: 'chat/${widget.conversation.id}'),
             ),
           ),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Sohbet seçenekleri',
+          onSelected: (_) => _reportConversation(),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'report', child: Text('Şikâyet et')),
+          ],
         ),
       ],
       title: ContactChatHeader(
@@ -1135,7 +1144,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Chip(
                           label: Text(
-                            '${date.day}.${date.month}.${date.year}',
+                            chatDayLabel(date),
                             style: const TextStyle(fontSize: 11),
                           ),
                           side: BorderSide.none,
@@ -1222,6 +1231,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                             )
                           : null,
                       reactions: message.reactions,
+                      onReport: message.mine ? null : _reportConversation,
                       onReact: message.unlocked
                           ? (emoji) => _action(
                               () => ChatService.react(

@@ -1,7 +1,9 @@
-Sohbet hızı ve kararlılık:
-• Mesajlar artık sohbetten çıkıp girmeden gider ve gelir; bağlantı koptuğunda kendiliğinden toparlanır.
-• Sohbet ekranları sunucuya daha az bağlantı açar; mesajlaşma daha hızlı ve takılmasız.
-• Uygulama öne gelince bekleyen mesajlar hemen gönderilir.
-• "Profil bilgisi alınamadı" hatası giderildi; adın bağlantı yavaşken de görünür.
-• Telefon saati biraz geride olsa da gelen aramalar çalar.
-Build code: 2141
+Yeni görünüm ve düzeltmeler:
+• Ana sayfa, haberler, sohbet ve ayarlar ekranları yenilendi.
+• Haberler gazete düzeninde; artık içinde arama da yapılabiliyor.
+• Mesaj durumu tiklerle gösteriliyor, okununca mavi oluyor.
+• Telefon saati biraz geride olsa da arama bildiriminden arama açılıyor.
+• Zor ağlarda aramaların bağlanması için aktarım sunucusu eklendi.
+• Hesabını silebilir ve bir kullanıcıyı şikâyet edebilirsin.
+• PIN telefonda artık düz yazı olarak saklanmıyor.
+Build code: 2142

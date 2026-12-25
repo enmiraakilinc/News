@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/notifications/incoming_call_settings.dart';
 import '../storage/storage_monitor.dart';
+import '../account/admin_only.dart';
 import '../../core/security/feature_access.dart';
 import 'exit_reasons.dart';
 
 class AppSettingsScreen extends StatelessWidget {
-  const AppSettingsScreen({super.key});
+  /// Gizli alanin bildirim ayarlari ile gorunum ve guvenlik bolumleri.
+  final Widget? notifications, extra;
+  const AppSettingsScreen({super.key, this.notifications, this.extra});
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -22,11 +25,13 @@ class AppSettingsScreen extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
-        const _SettingsHeader('Bildirimler'),
+        const SettingsHeader('Bildirimler'),
+        ?notifications,
         const NotificationsPanel(),
+        ?extra,
         const Divider(height: 24),
-        const _SettingsHeader('Uygulama'),
-        const StorageStatusCard(),
+        const SettingsHeader('Uygulama'),
+        const AdminOnly(child: StorageStatusCard()),
         const UpdateCheckTile(),
         ListTile(
           leading: const Icon(Icons.verified_user_outlined),
@@ -41,8 +46,8 @@ class AppSettingsScreen extends StatelessWidget {
   );
 }
 
-class _SettingsHeader extends StatelessWidget {
-  const _SettingsHeader(this.text);
+class SettingsHeader extends StatelessWidget {
+  const SettingsHeader(this.text, {super.key});
   final String text;
   @override
   Widget build(BuildContext context) => Padding(

@@ -117,6 +117,7 @@ class WakeupService {
     String sourceKey, {
     DateTime? fireAt,
     bool cancel = false,
+    String note = '',
   }) async {
     await CoupleService.ensureReady();
     final url = await endpoint();
@@ -158,6 +159,7 @@ class WakeupService {
           body: jsonEncode({
             'sourceKey': sourceKey,
             'recipientUid': recipient,
+            'note': note,
             if (fireAt != null) 'fireAt': fireAt.millisecondsSinceEpoch,
           }),
         )
@@ -333,6 +335,36 @@ class _WakeupSettingsState extends State<WakeupSettings> {
     }
   }
 
+  Future<String?> _askWakeNote() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Not (isteğe bağlı)'),
+        content: TextField(
+          controller: controller,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            hintText: 'Örn. Ahmet',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Gönder'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -411,9 +443,14 @@ class _WakeupSettingsState extends State<WakeupSettings> {
           onTap: _busy
               ? null
               : () async {
+                  final note = await _askWakeNote();
+                  if (note == null || !mounted) return;
                   setState(() => _busy = true);
                   try {
-                    final message = await WakeupService.send(widget.sourceKey);
+                    final message = await WakeupService.send(
+                      widget.sourceKey,
+                      note: note,
+                    );
                     if (context.mounted) {
                       ScaffoldMessenger.of(
                         context,
@@ -451,11 +488,14 @@ class _WakeupSettingsState extends State<WakeupSettings> {
                     time.minute,
                   );
                   if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
+                  final note = await _askWakeNote();
+                  if (note == null || !mounted) return;
                   setState(() => _busy = true);
                   try {
                     final message = await WakeupService.send(
                       widget.sourceKey,
                       fireAt: at,
+                      note: note,
                     );
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(

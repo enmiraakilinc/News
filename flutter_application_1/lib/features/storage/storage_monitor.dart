@@ -33,7 +33,9 @@ class StorageMonitor {
       'storage_last_report_oracle',
       jsonEncode(report),
     );
-    warning.value = report['warning'] == true;
+    warning.value =
+        report['warning'] == true ||
+        (report['turn'] as Map?)?['warning'] == true;
     return report;
   }
 }
@@ -80,6 +82,10 @@ class _StorageStatusCardState extends State<StorageStatusCard> {
     final bytes = (_report?['bytes'] as num?)?.toDouble();
     final limit = (_report?['limitBytes'] as num?)?.toDouble();
     final warning = _report?['warning'] == true;
+    final turn = _report?['turn'] as Map?;
+    final turnBytes = (turn?['bytes'] as num?)?.toDouble();
+    final turnLimit = (turn?['limitBytes'] as num?)?.toDouble();
+    final turnWarning = turn?['warning'] == true;
     final observed = DateTime.tryParse(
       _report?['observedAt'] as String? ?? '',
     )?.toLocal();
@@ -130,6 +136,24 @@ class _StorageStatusCardState extends State<StorageStatusCard> {
                     ? 'Ölçüm alınıyor…'
                     : 'Depolama ölçümü şu anda alınamadı.',
               ),
+            if (turnBytes != null && turnLimit != null && turnLimit > 0) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Arama aktarımı (TURN), bu ay',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                '${(turnBytes / 1e9).toStringAsFixed(2)} GB / ${(turnLimit / 1e9).toStringAsFixed(0)} GB ücretsiz · %${(turnBytes / turnLimit * 100).toStringAsFixed(1)}',
+              ),
+              LinearProgressIndicator(
+                value: (turnBytes / turnLimit).clamp(0, 1),
+                color: turnWarning ? Theme.of(context).colorScheme.error : null,
+              ),
+              if (turnWarning)
+                const Text(
+                  'Ücretsiz sınıra yaklaşıldı. Sonrası GB başına 0,05 \$ ücretlidir.',
+                ),
+            ],
             const Text(
               'Sunucunun uygulama bölümündeki toplam disk kullanımıdır; sistem ve yedekler de dahildir. %80 dolulukta uyarı gösterilir. Ekran açılınca güncellenir.',
             ),

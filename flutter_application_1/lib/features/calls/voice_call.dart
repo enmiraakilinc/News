@@ -11,6 +11,7 @@ import '../chat/chat_service.dart';
 import '../pair/couple_service.dart';
 import '../contacts/contact_names.dart';
 import 'call_background.dart';
+import 'ice_servers.dart';
 import 'call_controls.dart';
 import 'call_audio.dart';
 import 'call_ringtone.dart';
@@ -603,12 +604,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       await _release();
       return;
     }
+    final iceServers = await callIceServers();
     _peer = await createPeerConnection({
-      'iceServers': [
-        {
-          'urls': ['stun:stun.l.google.com:19302'],
-        },
-      ],
+      'iceServers': iceServers,
       'sdpSemantics': 'unified-plan',
     });
     if (_closing || _ended) {

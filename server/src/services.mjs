@@ -4,6 +4,11 @@ import {ApiError} from './access.mjs';
 import {ServiceStore,str,bool,members,requirePair} from './service_store.mjs';
 import {deliverPush} from './push_transport.mjs';
 
+function wakeNote(body){
+ const raw=typeof body?.note==='string'?body.note:'';
+ return raw.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+}
+
 export function loginNameKey(value){
  let text=String(value??'').trim().toLocaleLowerCase('tr-TR').replace(/\u0307/g,'');
  const folded={ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u',â:'a',î:'i',û:'u'};
@@ -53,7 +58,10 @@ export class Services {
   const sourceKey=str(call,'sourceType')+'/'+str(call,'sourceId');
   const createdAt=Date.parse(call?.createdAt?.timestampValue);
   let count=0,failed=false;
-  const sends=devices.filter(d=>bool(d,'enabled')&&str(d,'token')).slice(0,5)
+  // En yeni kayit once: eski kurulumlarin token'lari guncel telefonu ilk 5 disina itmesin.
+  const sends=devices.filter(d=>bool(d,'enabled')&&str(d,'token'))
+   .sort((a,b)=>String(b.updatedAt?.timestampValue??'').localeCompare(String(a.updatedAt?.timestampValue??'')))
+   .slice(0,5)
    .map(device=>this.push({token:str(device,'token'),data:{
     type:ringing?'voice_call':'voice_call_end',callId:body.id,recipientUid:recipient,
     ...(ringing?{callerUid:caller,sourceKey,createdAt:String(createdAt),video:String(bool(call,'video'))}:{}),
@@ -124,6 +132,7 @@ export class Services {
   }
  }
  async nudge(path,body,auth,{scheduled=false}={}){
+  const note=wakeNote(body);
   const {sourceKey,recipientUid}=body,uid=auth.uid;
   await requirePair(this.store,sourceKey,uid,recipientUid);
   const key=uid+':'+recipientUid;
@@ -132,7 +141,7 @@ export class Services {
   if(!permissions.length)throw new ApiError(403,'permission-denied','Bu kişi bu sohbetten uyandırılmayı açmamış.');
   if(path==='/nudge/schedule'){
    if(!Number.isSafeInteger(body.fireAt)||body.fireAt<Date.now()+30000||body.fireAt>Date.now()+86400000)throw new ApiError(400,'invalid-argument','30 saniye ile 24 saat arasında bir zaman seç.');
-   await this.store.schedule(key,{uid,sourceKey,recipientUid,fireAt:body.fireAt,eventId:randomUUID()});
+   await this.store.schedule(key,{uid,sourceKey,recipientUid,fireAt:body.fireAt,eventId:randomUUID(),note});
    return {message:'Uyandırma zamanlandı. Telefonun interneti ve gerekli izinleri açık olmalı.'};
   }
   const eventId=scheduled?body.eventId:randomUUID();let count=0;
@@ -146,7 +155,7 @@ export class Services {
    if(!str(device,'token'))continue;
    try{
     if(await this.push({token:str(device,'token'),data:{
-     type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:String(Date.now()),
+     type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:String(Date.now()),note,
      deviceId:str(permission,'deviceId'),volume:String(Math.max(0,Math.min(1,Number(permission.volume?.doubleValue??permission.volume?.integerValue??0.3)))),
     },android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}))count++;
     else failed=true;

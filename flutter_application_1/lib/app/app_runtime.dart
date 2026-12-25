@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../core/data/oracle_firestore_bridge.dart';
+import '../features/account/admin_only.dart';
 import '../features/pair/couple_service.dart';
 import '../core/notifications/notif_prefs.dart';
 import '../features/updates/update_service.dart';
@@ -364,6 +365,7 @@ Future<void> initializeBackground(void Function() dispatcher) async {
 
 Future<void> _checkStorageWarning() async {
   try {
+    if (!await adminProbe()) return;
     final report = await StorageMonitor.check();
     if (report?['warning'] != true ||
         report?['stale'] == true ||

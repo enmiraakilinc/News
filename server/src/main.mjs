@@ -21,7 +21,9 @@ import {ApiError,docPath,mediaPaths} from './access.mjs';
 import {authenticate} from './auth.mjs';
 import {compileQuery} from './query.mjs';
 import {AdminPanelAuth,cookieValue,sessionCookie,clearedSessionCookie,ADMIN_COOKIE} from './admin_session.mjs';
-import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,listBans,banAccount,unbanAccount} from './admin_accounts.mjs';
+import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,listBans,banAccount,unbanAccount,deleteOwnAccount,reportAbuse,listReports,closeReport,pruneReports} from './admin_accounts.mjs';
+import {turnServers,turnUsage} from './turn.mjs';
+import {createNewsFeed} from './news.mjs';
 function loadEnv(){
  try{
   const file=readFileSync(new URL('../../.env',import.meta.url),'utf8');
@@ -38,8 +40,9 @@ function loadEnv(){
 loadEnv();
 initializeApp({projectId:process.env.FIREBASE_PROJECT_ID});
 const pool=new pg.Pool({host:process.env.PGHOST||'/var/run/postgresql',database:process.env.PGDATABASE||'neural_haber',user:process.env.PGUSER||'neural_api',max:8,statement_timeout:10000,idle_in_transaction_session_timeout:10000});
-async function authenticateActive(request){
+async function authenticateActive(request,{allowReset=false}={}){
  const auth=await authenticate(request);
+ if(auth.resetRequired&&!allowReset)throw new ApiError(403,'permission-denied','Devam etmek için önce yeni şifre belirle.');
  if(auth.uid){
   const access=await accountAccess(pool,auth.uid);
   if(access.deleted)throw new ApiError(401,'unauthenticated','Bu hesap kullanıma kapatılmış.');
@@ -62,6 +65,8 @@ const scheduleTimer=setInterval(async()=>{
     lastExpiryPrune=Date.now();
     try{await pool.query('SELECT neural.prune_expired(500)');}
     catch(error){console.error(JSON.stringify({event:'media_expiry_prune_failed',code:String(error.code??'unknown').slice(0,50)}));}
+    try{await pruneReports(pool);}
+    catch(error){console.error(JSON.stringify({event:'report_prune_failed',code:String(error.code??'unknown').slice(0,50)}));}
    }
   }
  }
@@ -177,14 +182,29 @@ function adminFile(pathname){
  if(file!==adminRoot&&!file.startsWith(adminRoot+path.sep))throw new ApiError(404,'not-found','Bu adres bulunamadı.');
  return file;
 }
+const newsFeed=createNewsFeed();
 const server=http.createServer(async(request,response)=>{
  try{
   if(request.url==='/health'&&request.method==='GET'){await ready();send(response,200,{ok:true,status:'ready',mode:primary?'primary':'migration-bridge'});return;}
+  if(request.url==='/account/me'&&request.method==='GET'){
+   const auth=await authenticateActive(request);
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   send(response,200,{admin:!!auth.uid&&auth.uid===process.env.NEURAL_ADMIN_UID});return;
+  }
   if(request.url==='/storage/status'&&request.method==='GET'){
    const auth=await authenticateActive(request);
    if(!auth.uid)throw new ApiError(401,'unauthenticated','Depolamayı görmek için giriş yap.');
+   if(auth.uid!==process.env.NEURAL_ADMIN_UID)throw new ApiError(403,'permission-denied','Depolamayı yalnızca yönetici görebilir.');
    rateLimit(auth.uid,request.socket.remoteAddress);
-   send(response,200,await storageStatus(pool));return;
+   const [storage,turn]=await Promise.all([storageStatus(pool),turnUsage(process.env)]);
+   send(response,200,{...storage,turn});return;
+  }
+  if(request.url==='/turn'&&request.method==='GET'){
+   const auth=await authenticateActive(request);
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   if(!await services.store.reserve('turn:'+auth.uid,30))throw new ApiError(429,'resource-exhausted','Çok fazla arama denemesi. 10 dakika sonra yeniden dene.');
+   send(response,200,await turnServers(process.env));return;
   }
   if(request.url==='/v1/capabilities'&&request.method==='GET'){
    await ready();
@@ -261,6 +281,13 @@ const server=http.createServer(async(request,response)=>{
     const body=await bodyOf(request,1024);
     send(response,200,await deletePasswordReset(pool,body?.id));return;
    }
+   if(request.method==='GET'&&url.pathname==='/admin/api/reports'){
+    send(response,200,await listReports(pool,url.searchParams.get('uid')));return;
+   }
+   if(request.method==='POST'&&url.pathname==='/admin/api/reports/close'){
+    const body=await bodyOf(request,1024);
+    send(response,200,await closeReport(pool,body?.id));return;
+   }
    if(request.method==='POST'&&url.pathname==='/admin/api/accounts/delete'){
     const body=await bodyOf(request,1024);
     if(body?.uid===process.env.NEURAL_ADMIN_UID)throw new ApiError(400,'invalid-argument','Yönetici hesabı bu panelden silinemez.');
@@ -271,6 +298,21 @@ const server=http.createServer(async(request,response)=>{
    const body=readFileSync(file);
    response.writeHead(200,{'content-type':adminTypes[path.extname(file)]||'application/octet-stream','cache-control':'no-store','x-content-type-options':'nosniff'});
    response.end(body);return;
+  }
+  if(request.method==='GET'&&url.pathname==='/news'){
+   response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'max-age=300'});
+   // news.json'a elle eklenen haberler RSS'ten gelenlerin önünde kalır.
+   const manual=JSON.parse(readFileSync(new URL('./pages/news.json',import.meta.url),'utf8'));
+   response.end(JSON.stringify([...manual,...await newsFeed()]));return;
+  }
+  if(request.method==='POST'&&['/account/delete','/account/report'].includes(url.pathname)){
+   const auth=await authenticateActive(request);
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   const body=await bodyOf(request,2048);
+   send(response,200,url.pathname==='/account/delete'
+    ?await deleteOwnAccount(pool,getFirestore(),getAuth(),auth,process.env.NEURAL_ADMIN_UID)
+    :await reportAbuse(pool,services.store,auth,body));return;
   }
   if(request.method==='POST'&&url.pathname==='/presence'){
    const auth=await authenticateActive(request);rateLimit(auth.uid,request.socket.remoteAddress);await ready();
@@ -312,18 +354,17 @@ const server=http.createServer(async(request,response)=>{
   }
   if(request.method==='POST'&&url.pathname==='/account/password-reset-request'){
    const body=await bodyOf(request,1024);
-   rateLimit(request.socket.remoteAddress,request.socket.remoteAddress);
-   send(response,200,await requestPasswordReset(pool,services.store,body?.login,request.socket.remoteAddress||'unknown'));return;
+   // nginx arkasında soket adresi herkes için 127.0.0.1'dir.
+   const ip=request.headers['x-real-ip']??request.socket.remoteAddress??'unknown';
+   rateLimit(ip,ip);
+   send(response,200,await requestPasswordReset(pool,services.store,body?.login,ip));return;
   }
   if(request.method==='POST'&&url.pathname==='/account/password-reset-complete'){
-   const auth=await authenticateActive(request);
+   const auth=await authenticateActive(request,{allowReset:true});
    if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
    rateLimit(auth.uid,request.socket.remoteAddress);
-   const user=await getAuth().getUser(auth.uid);
-   if(user.customClaims?.passwordResetRequired!==true)throw new ApiError(409,'failed-precondition','Bu hesapta geçici şifre yok.');
-   const claims={...user.customClaims};delete claims.passwordResetRequired;
-   await getAuth().setCustomUserClaims(auth.uid,claims);
-   send(response,200,{ok:true});return;
+   const body=await bodyOf(request,2048);
+   send(response,200,await finishPasswordReset(getAuth(),auth,body?.password));return;
   }
   if(request.method==='POST'&&['/call','/account/resolve','/nudge','/nudge/schedule','/nudge/cancel'].includes(url.pathname)){
    const auth=await authenticateActive(request);

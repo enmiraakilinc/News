@@ -17,6 +17,15 @@ export class ServiceStore {
    release.filename,release.abi.join(','),process.env.FIREBASE_PROJECT_ID]));
  }
  async list(parent){return this.using(async c=>(await c.query('SELECT document FROM neural.documents WHERE parent_path=$1 ORDER BY path LIMIT 100',[parent])).rows.map(r=>r.document.fields));}
+ // Şikâyet kanıtı: sohbetin açılmış son 10 mesajı, eskiden yeniye.
+ // shortcut: sohbetin bütün mesajları sıralanır; şikâyet yavaşlarsa sentAt için ifade indeksi ekle.
+ async lastMessages(chatId){
+  const rows=await this.using(async c=>(await c.query(
+   "SELECT document->'fields' AS fields FROM neural.documents WHERE parent_path=$1 AND collection_id='messages' AND ((document #>> '{fields,openAt,timestampValue}')::timestamptz>now()) IS NOT TRUE ORDER BY (document #>> '{fields,sentAt,timestampValue}')::timestamptz DESC NULLS LAST,path DESC LIMIT 10",
+   [`chats/${chatId}/messages`])).rows);
+  return rows.reverse().map(({fields})=>({sender:fields?.sender?.stringValue??'',
+   text:(fields?.text?.stringValue??'').slice(0,2000),sentAt:fields?.sentAt?.timestampValue??null}));
+ }
  async reserve(key,maximum,windowMs=600000){
   const digest=createHash('sha256').update(key).digest('hex');
   return this.using(async c=>{

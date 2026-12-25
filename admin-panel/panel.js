@@ -97,6 +97,69 @@ async function loadReleases() {
 
 let bannedIds = new Set();
 
+// Kullanıcıdan gelen her metin yalnızca textContent ile yazılır.
+function textElement(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function messageList(messages) {
+  if (!messages.length) return textElement('span', 'Mesaj yok.');
+  const details = document.createElement('details');
+  details.append(textElement('summary', `Son ${messages.length} mesaj`));
+  for (const message of messages) details.append(textElement('p', `${message.sentAt || ''} · ${message.name}: ${message.text}`));
+  return details;
+}
+
+function reportSummary(report) {
+  const box = document.createElement('div');
+  box.append(textElement('p', `${report.reportedAt} · ${report.reporter.name}: ${report.reason}`), messageList(report.messages));
+  return box;
+}
+
+async function loadReports() {
+  const body = $('#reports');
+  body.replaceChildren();
+  const data = await api('/admin/api/reports');
+  const rows = data.rows || [];
+  $('#reports-empty').style.display = rows.length ? 'none' : 'block';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const messages = document.createElement('td');
+    messages.append(messageList(row.messages));
+    const action = document.createElement('td');
+    // Grupta birden çok üye olabilir; her biri için ayrı düğme çıkar.
+    for (const target of row.targets) {
+      if (bannedIds.has(target.uid)) {
+        const badge = textElement('span', `Engelli: ${target.name}`);
+        badge.className = 'badge';
+        action.append(badge);
+        continue;
+      }
+      action.append(button(`Engelle: ${target.name}`, async () => {
+        if (!confirm(`${target.name} hesabı engellensin mi? Uygulamaya giremez; verileri silinmez, engel sonra kaldırılabilir.`)) return;
+        await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: target.uid, reason: `Şikâyet #${row.id}: ${row.reason}`.slice(0, 200)})});
+        showStatus('Hesap engellendi.');
+        await loadBans();
+        await loadReports();
+        await loadAccounts();
+      }, 'danger'));
+    }
+    if (row.closedAt) action.append(textElement('span', ' Kapatıldı'));
+    else {
+      action.append(button('Kapat', async () => {
+        await api('/admin/api/reports/close', {method: 'POST', body: JSON.stringify({id: row.id})});
+        showStatus('Şikâyet kapatıldı.');
+        await loadReports();
+      }, 'secondary'));
+    }
+    tr.append(cell(row.reportedAt), cell(row.reporter.name), cell(row.targets.map((t) => t.name).join(', ')), cell(row.reason), messages, action);
+    labelRow(tr);
+    body.append(tr);
+  }
+}
+
 async function loadBans() {
   const body = $('#bans');
   body.replaceChildren();
@@ -112,9 +175,15 @@ async function loadBans() {
       await api('/admin/api/accounts/unban', {method: 'POST', body: JSON.stringify({uid: row.uid})});
       showStatus('Engel kaldırıldı.');
       await loadBans();
+      await loadReports();
       await loadAccounts();
     }, 'secondary'));
-    tr.append(cell(row.username || row.displayName || row.email || '(adı yok)'), cell(row.uid), cell(row.reason || '—'), cell(row.bannedAt), action);
+    const reports = document.createElement('td');
+    reports.append(button('Mesajları göster', async () => {
+      const found = (await api('/admin/api/reports?uid=' + encodeURIComponent(row.uid))).rows || [];
+      reports.replaceChildren(...(found.length ? found.map(reportSummary) : [textElement('span', 'Saklanan şikâyet yok.')]));
+    }, 'secondary'));
+    tr.append(cell(row.username || row.displayName || row.email || '(adı yok)'), cell(row.uid), cell(row.reason || '—'), cell(row.bannedAt), reports, action);
     labelRow(tr);
     body.append(tr);
   }
@@ -143,6 +212,7 @@ async function loadAccounts() {
         await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: row.uid, reason: reason.slice(0, 200)})});
         showStatus('Hesap engellendi.');
         await loadBans();
+        await loadReports();
         await loadAccounts();
       }, 'secondary'));
     }
@@ -151,6 +221,7 @@ async function loadAccounts() {
       if (!confirm(`${row.username || row.uid} hesabı ve hesabına bağlı kayıtlar kalıcı olarak silinsin mi?`)) return;
       await api('/admin/api/accounts/delete', {method: 'POST', body: JSON.stringify({uid: row.uid})});
       showStatus('Hesap silindi.');
+      await loadReports();
       await loadAccounts();
     }, 'danger'));
     tr.append(action);
@@ -174,10 +245,11 @@ async function loadPasswordResets() {
     for (const value of [row.requested_at, row.username || row.display_name || row.uid || '(hesap e-postadan bulunur)', row.email, statusLabel(row.status), row.detail]) tr.append(cell(value));
     const action = document.createElement('td');
     if (row.actionable) {
-      // Tek tikla onay: sifre 000000 olur, kullanici giriste yenisini belirler.
-      action.append(button('Onayla (şifre 000000)', async () => {
-        await api('/admin/api/password-reset-approve', {method: 'POST', body: JSON.stringify({id: row.id})});
-        showStatus(`${row.username || row.email || 'Hesap'}: şifre 000000 yapıldı. Kullanıcı girişte yeni şifresini belirleyecek.`);
+      // Geçici şifre yalnızca bir kez gösterilir ve 30 dakika geçerlidir.
+      action.append(button('Onayla (geçici şifre üret)', async () => {
+        const data = await api('/admin/api/password-reset-approve', {method: 'POST', body: JSON.stringify({id: row.id})});
+        prompt(`${row.username || row.email || 'Hesap'} için geçici şifre (30 dakika geçerli, tekrar gösterilmez). Kimliğinden emin olduğun bir yoldan ilet:`, data.temporaryPassword);
+        showStatus('Geçici şifre üretildi. Kullanıcı girişte yeni şifresini belirleyecek.');
         await loadPasswordResets();
       }, 'approve'));
       action.append(button('Reddet', async () => {
@@ -213,7 +285,7 @@ async function loadAll() {
   // Engel listesi hesap listesinden önce yüklenir (hesaplarda "Engelli" işareti için).
   // Bir bölüm hata verse bile diğerleri yüklenir.
   const bans = await Promise.allSettled([loadBans()]);
-  const results = [...bans, ...await Promise.allSettled([loadPasswordResets(), loadAccounts(), loadReleases()])];
+  const results = [...bans, ...await Promise.allSettled([loadReports(), loadPasswordResets(), loadAccounts(), loadReleases()])];
   const login = results.find((r) => r.status === 'rejected' && r.reason instanceof LoginRequired);
   if (login) return showLogin(login.reason.message);
   const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message || 'Bilinmeyen hata');

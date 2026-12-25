@@ -20,7 +20,7 @@ const request=(path,fireAt)=>new Request('https://test'+path,{method:'POST',head
 test('Scheduling persists one bounded job without storing credentials or sending an early push',async()=>{
   const f=fixture(),at=Date.now()+60000;
   assert.equal((await handle(request('/nudge/schedule',at),f.env,f.deps)).status,200);
-  assert.deepEqual(f.saved,{uid:'sender',sourceKey:'chat/one',recipientUid:'peer',fireAt:at});assert.equal(f.pushes,0);
+  assert.deepEqual(f.saved,{uid:'sender',sourceKey:'chat/one',recipientUid:'peer',fireAt:at,note:''});assert.equal(f.pushes,0);
   assert.equal((await handle(request('/nudge/cancel'),f.env,f.deps)).status,200);assert.equal(f.saved,null);
 });
 test('Past, overly distant or unconsented schedules are rejected',async()=>{

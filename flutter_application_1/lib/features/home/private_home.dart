@@ -14,6 +14,7 @@ import '../../core/notifications/notif_prefs.dart';
 import '../media/image_util.dart';
 import 'hidden_image_vault_screen.dart';
 import '../counter/counter_page.dart';
+import 'entry_screen.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/security/secure_screen.dart';
 import '../questions/question_screen.dart';
@@ -23,6 +24,7 @@ import '../pair/badge_service.dart';
 import '../../core/utils/sync_state.dart';
 import '../chat/chat_unread.dart';
 import '../settings/app_settings_screen.dart';
+import '../account/admin_only.dart';
 import '../study/course_screen.dart';
 
 import '../../app/app_runtime.dart';
@@ -115,6 +117,7 @@ class _CounterScreenState extends State<CounterScreen> {
     // Bu ekranda doğrudan listelenen bölümler (gizli resimler, notlar)
     // görülmüş sayılır — rozetleri bir sonraki girişte temiz olsun.
     BadgeService.markSeenWith(_sayimlar, const [kNotifHidden, kNotifNotes]);
+    _settingsTick.dispose();
     // Ekran korumasi hicbir zaman kapanmaz (bkz. SecureScreen).
     SecureScreen.enable();
     super.dispose();
@@ -361,6 +364,14 @@ class _CounterScreenState extends State<CounterScreen> {
     await _saveNotes();
   }
 
+  Widget _kartYazisi(String baslik, {int satir = 1}) => Text(
+    baslik,
+    maxLines: satir,
+    overflow: TextOverflow.ellipsis,
+    textAlign: TextAlign.center,
+    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+  );
+
   Widget _ozellikKart(
     String emoji,
     String baslik,
@@ -368,52 +379,89 @@ class _CounterScreenState extends State<CounterScreen> {
     ContentNotif? notif,
   ]) {
     final int yeni = notif == null ? 0 : _rozet(notif);
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () async {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => ekran));
-        final sayim = await BadgeService.partnerCounts();
-        if (notif != null && sayim.isNotEmpty) {
-          await BadgeService.markSeenWith(sayim, [notif]);
-        }
-        final r = sayim.isEmpty
-            ? <String, int>{}
-            : await BadgeService.unseenFrom(sayim);
-        if (mounted) {
-          setState(() {
-            _sayimlar = sayim;
-            _rozetler = r;
-          });
-        }
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            Text(emoji, style: const TextStyle(fontSize: 24)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                baslik,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
+    final renkler = Theme.of(context).colorScheme;
+    final sohbet = ekran is ContactsScreen;
+    final simge = Text(emoji, style: const TextStyle(fontSize: 24));
+    return Material(
+      color: sohbet ? renkler.primaryContainer : renkler.surfaceContainerHigh,
+      elevation: 5,
+      shadowColor: renkler.shadow,
+      // Koyu temada gölge zor seçiliyor; ince kenar düğmeyi belli eder.
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: renkler.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => ekran),
+          );
+          final sayim = await BadgeService.partnerCounts();
+          if (notif != null && sayim.isNotEmpty) {
+            await BadgeService.markSeenWith(sayim, [notif]);
+          }
+          final r = sayim.isEmpty
+              ? <String, int>{}
+              : await BadgeService.unseenFrom(sayim);
+          if (mounted) {
+            setState(() {
+              _sayimlar = sayim;
+              _rozetler = r;
+            });
+          }
+        },
+        child: sohbet
+            ? Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Yanlardaki boşluk, yazının rozetin altına girmesini önler.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 64,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        simge,
+                        const SizedBox(width: 10),
+                        Flexible(child: _kartYazisi(baslik)),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    right: 10,
+                    top: 0,
+                    bottom: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ChatTotalBadge(baseCount: yeni),
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        simge,
+                        const SizedBox(height: 4),
+                        _kartYazisi(baslik, satir: 2),
+                      ],
+                    ),
+                  ),
+                  Positioned(right: 6, top: 6, child: YeniRozet(yeni)),
+                ],
               ),
-            ),
-            if (ekran is ContactsScreen)
-              ChatTotalBadge(baseCount: yeni)
-            else
-              YeniRozet(yeni),
-          ],
-        ),
       ),
     );
   }
@@ -931,6 +979,86 @@ class _CounterScreenState extends State<CounterScreen> {
     }
   }
 
+  /// Ayarlar ekrani ayri bir sayfa oldugu icin bu ekranin degisikliklerini
+  /// buradan haber alir.
+  final _settingsTick = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _settingsTick.value++;
+  }
+
+  Widget _ayarGrubu(List<Widget> children) => Card(
+    margin: const EdgeInsets.symmetric(horizontal: 12),
+    elevation: 0,
+    clipBehavior: Clip.antiAlias,
+    color: Theme.of(context).colorScheme.surfaceContainer,
+    child: Column(children: children),
+  );
+
+  Widget _bildirimAyarlari() => _ayarGrubu([
+    const ChatNotificationsSwitch(),
+    SwitchListTile(
+      title: const Text('Üst çubukta sürekli göster'),
+      value: _notifActive,
+      onChanged: (v) {
+        setState(() => _notifActive = v);
+        widget.onSettingsChanged(_notifActive, _disguised);
+      },
+    ),
+  ]);
+
+  Widget _ayarBolumu() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SettingsHeader('Görünüm modu'),
+      _ayarGrubu([
+        SwitchListTile(
+          title: const Text('Bildirimlerde gizle'),
+          subtitle: Text(
+            _disguised
+                ? '📳 "Sistem Güncellemesi": $_notifTemplateDisguised'
+                : '📳 "Sayaç": $_notifTemplate',
+          ),
+          value: _disguised,
+          onChanged: (v) {
+            setState(() => _disguised = v);
+            widget.onSettingsChanged(_notifActive, v);
+          },
+        ),
+        ListTile(
+          title: Text(
+            _disguised ? 'Gizleme yazısını düzenle' : 'Yazıyı düzenle',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _editNotifText(_disguised),
+        ),
+      ]),
+      const SettingsHeader('Güvenlik'),
+      _ayarGrubu([
+        ListTile(
+          title: const Text('PIN değiştir'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _changePin,
+        ),
+        // Web yönetim paneli yalnizca yoneticiye gorunur. Sayfa ayrica panel
+        // sifresiyle korunur; adrese oturum bilgisi eklenmez.
+        AdminOnly(
+          child: ListTile(
+            title: const Text('Web yönetim paneli'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              final base = neuralPublicUrl();
+              if (base == null) return;
+              openInAppBrowser(context, Uri.parse('$base/admin/'));
+            },
+          ),
+        ),
+      ]),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -943,7 +1071,18 @@ class _CounterScreenState extends State<CounterScreen> {
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => Navigator.push<void>(
               context,
-              MaterialPageRoute(builder: (_) => const AppSettingsScreen()),
+              MaterialPageRoute(
+                builder: (_) => AppSettingsScreen(
+                  notifications: ListenableBuilder(
+                    listenable: _settingsTick,
+                    builder: (_, _) => _bildirimAyarlari(),
+                  ),
+                  extra: ListenableBuilder(
+                    listenable: _settingsTick,
+                    builder: (_, _) => _ayarBolumu(),
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -959,26 +1098,13 @@ class _CounterScreenState extends State<CounterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Sayaç ───────────────────────────────────
-              const Text(
-                'Kendi alanın',
-                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              const Text('Sohbetlerin, notların ve seçtiğin küçük anlar.'),
-
-              const SizedBox(height: 16),
-
-              // ── Özellikler ──────────────────────────────
-              const Text(
-                "ÖZELLİKLER",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
               // Ligler kaldirilinca izgarada bos hucre kalmisti: Sohbetler
               // tam genislikte, diger dort ozellik esit 2x2 izgarada.
-              SizedBox(
-                height: 64,
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: 60,
+                  minWidth: double.infinity,
+                ),
                 child: _ozellikKart(
                   "💬",
                   "Sohbetler",
@@ -986,14 +1112,23 @@ class _CounterScreenState extends State<CounterScreen> {
                   kNotifLetters,
                 ),
               ),
-              const SizedBox(height: 10),
-              GridView.count(
-                crossAxisCount: 2,
+              const SizedBox(height: 12),
+              GridView(
+                // Buyuk yazi ayarinda kartlar tasmasin diye yukseklik yazi
+                // olcegiyle buyur (simge + iki satir baslik).
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  mainAxisExtent:
+                      30 +
+                      MediaQuery.textScalerOf(context).scale(24) * 1.5 +
+                      MediaQuery.textScalerOf(context).scale(14) * 3,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.4,
+                // Kenardaki gölgeler kırpılmasın.
+                clipBehavior: Clip.none,
                 children: [
                   _ozellikKart(
                     "🗓️",
@@ -1019,218 +1154,15 @@ class _CounterScreenState extends State<CounterScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const Divider(),
-
-              // ── Bildirim Ayarları ───────────────────────
-              const Text(
-                "BİLDİRİM AYARLARI",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 4),
-
-              const ChatNotificationsSwitch(),
-
-              SwitchListTile(
-                title: const Text("Bildirimi Göster"),
-                subtitle: const Text("Üst çubukta sürekli görünsün"),
-                value: _notifActive,
-                onChanged: (v) {
-                  setState(() => _notifActive = v);
-                  widget.onSettingsChanged(_notifActive, _disguised);
-                },
-              ),
-
-              const SizedBox(height: 8),
-
-              // Mod seçim kartı
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                decoration: BoxDecoration(
-                  color: _disguised
-                      ? Theme.of(context).colorScheme.secondaryContainer
-                      : Theme.of(context).colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: _disguised
-                        ? Theme.of(context).colorScheme.outlineVariant
-                        : Theme.of(context).colorScheme.primary,
-                    width: 1.5,
-                  ),
-                ),
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _disguised ? Icons.system_update : Icons.favorite,
-                          color: _disguised
-                              ? Theme.of(context).colorScheme.secondary
-                              : Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _disguised
-                              ? "Gizleme Modu Aktif"
-                              : "Gerçek Mod Aktif",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: _disguised
-                                ? Theme.of(
-                                    context,
-                                  ).colorScheme.onSecondaryContainer
-                                : Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _disguised
-                          ? '📳 Bildirim: "Sistem Güncellemesi"\n"$_notifTemplateDisguised"'
-                          : '📳 Bildirim: "Sayaç"\n"$_notifTemplate"',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _disguised
-                            ? Theme.of(context).colorScheme.onSecondaryContainer
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          foregroundColor: _disguised
-                              ? Theme.of(
-                                  context,
-                                ).colorScheme.onSecondaryContainer
-                              : Theme.of(context).colorScheme.primary,
-                        ),
-                        icon: const Icon(Icons.edit, size: 16),
-                        label: Text(
-                          _disguised
-                              ? "Gizleme yazısını düzenle"
-                              : "Yazıyı düzenle",
-                        ),
-                        onPressed: () => _editNotifText(_disguised),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.favorite, size: 16),
-                            label: const Text("Gerçek Mod"),
-                            style: OutlinedButton.styleFrom(
-                              disabledForegroundColor: Theme.of(
-                                context,
-                              ).colorScheme.onPrimaryContainer,
-                              disabledBackgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.primaryContainer,
-                              foregroundColor: Theme.of(
-                                context,
-                              ).colorScheme.primary,
-                              side: BorderSide(
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              backgroundColor: !_disguised
-                                  ? Theme.of(
-                                      context,
-                                    ).colorScheme.primaryContainer
-                                  : null,
-                            ),
-                            onPressed: _disguised
-                                ? () {
-                                    setState(() => _disguised = false);
-                                    widget.onSettingsChanged(
-                                      _notifActive,
-                                      false,
-                                    );
-                                  }
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.system_update, size: 16),
-                            label: const Text("Gizle"),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: _disguised
-                                  ? const Color(0xff4b390c)
-                                  : Theme.of(context).colorScheme.secondary,
-                              disabledForegroundColor: const Color(0xff4b390c),
-                              disabledBackgroundColor: const Color(0xffffedab),
-                              side: BorderSide(
-                                color: Theme.of(context).colorScheme.secondary,
-                              ),
-                              backgroundColor: _disguised
-                                  ? const Color(0xffffedab)
-                                  : null,
-                            ),
-                            onPressed: !_disguised
-                                ? () {
-                                    setState(() => _disguised = true);
-                                    widget.onSettingsChanged(
-                                      _notifActive,
-                                      true,
-                                    );
-                                  }
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const Divider(height: 30),
-
-              // ── PIN ─────────────────────────────────────
-              const Text(
-                "GÜVENLİK",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _changePin,
-                      child: const Text("PIN Değiştir"),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Web yönetim paneli: sayfa panel şifresiyle korunur; uygulama
-              // hiçbir oturum bilgisini adrese eklemez.
-              OutlinedButton.icon(
-                icon: const Icon(Icons.admin_panel_settings_outlined),
-                label: const Text('Web yönetim paneli'),
-                onPressed: () {
-                  final base = neuralPublicUrl();
-                  if (base == null) return;
-                  openInAppBrowser(context, Uri.parse('$base/admin/'));
-                },
-              ),
-
-              const Divider(height: 30),
+              const SizedBox(height: 20),
 
               // ── Gizli Resimler ──────────────────────────
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    "GİZLİ RESİMLER",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    "Gizli resimler",
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                   YeniRozet(_rozet(kNotifHidden)),
                   const Spacer(),
@@ -1241,8 +1173,9 @@ class _CounterScreenState extends State<CounterScreen> {
                       tooltip: "Bildirim yazısı",
                       onPressed: () => editNotifText(context, kNotifHidden),
                     ),
-                  IconButton(
+                  IconButton.filledTonal(
                     icon: const Icon(Icons.add_a_photo),
+                    tooltip: 'Resim ekle',
                     onPressed: _addHiddenImage,
                   ),
                 ],
@@ -1250,15 +1183,15 @@ class _CounterScreenState extends State<CounterScreen> {
               // Eşliyse paylaşımlı akış + varsa eski yereller, değilse yerel.
               _hiddenImagesSection(),
 
-              const Divider(height: 30),
+              const SizedBox(height: 20),
 
               // ── Özel Günler & Notlar ────────────────────
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    "ÖZEL GÜNLER & NOTLAR",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    "Özel günler ve notlar",
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                   YeniRozet(_rozet(kNotifNotes)),
                   const Spacer(),
@@ -1268,8 +1201,9 @@ class _CounterScreenState extends State<CounterScreen> {
                       tooltip: "Bildirim yazısı",
                       onPressed: () => editNotifText(context, kNotifNotes),
                     ),
-                  IconButton(
+                  IconButton.filledTonal(
                     icon: const Icon(Icons.note_add),
+                    tooltip: 'Not ekle',
                     onPressed: _addNote,
                   ),
                 ],
@@ -1363,7 +1297,7 @@ class _CounterScreenState extends State<CounterScreen> {
     );
     if (pin == null || !isValidPin(pin)) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('real_pin', pin);
+    await prefs.setString('real_pin', hashPin(pin));
     if (mounted) {
       ScaffoldMessenger.of(
         context,

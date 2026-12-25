@@ -51,7 +51,7 @@ class WakeMessageReceiver : BroadcastReceiver() {
         if (eventId in events) return
         val volume = (intent.getStringExtra("volume")?.toDoubleOrNull() ?: 0.3).coerceIn(0.0, 1.0)
         val alarm = Intent(context, WakeAlarmService::class.java)
-            .putExtra("uid", uid).putExtra("volume", volume)
+            .putExtra("uid", uid).putExtra("volume", volume).putExtra("note", intent.getStringExtra("note") ?: "")
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(alarm) else context.startService(alarm)
             prefs.edit().putString("events_$uid", (events.takeLast(19) + eventId).joinToString(",")).apply()
@@ -70,6 +70,7 @@ class WakeAlarmService : Service() {
         val preference=if(local)"flutter.personal_reminders_enabled" else "flutter.alarm_notifications_enabled"
         if(!getSharedPreferences("FlutterSharedPreferences",MODE_PRIVATE).getBoolean(preference,true)){stopSelf();return START_NOT_STICKY}
         val uid = intent?.getStringExtra("uid")
+        val note = intent?.getStringExtra("note")?.trim().orEmpty()
         if (local) { if(!LocalReminders.consume(this,intent?.getStringExtra("reminderId"))){stopSelf();return START_NOT_STICKY} }
         else if (uid == null || FirebaseAuth.getInstance().currentUser?.uid != uid) { stopSelf(); return START_NOT_STICKY }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -88,7 +89,7 @@ class WakeAlarmService : Service() {
         val texts = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
         val wakeTitle = texts.getString("flutter.wakeup_notification_title", null)?.trim()
             ?.takeIf { it.isNotEmpty() } ?: "Hatırlatma"
-        val wakeBody = texts.getString("flutter.wakeup_notification_body", null)?.trim()
+        val wakeBody = note.takeIf { it.isNotEmpty() } ?: texts.getString("flutter.wakeup_notification_body", null)?.trim()
             ?.takeIf { it.isNotEmpty() } ?: "Alarm ekranını açmak için dokun."
         startForeground(33902, notification.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(wakeTitle).setContentText(wakeBody)

@@ -16,6 +16,32 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Play kopyasindan tasinan ozellikler (25 Aralik 2026) - kodda (Flutter 333/333, sunucu 98/98, worker 19/19)
+- [x] Sureli gecici sifre (000000 kalkti), hesap silme, sikayet/ban (panel dahil), yonetici ayrimi,
+  sunucudan haber, TURN kodu. Paket adi, uygulama ici guncelleme ve izinler degismedi.
+- [ ] Onayla: canliya alma (once yedek, sunucu env `NEURAL_ADMIN_UID`, sunucu + panel + kurallar, yeni APK).
+  Eski uygulamada gecici sifreden yeni sifreye gecis calismaz.
+- [x] Secilen tasarimlar, yazisiz tikler (okununca mavi), gazete tarzi haber, sunucuda RSS haber
+  (TRT Haber, Evrim Agaci, Arkeofili), mesaj sirasi indeksi (018). Flutter 333/333, sunucu 103/103.
+- [x] Ucuncu tur secimleri: H-A ust bar + H-B liste, D-B detay, Y-B yorum, S-B, O-C. Haberlerde
+  "Yazilim" agirlikli 10 kaynak (~138 haber). Flutter 334/334, sunucu 104/104.
+- [x] Yazili izin isteyen TRT Haber, Webrazzi, LOG cikarildi. Kalan 7 kaynakta izin kesin degil.
+- [x] Haber aramasi eklendi (baslik ve ozet; Flutter 335/335).
+- [x] Bulmaca kosesi: eklenmeyecek (karar).
+- [x] Arama: telefon saati geriyse bildirime basinca arama ekraninin kapanmasi ve eski cihaz kayitlari
+  duzeltildi (sunucu 104/104; Kotlin derlendi). Yayin ve telefon denemesi bekliyor.
+- [ ] TURN: Cloudflare'de acilacak (kart kullanicida); sunucuya TURN_KEY_ID, TURN_KEY_API_TOKEN,
+  CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ANALYTICS_TOKEN. Yonetici depolama kartinda aylik kullanim hazir.
+- [x] Sunucu yedegi alindi (pre-deploy-20261225T210736Z). Anahtar girisi: tools/server/set_cloudflare_keys.py
+  (kullanici calistirir).
+- [x] 26 Aralik: Oracle sunucusu yayinlandi (onayli). health 200, news 103, nginx ayari depoyla esitlendi.
+  Panel, worker, firestore.rules ve APK gitmedi. Telefonda deneme bekliyor.
+- [x] 26 Aralik: 1.18.11+2142 APK derlendi (artifacts/releases/1.18.11, imza dogrulandi). Yayinlanmadi, telefonda deneme bekliyor.
+- [x] PIN tuzlu ozet olarak saklaniyor, allowBackup=false (Flutter 334/334). Sifre sifirlama siniri
+  zaten X-Real-IP kullaniyor.
+- [ ] General Mobile: mesaj bildirimi ayari, izin, pil kisitlamasi kontrolu. Huawei (GMS yok): HMS gerekir.
+- [ ] Telefonda deneme.
+
 ### Sohbet hizi ve canli akis (13 Aralik 2026) - kodda (Flutter 328/328, analiz temiz, sunucu 89/89)
 - [x] "Profil bilgisi alinamadi" (melekim): ad hesaba ozel yerelde tutuluyor
   (`chat_profile_name_<uid>`), oturum gec gelse de son ad gosteriliyor; ag hatasinda 2/5/10 sn

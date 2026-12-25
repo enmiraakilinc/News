@@ -27,7 +27,7 @@ class IncomingCallActivity : Activity() {
         val created=intent.getLongExtra("created",0)
         val prefs=getSharedPreferences("call_notifications",Context.MODE_PRIVATE)
         val local=getSharedPreferences("FlutterSharedPreferences",Context.MODE_PRIVATE)
-        if(id==null||!Regex("^[A-Za-z0-9]{20}$").matches(id)||uid!=FirebaseAuth.getInstance().currentUser?.uid||nonce==null||prefs.getString("nonce_$id",null)!=nonce||!VoiceCallBridge.enabled(this,intent.getBooleanExtra("video",false))||System.currentTimeMillis()-created !in 0..60000){finish();return}
+        if(id==null||!Regex("^[A-Za-z0-9]{20}$").matches(id)||uid!=FirebaseAuth.getInstance().currentUser?.uid||nonce==null||prefs.getString("nonce_$id",null)!=nonce||!VoiceCallBridge.enabled(this,intent.getBooleanExtra("video",false))||System.currentTimeMillis()-created !in -60000..60000){finish();return}
         val reminderOn=local.getBoolean("flutter.call_reminder_enabled",false)
         val reminder=local.getString("flutter.call_reminder_text",null)?.trim()?.takeIf{it.isNotEmpty()}?:"Hatırlatıcı"
         val heading=if(reminderOn)reminder else if(intent.getBooleanExtra("video",false))"Gelen görüntülü arama" else "Gelen sesli arama"

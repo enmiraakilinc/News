@@ -2,11 +2,14 @@
 import '../updates/update_check_tile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/news_theme.dart';
+import '../../core/theme/chat_theme.dart';
+import '../../core/utils/date_format.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/widgets/in_app_browser.dart';
 import '../media/message_content.dart';
 import 'news_notes.dart';
+import 'news_feed.dart';
 import '../games/sudoku_screen.dart';
 import '../games/sliding_puzzle_screen.dart';
 import '../games/block_blast_screen.dart';
@@ -119,6 +122,56 @@ const _articles = [
   ),
 ];
 
+/// Gomulu haberler; id'leri sira numarasidir, eski yorumlar yerinde kalir.
+final List<FeedItem> _builtIn = [
+  for (var i = 0; i < _articles.length; i++)
+    (
+      id: i,
+      category: _articles[i].$1,
+      title: _articles[i].$2,
+      body: _articles[i].$3,
+      date: 'NASA • ${_articles[i].$5}',
+      url: _articles[i].$6,
+      image: _articles[i].$7,
+    ),
+];
+
+Widget _newsImage(
+  String source,
+  double height, [
+  double width = double.infinity,
+]) => source.startsWith('https://')
+    ? Image.network(
+        source,
+        height: height,
+        width: width,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => SizedBox(height: height, width: width),
+      )
+    : Image.asset(source, height: height, width: width, fit: BoxFit.cover);
+
+/// "Kaynak • tarih". Sunucu tarihe kaynak adini eklemediyse adresin alan adi
+/// kaynak sayilir.
+String _newsMeta(FeedItem article) {
+  if (article.date.contains('•')) return article.date;
+  final host = Uri.tryParse(article.url)?.host.replaceFirst('www.', '') ?? '';
+  return host.isEmpty ? article.date : '$host • ${article.date}';
+}
+
+const _headline = TextStyle(
+  fontFamily: 'serif',
+  fontWeight: FontWeight.w700,
+  height: 1.25,
+);
+
+/// Gosterilen metnin okuma suresi (dakikada 200 kelime, en az 1 dk).
+int readingMinutes(String text) =>
+    (RegExp(r'\S+').allMatches(text).length / 200).ceil().clamp(1, 99);
+
+/// Sunucudan haber okuma; testler degistirebilir.
+@visibleForTesting
+Future<List<FeedItem>?> Function() newsFetcher = fetchFeed;
+
 class NewsScreen extends StatelessWidget {
   final bool Function(String) onComment;
   const NewsScreen({super.key, required this.onComment});
@@ -134,8 +187,36 @@ class _NewsScreen extends StatefulWidget {
   State<_NewsScreen> createState() => _NewsScreenState();
 }
 
+/// Turkce I/İ ayrimi korunarak kucuk harfe cevirir.
+String _lower(String text) =>
+    text.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
+
 class _NewsScreenState extends State<_NewsScreen> {
   String? _category;
+  String? _query; // null: arama kapali
+  List<FeedItem> _remote = [];
+  List<FeedItem> get _feed => [..._remote, ..._builtIn];
+
+  /// Sunucuya ulasilamadi; ustte serit gosterilir.
+  bool _offline = false;
+  DateTime? _cacheTime;
+
+  Future<void> _loadFeed() async {
+    final cached = await cachedFeed();
+    if (mounted && cached.isNotEmpty) setState(() => _remote = cached);
+    await _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final fresh = await newsFetcher();
+    final time = fresh == null ? await cachedFeedTime() : null;
+    if (!mounted) return;
+    setState(() {
+      _offline = fresh == null;
+      _cacheTime = time;
+      if (fresh != null) _remote = fresh;
+    });
+  }
 
   /// Habere hizli iki kez dokunmak iki yorum sayfasi aciyordu; PIN biriyle
   /// kapaninca digeri gizli ekranin ustunde kaliyordu.
@@ -158,6 +239,7 @@ class _NewsScreenState extends State<_NewsScreen> {
   void initState() {
     super.initState();
     NewsThemes.load();
+    _loadFeed().catchError((Object _) {});
     _newsNotifications().catchError((Object _) {});
   }
 
@@ -317,124 +399,297 @@ class _NewsScreenState extends State<_NewsScreen> {
           ),
         ),
         appBar: AppBar(
-          title: const Text('Neural Haber'),
-          backgroundColor: newsTheme.colorScheme.surfaceContainer,
+          title: _query == null
+              ? Text(
+                  formatMastheadDate(DateTime.now()),
+                  style: const TextStyle(fontSize: 13),
+                )
+              : TextField(
+                  key: const Key('news-search'),
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Haberlerde ara',
+                    border: InputBorder.none,
+                  ),
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+          actions: [
+            IconButton(
+              tooltip: _query == null ? 'Haberlerde ara' : 'Aramayı kapat',
+              icon: Icon(_query == null ? Icons.search : Icons.close),
+              onPressed: () =>
+                  setState(() => _query = _query == null ? '' : null),
+            ),
+          ],
+          centerTitle: true,
+          backgroundColor: newsTheme.scaffoldBackgroundColor,
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
+        body: Column(
           children: [
-            Text(
-              'Gündeme bir bakış',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: newsTheme.colorScheme.onSurface,
+            _masthead(),
+            _categoryTabs(),
+            if (_offline) _offlineStrip(),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _refresh,
+                child: _newsList(context),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Bilim • Uzay • Keşif',
-              style: TextStyle(color: newsTheme.colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('Tümü'),
-                  selected: _category == null,
-                  onSelected: (_) => setState(() => _category = null),
-                ),
-                for (final category
-                    in _articles.map((article) => article.$1).toSet())
-                  ChoiceChip(
-                    label: Text(category),
-                    selected: _category == category,
-                    onSelected: (_) => setState(() => _category = category),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            for (var i = 0; i < _articles.length; i++)
-              if (_category == null || _articles[i].$1 == _category)
-                Card(
-                  color: newsTheme.colorScheme.surfaceContainer,
-                  margin: const EdgeInsets.only(bottom: 18),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () {
-                      if (_articleOpen) return;
-                      _articleOpen = true;
-                      Navigator.of(context)
-                          .push(
-                            _newsRoute(
-                              builder: (_) => Theme(
-                                data: newsTheme,
-                                child: _ArticlePage(
-                                  index: i,
-                                  onComment: widget.onComment,
-                                ),
-                              ),
-                            ),
-                          )
-                          .whenComplete(() => _articleOpen = false);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Image.asset(
-                            _articles[i].$7,
-                            height: 180,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'NASA • ${_articles[i].$5}',
-                            style: TextStyle(
-                              color: newsTheme.colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _articles[i].$1.toUpperCase(),
-                            style: TextStyle(
-                              color: newsTheme.colorScheme.primary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _articles[i].$2,
-                            style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.bold,
-                              color: newsTheme.colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          const Row(
-                            children: [
-                              Text('Devamını oku'),
-                              Spacer(),
-                              Icon(Icons.chat_bubble_outline, size: 18),
-                              SizedBox(width: 6),
-                              Text('Yorumlar'),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
           ],
         ),
       ),
+    ),
+  );
+
+  Widget _masthead() {
+    final line = Divider(height: 1, color: newsTheme.colorScheme.onSurface);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        children: [
+          Text(
+            'Neural Haber',
+            textAlign: TextAlign.center,
+            style: _headline.copyWith(
+              fontSize: 32,
+              color: newsTheme.colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          line,
+          const SizedBox(height: 2),
+          line,
+        ],
+      ),
+    );
+  }
+
+  Widget _offlineStrip() {
+    final colors = newsTheme.colorScheme;
+    final time = _cacheTime;
+    return Material(
+      color: colors.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off_outlined, color: colors.onPrimaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                time == null
+                    ? 'Bağlantı yok. Kayıtlı haberler gösteriliyor.'
+                    : 'Bağlantı yok. Son kayıtlı haberler, '
+                          '${chatDayLabel(time)} ${formatClock(time)}.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colors.onPrimaryContainer,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _refresh,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.onPrimaryContainer,
+              ),
+              child: const Text(
+                'Yenile',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openArticle(BuildContext context, FeedItem article) {
+    if (_articleOpen) return;
+    _articleOpen = true;
+    Navigator.of(context)
+        .push(
+          _newsRoute(
+            builder: (_) =>
+                _ArticlePage(article: article, onComment: widget.onComment),
+          ),
+        )
+        .whenComplete(() => _articleOpen = false);
+  }
+
+  Widget _categoryTabs() {
+    final colors = newsTheme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.onSurface)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final category in <String?>[
+                  null,
+                  ..._feed.map((article) => article.category).toSet(),
+                ])
+                  Semantics(
+                    selected: _category == category,
+                    button: true,
+                    child: InkWell(
+                      key: Key('news-tab-${category ?? 'Tümü'}'),
+                      onTap: () => setState(() => _category = category),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 14,
+                        ),
+                        child: Text(
+                          category ?? 'Tümü',
+                          style: TextStyle(
+                            fontWeight: _category == category
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                            color: _category == category
+                                ? colors.primary
+                                : colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Akis: bir buyuk kart, ardindan uc kucuk resimli satirlik bir kart.
+  Widget _newsList(BuildContext context) {
+    final colors = newsTheme.colorScheme;
+    final query = _lower(_query?.trim() ?? '');
+    final shown = [
+      for (final article in _feed)
+        if ((_category == null || article.category == _category) &&
+            _lower('${article.title} ${article.body}').contains(query))
+          article,
+    ];
+    if (shown.isEmpty) {
+      // Liste olarak kalir ki asagi cekip yenileme calissin.
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(32),
+        children: const [
+          Text('Haber bulunamadı.', textAlign: TextAlign.center),
+        ],
+      );
+    }
+    final blocks = <List<FeedItem>>[];
+    for (var i = 0; i < shown.length;) {
+      final size = blocks.length.isEven ? 1 : 3;
+      blocks.add(shown.skip(i).take(size).toList());
+      i += size;
+    }
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 32),
+      itemCount: blocks.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) => Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        color: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: index.isEven
+            ? _leadStory(context, blocks[index].single)
+            : Column(
+                children: [
+                  for (final article in blocks[index]) ...[
+                    if (article != blocks[index].first)
+                      Divider(height: 1, color: colors.outlineVariant),
+                    _storyRow(context, article),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _storyText(BuildContext context, FeedItem article, double size) {
+    final colors = newsTheme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          article.title,
+          style: _headline.copyWith(fontSize: size, color: colors.onSurface),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${article.category}, ${readingMinutes(article.body)} dk okuma\n'
+          '${_newsMeta(article)}',
+          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  Widget _commentsButton(BuildContext context, FeedItem article) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: newsTheme.colorScheme.onSurfaceVariant,
+      ),
+      onPressed: () => _openArticle(context, article),
+      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+      label: const Text('Yorumlar'),
+    ),
+  );
+
+  Widget _leadStory(BuildContext context, FeedItem article) => InkWell(
+    onTap: () => _openArticle(context, article),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _newsImage(article.image, 190),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: _storyText(context, article, 21),
+        ),
+        _commentsButton(context, article),
+      ],
+    ),
+  );
+
+  Widget _storyRow(BuildContext context, FeedItem article) => InkWell(
+    onTap: () => _openArticle(context, article),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _storyText(context, article, 16)),
+              const SizedBox(width: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: _newsImage(article.image, 76, 76),
+              ),
+            ],
+          ),
+        ),
+        _commentsButton(context, article),
+      ],
     ),
   );
 }
@@ -456,9 +711,9 @@ class ListViewNewsSettings extends StatelessWidget {
 }
 
 class _ArticlePage extends StatefulWidget {
-  final int index;
+  final FeedItem article;
   final bool Function(String) onComment;
-  const _ArticlePage({required this.index, required this.onComment});
+  const _ArticlePage({required this.article, required this.onComment});
   @override
   State<_ArticlePage> createState() => _ArticlePageState();
 }
@@ -467,8 +722,10 @@ class _ArticlePageState extends State<_ArticlePage> {
   final _controller = TextEditingController();
   List<String> _comments = [];
   bool _ready = false;
+  static const _sizes = [15.0, 17.0, 20.0, 23.0, 26.0];
+  int _size = 1;
   late final Future<void> _loading;
-  String get _key => 'neural_comments_${widget.index}';
+  String get _key => 'neural_comments_${widget.article.id}';
   @override
   void initState() {
     super.initState();
@@ -491,6 +748,10 @@ class _ArticlePageState extends State<_ArticlePage> {
     if (mounted) {
       setState(() {
         _comments = prefs.getStringList(_key) ?? [];
+        _size = (prefs.getInt('neural_reading_size') ?? 1).clamp(
+          0,
+          _sizes.length - 1,
+        );
         _ready = true;
       });
     }
@@ -557,6 +818,113 @@ class _ArticlePageState extends State<_ArticlePage> {
     await prefs.setStringList(_key, List.of(_comments));
   }
 
+  Future<void> _resize(int step) async {
+    setState(() => _size += step);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('neural_reading_size', _size);
+  }
+
+  /// Acik ve koyu haber temasi arasinda gecer; secili koyu tema hatirlanir.
+  Future<void> _toggleDark() async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = NewsThemes.selected.value;
+    final light = ChatThemes.lightThemes.contains(current);
+    if (!light) await prefs.setString('neural_news_dark_theme', current);
+    await NewsThemes.choose(
+      light ? prefs.getString('neural_news_dark_theme') ?? 'blue' : 'lilac',
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _readingTools(ColorScheme colors) {
+    final light = colors.brightness == Brightness.light;
+    final style = TextButton.styleFrom(
+      foregroundColor: colors.onSurface,
+      minimumSize: const Size(88, 44),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          TextButton(
+            style: style,
+            onPressed: _size > 0 ? () => _resize(-1) : null,
+            child: const Text(
+              'A−',
+              semanticsLabel: 'Yazıyı küçült',
+              style: TextStyle(fontFamily: 'serif', fontSize: 16),
+            ),
+          ),
+          TextButton(
+            style: style,
+            onPressed: _size < _sizes.length - 1 ? () => _resize(1) : null,
+            child: const Text(
+              'A+',
+              semanticsLabel: 'Yazıyı büyüt',
+              style: TextStyle(fontFamily: 'serif', fontSize: 22),
+            ),
+          ),
+          TextButton.icon(
+            style: style,
+            onPressed: _toggleDark,
+            icon: Icon(
+              light ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+            ),
+            label: Text(light ? 'Koyu' : 'Açık'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Buyuk fotograf, basligi ustunde.
+  Widget _hero(FeedItem article) => ConstrainedBox(
+    constraints: const BoxConstraints(
+      minHeight: 280,
+      minWidth: double.infinity,
+    ),
+    child: Stack(
+      alignment: Alignment.bottomLeft,
+      children: [
+        const Positioned.fill(child: ColoredBox(color: Color(0xff15181d))),
+        Positioned.fill(child: _newsImage(article.image, double.infinity)),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 64, 16, 14),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Color(0xf005080c)],
+              stops: [0, .75],
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                article.title,
+                style: _headline.copyWith(
+                  fontSize: 26,
+                  color: Colors.white,
+                  shadows: const [Shadow(blurRadius: 8)],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${article.category}, ${readingMinutes(article.body)} dk okuma',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   void dispose() {
     privateAreaOpen.removeListener(_closeIfPrivate);
@@ -566,136 +934,170 @@ class _ArticlePageState extends State<_ArticlePage> {
 
   @override
   Widget build(BuildContext context) {
-    final article = _articles[widget.index];
+    final article = widget.article;
+    // id 100 ve üstü sunucudan gelir; kaynağı NASA olmayabilir.
+    final builtIn = article.id < 100;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return Theme(
       data: newsTheme,
       child: Builder(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: const Text('Neural Haber')),
+          appBar: AppBar(
+            title: const Text('Neural Haber', style: _headline),
+            centerTitle: true,
+          ),
           bottomNavigationBar: Padding(
             padding: EdgeInsets.only(bottom: keyboardInset),
             child: SafeArea(
               top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        minLines: 1,
-                        maxLines: 3,
-                        scrollPadding: const EdgeInsets.only(bottom: 120),
-                        decoration: const InputDecoration(
-                          hintText: 'Yorumunuzu yazın',
-                          border: OutlineInputBorder(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Klavye acikken yer kalsin diye okuma dugmeleri gizlenir.
+                  if (keyboardInset == 0)
+                    _readingTools(Theme.of(context).colorScheme),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _controller,
+                            minLines: 1,
+                            maxLines: 3,
+                            scrollPadding: const EdgeInsets.only(bottom: 120),
+                            decoration: InputDecoration(
+                              hintText: 'Yorumunuzu yazın',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: _submit,
+                          child: const Text('Yorum yap'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _submit,
-                      child: const Text('Yorum yap'),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
           body: ListView(
-            padding: EdgeInsets.fromLTRB(
-              24,
-              24,
-              24,
-              MediaQuery.viewPaddingOf(context).bottom + 40,
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewPaddingOf(context).bottom + 40,
             ),
             children: [
-              Image.asset(article.$7, height: 220, fit: BoxFit.cover),
-              const SizedBox(height: 16),
-              Text(
-                'NASA • ${article.$5}',
-                style: TextStyle(color: newsTheme.colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                article.$1,
-                style: TextStyle(color: newsTheme.colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                article.$2,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+              _hero(article),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _articleText(context, article, builtIn),
                 ),
               ),
-              const SizedBox(height: 24),
-              Text(
-                article.$3,
-                style: const TextStyle(fontSize: 17, height: 1.7),
-              ),
-              const SizedBox(height: 16),
-              const Text('Görsel: NASA / haber kaynağı. Türkçe özet.'),
-              TextButton.icon(
-                onPressed: () async {
-                  final uri = Uri.tryParse(article.$6);
-                  final opened =
-                      uri != null && await openInAppBrowser(context, uri);
-                  if (!opened && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Kaynak açılamadı.')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Kaynağı oku • NASA'),
-              ),
-              const SizedBox(height: 32),
-              const SizedBox(height: 24),
-              const Divider(),
-              const Text(
-                'Yorumlar',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              for (var i = 0; i < _comments.length; i++)
-                ListTile(
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.person_outline),
-                  ),
-                  title: const Text('Okuyucu'),
-                  subtitle: Text(_comments[i]),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Yorumu sil',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _changeComment(i, true),
-                      ),
-                      PopupMenuButton<String>(
-                        tooltip: 'Yorum seçenekleri',
-                        onSelected: (value) =>
-                            _changeComment(i, value == 'delete'),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Düzenle')),
-                          PopupMenuItem(value: 'delete', child: Text('Sil')),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              if (_comments.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('İlk yorumu sen yaz.'),
-                ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _articleText(
+    BuildContext context,
+    FeedItem article,
+    bool builtIn,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    return [
+      const SizedBox(height: 20),
+      Text(
+        article.body,
+        style: TextStyle(
+          fontFamily: 'serif',
+          fontSize: _sizes[_size],
+          height: 1.7,
+        ),
+      ),
+      const SizedBox(height: 16),
+      Text(
+        builtIn
+            ? '${_newsMeta(article)} · Türkçe özet\nGörsel: NASA / haber kaynağı.'
+            : '${_newsMeta(article)}\nGörsel: haber kaynağı.',
+        style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+      ),
+      TextButton.icon(
+        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+        onPressed: () async {
+          final uri = Uri.tryParse(article.url);
+          final opened = uri != null && await openInAppBrowser(context, uri);
+          if (!opened && context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Kaynak açılamadı.')));
+          }
+        },
+        icon: const Icon(Icons.open_in_new, size: 18),
+        label: const Text(
+          'Kaynakta oku',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      const SizedBox(height: 24),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.only(bottom: 4),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(width: 2, color: colors.onSurface)),
+        ),
+        child: Text(
+          'Yorumlar (${_comments.length})',
+          style: _headline.copyWith(fontSize: 20),
+        ),
+      ),
+      for (var i = 0; i < _comments.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const CircleAvatar(
+                radius: 17,
+                child: Icon(Icons.person_outline, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Okuyucu',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(_comments[i]),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Yorum seçenekleri',
+                onSelected: (value) => _changeComment(i, value == 'delete'),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Düzenle')),
+                  PopupMenuItem(value: 'delete', child: Text('Sil')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      if (_comments.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Text('İlk yorumu sen yaz.'),
+        ),
+    ];
   }
 }

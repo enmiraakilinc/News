@@ -12,7 +12,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function girisYapti() {
-      return request.auth != null;
+      // Geçici şifreyle açılan oturum, yeni şifre belirlenene kadar veriye erişemez.
+      return request.auth != null
+        && request.auth.token.get('passwordResetRequired', false) != true;
     }
 
     // Public release metadata is needed even before account initialization.

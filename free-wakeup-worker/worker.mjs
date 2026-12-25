@@ -1,3 +1,7 @@
+function wakeNote(body){
+ const raw=typeof body?.note==='string'?body.note:'';
+ return raw.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+}
 // Eski hatırlatma isteğini VPS adresine iletir.
 import {internalPush} from './internal_push.mjs';
 import {oracleMode,proxyOracle} from './oracle_proxy.mjs';
@@ -70,7 +74,7 @@ export async function handle(request, env, deps={}) {
     if(path==='/nudge/schedule') {
       const fireAt=body.fireAt;
       if(!Number.isSafeInteger(fireAt)||fireAt<Date.now()+30000||fireAt>Date.now()+24*60*60*1000) return reply(400,'En az 30 saniye, en fazla 24 saat sonrası için saat seç.');
-      const saved=await scheduleObject().fetch(new Request('https://internal/wake-schedule',{method:'PUT',body:JSON.stringify({uid,sourceKey,recipientUid,fireAt})}));
+      const saved=await scheduleObject().fetch(new Request('https://internal/wake-schedule',{method:'PUT',body:JSON.stringify({uid,sourceKey,recipientUid,fireAt,note:wakeNote(body)})}));
       if(!saved.ok) throw Error('schedule');
       return reply(200,'Uyandırma zamanlandı. Bu kişi için önceki planın yerini alır; internet ve telefon izinleri gerekir.');
     }
@@ -78,7 +82,7 @@ export async function handle(request, env, deps={}) {
     for(const permission of permissions.slice(0,5)){
       const device=await get(`chatAccounts/${recipientUid}/wakeDevices/${permission.deviceId.stringValue}`), target=device?.fields?.token?.stringValue;
       if(!target)continue;
-      const sent=await api(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,{method:'POST',body:JSON.stringify({message:{token:target,data:{type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:`${Date.now()}`},android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}})});
+      const sent=await api(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,{method:'POST',body:JSON.stringify({message:{token:target,data:{type:'wake',sourceKey,senderUid:uid,recipientUid,eventId,sentAt:`${Date.now()}`,note:wakeNote(body)},android:{priority:'HIGH',ttl:'60s',collapse_key:'wake'}}})});
       if(sent.ok)accepted++;
     }
     return accepted?reply(200,'Uyandırma isteği iletildi. Telefonun bağlantısı ve izinlerine bağlı olarak çalacaktır.'):reply(503,'İstek iletilemedi. Bu kişinin uygulamayı açıp uyandırma ayarını kontrol etmesi gerekiyor.');

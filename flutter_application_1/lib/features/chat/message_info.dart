@@ -54,8 +54,8 @@ Future<void> showMessageInfo(BuildContext context, MessageInfo info) =>
                     TableRow(
                       children: [
                         cell('Kişi', bold: true),
-                        cell('✓ İletildi', bold: true),
-                        cell('✓✓ Okundu', bold: true),
+                        cell('İletildi', bold: true),
+                        cell('Okundu', bold: true),
                       ],
                     ),
                     for (final row in info.rows)

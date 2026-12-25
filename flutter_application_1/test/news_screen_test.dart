@@ -7,6 +7,7 @@ import 'package:flutter_application_1/features/reminders/reminder_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/features/news/news_screen.dart';
+import 'package:flutter_application_1/features/news/news_feed.dart';
 import 'package:flutter_application_1/core/theme/news_theme.dart';
 import 'package:flutter_application_1/core/theme/chat_theme.dart';
 import 'package:flutter_application_1/core/data/neural_endpoint.dart';
@@ -166,7 +167,9 @@ void main() {
     await tester.tap(find.text('Leylak'));
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.text('Gündeme bir bakış'))).brightness,
+      Theme.of(
+        tester.element(find.byKey(const Key('news-tab-Tümü'))),
+      ).brightness,
       Brightness.light,
     );
     expect(ChatThemes.selected.value, privateTheme);
@@ -240,7 +243,7 @@ void main() {
         MaterialApp(home: NewsScreen(onComment: (_) => false)),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Uzay'));
+      await tester.tap(find.byKey(const Key('news-tab-Uzay')));
       await tester.pumpAndSettle();
       expect(
         find.text('Webb, gezegen çarpışmalarının izlerini araştırdı'),
@@ -265,7 +268,7 @@ void main() {
       expect(find.text('Uzay yorumu'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Tümü'));
+      await tester.tap(find.byKey(const Key('news-tab-Tümü')));
       await tester.pumpAndSettle();
       expect(
         find.text('Webb, gezegen çarpışmalarının izlerini araştırdı'),
@@ -284,7 +287,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        Theme.of(tester.element(find.text('Gündeme bir bakış'))).brightness,
+        Theme.of(
+          tester.element(find.byKey(const Key('news-tab-Tümü'))),
+        ).brightness,
         Brightness.dark,
       );
       await tester.tap(
@@ -336,6 +341,7 @@ void main() {
       scrollable: articleScroll(tester),
     );
     await tester.ensureVisible(find.byTooltip('Yorum seçenekleri'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Yorum seçenekleri'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Düzenle'));
@@ -412,5 +418,52 @@ void main() {
     expect('${errors.first['error']}', contains('eski ekran'));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('neural_comments_0'), isNull);
+  });
+
+  testWidgets('Offline strip, new category tab and reading tools', (
+    tester,
+  ) async {
+    final original = newsFetcher;
+    addTearDown(() => newsFetcher = original);
+    var online = false;
+    newsFetcher = () async => online
+        ? parseFeed(
+            '[{"id":100,"category":"Yazılım","title":"T","body":"B",'
+            '"date":"K","url":"https://a.test","image":"https://a.test/1.jpg"}]',
+          )
+        : null;
+    await tester.pumpWidget(
+      MaterialApp(home: NewsScreen(onComment: (_) => false)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bağlantı yok'), findsOneWidget);
+    online = true;
+    await tester.tap(find.text('Yenile'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bağlantı yok'), findsNothing);
+    expect(find.byKey(const Key('news-tab-Yazılım')), findsOneWidget);
+
+    await tester.tap(find.text('T'));
+    await tester.pumpAndSettle();
+    expect(find.text('Neural Haber'), findsWidgets);
+    expect(find.text('Yazılım, 1 dk okuma'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).keyboardType,
+      isNot(TextInputType.number),
+    );
+    await tester.tap(find.text('A+'));
+    await tester.tap(
+      find.text('Koyu').evaluate().isEmpty
+          ? find.text('Açık')
+          : find.text('Koyu'),
+    );
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('neural_reading_size'), 2);
+    expect(NewsThemes.selected.value, 'lilac');
+    expect(
+      Theme.of(tester.element(find.byType(TextField))).brightness,
+      Brightness.light,
+    );
   });
 }

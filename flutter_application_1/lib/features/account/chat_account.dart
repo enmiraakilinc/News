@@ -363,22 +363,46 @@ class ChatAccount {
     revision.value++;
   }
 
-  static Future<void> sendPasswordReset(String code) async {
-    var email = '';
-    var status = 'sent';
-    var detail = '';
-    try {
-      await CoupleService.ensureReady();
-      email = await _loginEmail(code);
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-    } catch (error) {
-      status = 'error';
-      detail = error.toString();
-      await _logPasswordReset(email, status, detail);
-      rethrow;
+  static Future<void> _authorizedPost(
+    String path,
+    Map<String, Object> body, {
+    bool refresh = false,
+  }) async {
+    final endpoint = await WakeupService.endpoint();
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken(refresh);
+    if (endpoint == null || token == null) {
+      throw const FormatException('Sunucuya bağlanılamadı. Yeniden dene.');
     }
-    await _logPasswordReset(email, status, detail);
+    final response = await http
+        .post(
+          Uri.parse('$endpoint$path'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw const FormatException('İşlem tamamlanamadı. Yeniden dene.');
+    }
   }
+
+  /// Hesabı ve sunucudaki verilerini kalıcı olarak siler.
+  static Future<void> deleteAccount(String password) async {
+    final user = FirebaseAuth.instance.currentUser;
+    final email = user?.email;
+    if (user != null && email != null) {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+    }
+    await _authorizedPost('/account/delete', const {}, refresh: true);
+    await signOut();
+  }
+
+  static Future<void> report(String chatId, String reason) =>
+      _authorizedPost('/account/report', {'chatId': chatId, 'reason': reason});
 
   static Future<void> requestPasswordReset(String login) async {
     final value = login.trim();
@@ -407,33 +431,6 @@ class ChatAccount {
     }
   }
 
-  static Future<void> _logPasswordReset(
-    String email,
-    String status,
-    String detail,
-  ) async {
-    try {
-      final endpoint = await WakeupService.endpoint();
-      final user = FirebaseAuth.instance.currentUser;
-      if (endpoint == null || user == null) return;
-      final token = await user.getIdToken();
-      await http
-          .post(
-            Uri.parse('$endpoint/account/password-reset-log'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              'email': email,
-              'status': status,
-              'detail': detail,
-            }),
-          )
-          .timeout(const Duration(seconds: 8));
-    } catch (_) {}
-  }
-
   static Future<void> changePassword(
     String oldPassword,
     String password,
@@ -448,31 +445,40 @@ class ChatAccount {
         password: oldPassword,
       ),
     );
-    await user.updatePassword(password);
     final claims = await user.getIdTokenResult(true);
-    if (claims.claims?['passwordResetRequired'] == true) {
-      final endpoint = await WakeupService.endpoint();
-      if (endpoint == null) {
-        throw const FormatException(
-          'Şifre değişti; son adım için sunucuya bağlan.',
-        );
-      }
-      final response = await http
-          .post(
-            Uri.parse('$endpoint/account/password-reset-complete'),
-            headers: {
-              'Authorization': 'Bearer ${await user.getIdToken(true)}',
-              'Content-Type': 'application/json',
-            },
-            body: '{}',
-          )
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) {
-        throw const FormatException(
-          'Şifre değişti. Geçici şifre durumunu tamamlamak için tekrar giriş yapıp yeniden dene.',
-        );
-      }
+    if (claims.claims?['passwordResetRequired'] != true) {
+      await user.updatePassword(password);
+      return;
     }
+    // Geçici şifrede değişikliği sunucu yapar.
+    final endpoint = await WakeupService.endpoint();
+    if (endpoint == null) {
+      throw const FormatException('Sunucuya bağlanılamadı. Yeniden dene.');
+    }
+    final response = await http
+        .post(
+          Uri.parse('$endpoint/account/password-reset-complete'),
+          headers: {
+            'Authorization': 'Bearer ${claims.token}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'password': password}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      var message = 'Şifre değiştirilemedi. Yeniden dene.';
+      try {
+        message = jsonDecode(response.body)['error']['message'] as String;
+      } catch (_) {}
+      throw FormatException(message);
+    }
+    // Şifre sunucuda değişince eski oturum geçersizleşir.
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: emailForCode(code),
+      password: password,
+    );
+    CoupleService.resetConnection();
+    revision.value++;
   }
 
   static String errorMessage(Object error) {

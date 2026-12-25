@@ -1,4 +1,7 @@
 // Uygulama açılınca görünen karşılama ekranıdır.
+import 'dart:convert';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import '../news/news_screen.dart';
 import 'private_home.dart';
@@ -97,6 +100,10 @@ class _EntryScreenState extends State<EntryScreen> {
       _isDisguised = prefs.getBool('notif_disguised') ?? false;
     });
     _updateNotification();
+    // Eski surumden kalan duz PIN ozete cevrilir.
+    if (isValidPin(_gercekSifre) && prefs.containsKey('real_pin')) {
+      prefs.setString('real_pin', hashPin(_gercekSifre));
+    }
     CoupleService.enableSecretLogin().catchError((Object _) {});
   }
 
@@ -150,6 +157,15 @@ class _EntryScreenState extends State<EntryScreen> {
 //  GİZLİ EKRAN
 // ─────────────────────────────────────────
 
+/// PIN diske duz yazilmaz. 4 haneli PIN ozetten denenerek bulunabilir; bu
+/// yalnizca dosyayi acanin dogrudan okumasini engeller.
+String hashPin(String pin, [String? salt]) {
+  salt ??= base64Encode(
+    List.generate(16, (_) => Random.secure().nextInt(256)),
+  );
+  return 'v1:$salt:${sha256.convert(utf8.encode('$salt:$pin'))}';
+}
+
 /// Yorum kutusuna yazilan PIN'i karsilastirir. Bazi klavyeler gorunmez
 /// karakter (bosluk, sifir genislikli karakter) veya farkli rakam bicimi
 /// (Arapca-Hint, tam genislik) ekler; bunlar PIN'i bozmasin.
@@ -173,5 +189,7 @@ bool pinMatches(String typed, String pin) {
     }
   }
   final value = buffer.toString();
-  return value.isNotEmpty && value == pin;
+  if (value.isEmpty) return false;
+  final parts = pin.split(':');
+  return parts.length == 3 ? hashPin(value, parts[1]) == pin : value == pin;
 }

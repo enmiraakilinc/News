@@ -156,10 +156,18 @@ void main() {
     },
   );
 
-  testWidgets('read status is drawn in the read color, sent status is not', (
+  testWidgets('status is an icon: clock, one tick, two ticks, blue ticks', (
     tester,
   ) async {
-    Future<TextSpan?> readSpan(String status) async {
+    final colors = ConversationColors(
+      ChatThemes.conversationTheme('orange').colorScheme,
+    );
+    for (final (status, icon, label, blue) in const [
+      ('Gönderiliyor…', Icons.schedule, 'Gönderiliyor', false),
+      ('✓ Gönderildi', Icons.done, 'Gönderildi', false),
+      ('✓✓ İletildi', Icons.done_all, 'İletildi', false),
+      ('$chatReadLabel · düzenlendi', Icons.done_all, 'Okundu', true),
+    ]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: ChatThemes.conversationTheme('orange'),
@@ -173,26 +181,12 @@ void main() {
           ),
         ),
       );
-      final rich = tester
-          .widgetList<Text>(find.byType(Text))
-          .where(
-            (text) => text.textSpan?.toPlainText().contains('10:00') == true,
-          );
-      if (rich.isEmpty) return null;
-      final span = rich.single.textSpan! as TextSpan;
-      return span.children!.whereType<TextSpan>().firstWhere(
-        (child) => child.text == chatReadLabel,
-      );
+      await tester.pumpAndSettle();
+      final mark = tester.widget<Icon>(find.byIcon(icon));
+      expect(mark.semanticLabel, label);
+      expect(mark.color == colors.read, blue, reason: status);
+      expect(find.textContaining(label, findRichText: true), findsNothing);
     }
-
-    final read = await readSpan('$chatReadLabel · düzenlendi');
-    final colors = ConversationColors(
-      ChatThemes.conversationTheme('orange').colorScheme,
-    );
-    expect(read!.style!.color, colors.read);
-    expect(find.text('10:00  ✓✓ Okundu · düzenlendi'), findsOneWidget);
-    expect(await readSpan('✓ Gönderildi'), isNull);
-    expect(find.text('10:00  ✓ Gönderildi'), findsOneWidget);
   });
 
   testWidgets('composer follows the keyboard without rebuilding on every frame', (

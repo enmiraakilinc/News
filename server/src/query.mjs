@@ -43,8 +43,12 @@ export function compileQuery(q,uid,{count=false}={}) {
   if(!op)throw new ApiError(400,'invalid-argument','Geçersiz karşılaştırma.');
   where.push(x+' '+op+' '+literal(f.value));
  }
- const orders=(q.orders??[]).map(o=>({sql:expr(o.field),descending:!!o.descending}));
+ // createdAt has its own immutable form so 018_message_order.sql can index it.
+ const sortExpr=f=>JSON.stringify(f)==='["createdAt"]'?'neural.created_sort(document)':expr(f);
+ const orders=(q.orders??[]).map(o=>({sql:sortExpr(o.field),descending:!!o.descending}));
  if(!orders.some(o=>o.sql==='to_jsonb(path)'))orders.push({sql:'to_jsonb(path)',descending:orders.at(-1)?.descending??false});
+ if(orders.some(o=>o.sql==='neural.created_sort(document)'))
+  for(const o of orders)if(o.sql==='to_jsonb(path)')o.sql='neural.path_sort(path)';
  for(const o of orders)where.push(o.sql+' IS NOT NULL');
  for(const [name,isEnd,inclusive] of [['startAt',false,true],['startAfter',false,false],['endAt',true,true],['endBefore',true,false]]) {
   if(!q[name])continue;
