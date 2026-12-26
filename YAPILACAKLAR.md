@@ -854,3 +854,5 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: 1.20.0 (2146) yayinlandi, 496e7de. Telefonda denenmedi. Telegram botu Claude Code koprusune gecti (kurulum bekliyor).
 - [x] 26.12: 1.20.1 (2147) yayinlandi: sohbet sabitle/gizle, panelde Guncelleme mesaji (sunucu+panel canli). Telefonda ve panelde denenmedi.
 - [x] 26.12: 1.21.0 (2148) yayinlandi: 16 madde + tema eklemeleri + bilgisayardan kodla panel girisi. Telefonda denenmedi.
+- [ ] 26.12: sunucuda gecici boyut sayaci acildi (/var/log/nginx/boyut.log, conf.d/00-neural-boyut.conf). 29.12 sonrasi oku ve kaldir.
+- [x] 26.12: 1.21.1 (2149) yayinlandi: veri harcamasi azaltma. Telefonda denenmedi.

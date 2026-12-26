@@ -191,11 +191,14 @@ class CourseVideo {
     }
     final shared = repo as SharedCourseRepository;
     // İndirilmiş belge varsa ağa çıkmadan cihazdaki şifreli parçalar açılır.
-    final saved = await (await shared.offline)?.chunks(
-      folder,
-      note.id,
-      note.videoChunks,
-    );
+    final store = await shared.offline;
+    final saved = await store?.chunks(folder, note.id, note.videoChunks);
+    // İndirilmiş klasöre sonradan eklenen belge ilk açılışta saklanır. Video ve
+    // ses saklanmaz; silme ve süre temizliği mevcut kopyayla aynı yoldan yürür.
+    final keep =
+        saved == null &&
+        note.kind == 'document' &&
+        await store?.read(folder) != null;
     final output = destination.openWrite();
     try {
       if (saved != null) {
@@ -227,6 +230,19 @@ class CourseVideo {
             'decrypt': true,
           });
           output.add(decoded['bytes'] as Uint8List);
+          if (keep) {
+            try {
+              await store!.writeChunk(
+                folder,
+                note.id,
+                i,
+                (data['iv'] as Blob).bytes,
+                (data['bytes'] as Blob).bytes,
+              );
+            } catch (_) {
+              // Saklanamasa da belge açılır.
+            }
+          }
         }
       }
     } finally {

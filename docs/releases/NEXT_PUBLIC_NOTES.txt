@@ -1,6 +1,2 @@
 Yenilikler:
-• Tema: tam sayfa ayar, ayrı arka planlar, renk kodu, buton, üst çubuk, iki renkli zemin ve balon şeffaflığı.
-• Gizli sohbet şifresi kelime de olabiliyor; Ayarlar'dan değiştirilebiliyor.
-• Fotoğraf için süre hatırlatması ve süre uzatma isteği; "Aklımdasın" kalbinin rengi seçilebiliyor.
-• "Haberlere gönder" sohbet menüsünde; mesaj balonları daha az yer kaplıyor.
-• Yetkilendirme ve web yönetim paneli girişi yenilendi.
+• Daha az internet harcaması: haber görselleri ve indirilen ders belgeleri telefonda saklanıyor, arka plandaki yoklama durduruldu.

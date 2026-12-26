@@ -106,7 +106,15 @@ class _BanGateState extends State<BanGate> {
       _timer = null;
       return;
     }
-    _timer ??= Timer.periodic(const Duration(seconds: 20), (_) => _check());
+    _timer ??= Timer.periodic(const Duration(seconds: 20), (_) {
+      // Arka planda sunucu yoklanmaz; öne dönünce sıradaki tur bakar.
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden) {
+        return;
+      }
+      _check();
+    });
     _check();
   }
 

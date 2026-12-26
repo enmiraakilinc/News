@@ -19,6 +19,12 @@ import '../games/block_blast_screen.dart';
 import '../../core/notifications/notif_prefs.dart';
 import '../../core/diagnostics/error_log.dart';
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import '../study/course_screen.dart';
 import '../../core/notifications/incoming_call_settings.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -144,14 +150,75 @@ Widget _newsImage(
   double height, [
   double width = double.infinity,
 ]) => source.startsWith('https://')
-    ? Image.network(
-        source,
+    ? Image(
+        image: _CachedNewsImage(source),
         height: height,
         width: width,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => SizedBox(height: height, width: width),
       )
     : Image.asset(source, height: height, width: width, fit: BoxFit.cover);
+
+/// Haber görselini bir kez indirir, sonraki açılışlarda diskten okur.
+// shortcut: aynı adresteki görsel değişirse eski kalır ve boyut sınırı yoktur
+// (sistem geçici klasörü temizler); sorun olursa süre veya sınır eklenmeli.
+class _CachedNewsImage extends ImageProvider<_CachedNewsImage> {
+  const _CachedNewsImage(this.url);
+  final String url;
+
+  @override
+  Future<_CachedNewsImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _CachedNewsImage key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    File? file;
+    try {
+      try {
+        final folder = (await getTemporaryDirectory()).path;
+        file = File('$folder/news_images/${sha256.convert(url.codeUnits)}');
+      } catch (_) {}
+      Uint8List bytes;
+      if (file != null && await file.exists()) {
+        bytes = await file.readAsBytes();
+      } else {
+        final response = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200) {
+          throw HttpException('${response.statusCode}');
+        }
+        bytes = response.bodyBytes;
+        try {
+          await file?.parent.create(recursive: true);
+          // Yarım yazılan dosya önbellek sayılmasın.
+          final part = await File('${file?.path}.tmp').writeAsBytes(bytes);
+          if (file != null) await part.rename(file.path);
+        } catch (_) {}
+      }
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      // Bozuk kopya kalmasın, hata bellekte de tutulmasın.
+      try {
+        await file?.delete();
+      } catch (_) {}
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
+      rethrow;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CachedNewsImage && other.url == url;
+
+  @override
+  int get hashCode => url.hashCode;
+}
 
 /// "Kaynak • tarih". Sunucu tarihe kaynak adini eklemediyse adresin alan adi
 /// kaynak sayilir.
