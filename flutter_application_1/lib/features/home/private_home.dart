@@ -13,6 +13,9 @@ import '../pair/couple_service.dart';
 import '../../core/notifications/notif_prefs.dart';
 import '../media/image_util.dart';
 import 'hidden_image_vault_screen.dart';
+import 'note_dialog.dart';
+import 'together.dart';
+import '../../core/widgets/date_input.dart';
 import '../counter/counter_page.dart';
 import 'entry_screen.dart';
 import '../../core/theme/chat_theme.dart';
@@ -66,6 +69,13 @@ class _CounterScreenState extends State<CounterScreen> {
   Stream<List<CoupleNote>>? _notesStream;
   bool get _paired => _coupleId != null && _secret != null;
 
+  /// Üstteki sayaç kartı notları ayrıca dinler.
+  Stream<List<CoupleNote>>? _togetherStream;
+  DateTime? _togetherStart;
+  String _togetherKey = 'together_start_local';
+  StreamSubscription<Object?>? _togetherStartSub;
+  List<String> _pins = [];
+
   late bool _notifActive;
   late bool _disguised;
   String _notifTemplate = kDefaultNotifTemplate;
@@ -114,6 +124,7 @@ class _CounterScreenState extends State<CounterScreen> {
   void dispose() {
     _reqSub?.cancel();
     _approvedSub?.cancel();
+    _togetherStartSub?.cancel();
     // Bu ekranda doğrudan listelenen bölümler (gizli resimler, notlar)
     // görülmüş sayılır — rozetleri bir sonraki girişte temiz olsun.
     BadgeService.markSeenWith(_sayimlar, const [kNotifHidden, kNotifNotes]);
@@ -174,15 +185,24 @@ class _CounterScreenState extends State<CounterScreen> {
     final String dTmpl = (prefs.getString('notif_template_disguised') ?? '')
         .trim();
 
+    final togetherKey =
+        'together_start_${prefs.getString('my_uid') ?? 'local'}';
+
     final cid = await CoupleService.coupleId();
     final sec = await CoupleService.secret();
     if (!mounted) return;
 
     setState(() {
+      _togetherKey = togetherKey;
+      _togetherStart = DateTime.tryParse(prefs.getString(togetherKey) ?? '');
+      _pins = prefs.getStringList(kHomePinsKey) ?? [];
       _notes = notes;
       _hiddenImages = localHiddenImages;
       if (_coupleId != cid || _secret != sec) {
         _notesStream = cid == null || sec == null
+            ? null
+            : CoupleService.notesStream(cid, sec);
+        _togetherStream = cid == null || sec == null
             ? null
             : CoupleService.notesStream(cid, sec);
       }
@@ -206,7 +226,37 @@ class _CounterScreenState extends State<CounterScreen> {
         }),
       );
       _startDownloadWatchers();
+      _watchTogetherStart(cid);
     }
+  }
+
+  /// Ortak başlangıç tarihini dinler; eşin değiştirdiği tarih buraya da yansır.
+  /// Telefondaki kopya, internetsiz açılışta gösterilmek üzere güncel tutulur.
+  void _watchTogetherStart(String coupleId) {
+    _togetherStartSub?.cancel();
+    _togetherStartSub = CoupleService.togetherStartStream(coupleId).listen(
+      (shared) async {
+        final prefs = await SharedPreferences.getInstance();
+        if (!mounted) return;
+        final (:start, :upload) = resolveTogetherStart(
+          shared,
+          prefs.getString(_togetherKey),
+        );
+        setState(() => _togetherStart = start);
+        try {
+          if (upload != null) {
+            await CoupleService.shareTogetherStartIfEmpty(upload);
+          } else if (start != null) {
+            await prefs.setString(_togetherKey, formatIsoDate(start));
+          }
+        } catch (error) {
+          debugPrint('Together start sync will retry: $error');
+        }
+      },
+      onError: (Object error) {
+        debugPrint('Together start could not be read: $error');
+      },
+    );
   }
 
   Future<void> _prepareSecretLogin() async {
@@ -372,12 +422,150 @@ class _CounterScreenState extends State<CounterScreen> {
     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
   );
 
+  Future<void> _pickTogetherStart() async {
+    final now = DateTime.now();
+    final date = await pickDate(
+      context: context,
+      initialDate: _togetherStart ?? now,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (date == null || !mounted) return;
+    setState(() => _togetherStart = date);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_togetherKey, formatIsoDate(date));
+    if (_paired) {
+      await _trySharedNote(() => CoupleService.setTogetherStart(date));
+    }
+  }
+
+  Widget _togetherSection() {
+    Widget card(List<CoupleNote> shared) => TogetherCard(
+      start: _togetherStart,
+      days: [
+        for (final n in shared)
+          if (n.date != null)
+            (title: n.text, emoji: n.emoji, date: n.date!),
+        for (final n in _ozelGunler)
+          (
+            title: n['text'].toString(),
+            emoji: n['emoji'].toString(),
+            date: n['date'] as String,
+          ),
+      ],
+      disguised: _disguised,
+      disguisedTemplate: _notifTemplateDisguised,
+      onPick: _pickTogetherStart,
+    );
+    if (!_paired) return card(const []);
+    return StreamBuilder<List<CoupleNote>>(
+      stream: _togetherStream,
+      builder: (context, snap) => card(snap.data ?? const []),
+    );
+  }
+
+  Future<void> _togglePin(String id) async {
+    final next = togglePin(_pins, id);
+    if (next == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('En fazla 3 öğe sabitlenebilir.')),
+      );
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    setState(() => _pins = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(kHomePinsKey, next);
+  }
+
+  /// Sabitlenenler üstte tam genişlikte; diğerleri eski yerinde kalır.
+  Widget _ozellikMenusu() {
+    final items = <String, (String, String, Widget, ContentNotif?)>{
+      'chats': ('💬', 'Sohbetler', const ContactsScreen(), kNotifLetters),
+      'counter': (
+        '🗓️',
+        'Sayaç',
+        CounterPage(onChanged: showCounterNotification),
+        null,
+      ),
+      'question': (
+        '❓',
+        'Günün Sorusu',
+        const QuestionScreen(),
+        kNotifQuestions,
+      ),
+      'wishes': ('🌠', 'Ortak Dilekler', const WishesScreen(), kNotifWishes),
+      'courses': ('📚', 'Ders Notları', const SharedCoursesScreen(), null),
+    };
+    Widget kart(String id, {bool satir = false}) {
+      final (emoji, baslik, ekran, notif) = items[id]!;
+      return _ozellikKart(
+        emoji,
+        baslik,
+        ekran,
+        notif: notif,
+        satir: satir,
+        sabit: _pins.contains(id),
+        onLongPress: () => _togglePin(id),
+      );
+    }
+
+    Widget genis(String id) => ConstrainedBox(
+      key: ValueKey('home-item-$id'),
+      constraints: const BoxConstraints(
+        minHeight: 60,
+        minWidth: double.infinity,
+      ),
+      child: kart(id, satir: true),
+    );
+
+    final pinned = _pins.where(items.containsKey).toList();
+    final grid = [
+      for (final id in items.keys)
+        if (id != 'chats' && !pinned.contains(id)) id,
+    ];
+    return Column(
+      children: [
+        for (final id in pinned) ...[genis(id), const SizedBox(height: 12)],
+        if (!pinned.contains('chats')) ...[
+          genis('chats'),
+          const SizedBox(height: 12),
+        ],
+        GridView(
+          // Buyuk yazi ayarinda kartlar tasmasin diye yukseklik yazi
+          // olcegiyle buyur (simge + iki satir baslik).
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            mainAxisExtent:
+                30 +
+                MediaQuery.textScalerOf(context).scale(24) * 1.5 +
+                MediaQuery.textScalerOf(context).scale(14) * 3,
+          ),
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          // Kenardaki gölgeler kırpılmasın.
+          clipBehavior: Clip.none,
+          children: [
+            for (final id in grid)
+              KeyedSubtree(key: ValueKey('home-item-$id'), child: kart(id)),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _ozellikKart(
     String emoji,
     String baslik,
-    Widget ekran, [
+    Widget ekran, {
     ContentNotif? notif,
-  ]) {
+    required bool satir,
+    required bool sabit,
+    required VoidCallback onLongPress,
+  }) {
     final int yeni = notif == null ? 0 : _rozet(notif);
     final renkler = Theme.of(context).colorScheme;
     final sohbet = ekran is ContactsScreen;
@@ -393,6 +581,7 @@ class _CounterScreenState extends State<CounterScreen> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        onLongPress: onLongPress,
         onTap: () async {
           await Navigator.push(
             context,
@@ -412,7 +601,7 @@ class _CounterScreenState extends State<CounterScreen> {
             });
           }
         },
-        child: sohbet
+        child: satir
             // Tam genislikteki tek satir: simge ve yazi solda, rozet ile ok sagda.
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 10, 12),
@@ -426,7 +615,11 @@ class _CounterScreenState extends State<CounterScreen> {
                         child: _kartYazisi(baslik),
                       ),
                     ),
-                    ChatTotalBadge(baseCount: yeni),
+                    if (sabit) const Icon(Icons.push_pin, size: 16),
+                    if (sohbet)
+                      ChatTotalBadge(baseCount: yeni)
+                    else
+                      YeniRozet(yeni),
                     const Icon(Icons.chevron_right),
                   ],
                 ),
@@ -468,6 +661,7 @@ class _CounterScreenState extends State<CounterScreen> {
     required String emoji,
     required String text,
     required String dateIso,
+    required VoidCallback? onEdit,
     required VoidCallback onDelete,
   }) {
     final DateTime d = DateTime.parse(dateIso);
@@ -496,28 +690,39 @@ class _CounterScreenState extends State<CounterScreen> {
         leading: Text(emoji, style: const TextStyle(fontSize: 28)),
         title: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text("${formatDisplayDate(d)}  ·  $sayac"),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          onPressed: onDelete,
-        ),
+        trailing: _notDugmeleri(onEdit, onDelete),
       ),
     );
   }
+
+  Widget _notDugmeleri(VoidCallback? onEdit, VoidCallback onDelete) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        tooltip: 'Düzenle',
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: onEdit,
+      ),
+      IconButton(
+        tooltip: 'Sil',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: onDelete,
+      ),
+    ],
+  );
 
   /// Düz not satırı — hem paylaşımlı hem eski yerel kayıtlar bunu kullanır.
   Widget _duzNotSatiri({
     required String emoji,
     required String text,
+    required VoidCallback? onEdit,
     required VoidCallback onDelete,
   }) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Text(emoji, style: const TextStyle(fontSize: 22)),
       title: Text(text),
-      trailing: IconButton(
-        icon: const Icon(Icons.delete_outline),
-        onPressed: onDelete,
-      ),
+      trailing: _notDugmeleri(onEdit, onDelete),
     );
   }
 
@@ -722,6 +927,7 @@ class _CounterScreenState extends State<CounterScreen> {
               emoji: n['emoji'].toString(),
               text: n['text'].toString(),
               dateIso: n['date'] as String,
+              onEdit: () => _editNote(n),
               onDelete: () => _deleteNote(n),
             ),
         ],
@@ -730,6 +936,7 @@ class _CounterScreenState extends State<CounterScreen> {
             _duzNotSatiri(
               emoji: n['emoji'].toString(),
               text: n['text'].toString(),
+              onEdit: () => _editNote(n),
               onDelete: () => _deleteNote(n),
             ),
         ],
@@ -771,6 +978,10 @@ class _CounterScreenState extends State<CounterScreen> {
                 emoji: n.emoji,
                 text: n.text,
                 dateIso: n.date!,
+                // Çözülemeyen yazı düzenlenirse asıl şifreli metin ezilir.
+                onEdit: n.text == CoupleNote.unreadable
+                    ? null
+                    : () => _editSharedNote(n),
                 onDelete: () => CoupleService.deleteNote(n.id),
               ),
             for (final n in _ozelGunler)
@@ -778,6 +989,7 @@ class _CounterScreenState extends State<CounterScreen> {
                 emoji: n['emoji'].toString(),
                 text: n['text'].toString(),
                 dateIso: n['date'] as String,
+                onEdit: () => _editNote(n),
                 onDelete: () => _deleteNote(n),
               ),
           ],
@@ -786,12 +998,16 @@ class _CounterScreenState extends State<CounterScreen> {
               _duzNotSatiri(
                 emoji: n.emoji,
                 text: n.text,
+                onEdit: n.text == CoupleNote.unreadable
+                    ? null
+                    : () => _editSharedNote(n),
                 onDelete: () => CoupleService.deleteNote(n.id),
               ),
             for (final n in _duzNotlar)
               _duzNotSatiri(
                 emoji: n['emoji'].toString(),
                 text: n['text'].toString(),
+                onEdit: () => _editNote(n),
                 onDelete: () => _deleteNote(n),
               ),
           ],
@@ -828,140 +1044,79 @@ class _CounterScreenState extends State<CounterScreen> {
   }
 
   Future<void> _addNote() async {
-    final c = TextEditingController();
-    String emoji = kNotEmojileri.first;
-    DateTime? tarih;
+    final note = await showNoteDialog(context);
+    if (note == null) return;
 
-    final bool? kaydet = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text("Yeni Kayıt"),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: c,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: "Örn: Sevgili olduğumuz gün",
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  "SİMGE",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: kNotEmojileri.map((e) {
-                    final secili = emoji == e;
-                    return GestureDetector(
-                      onTap: () => setLocal(() => emoji = e),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: secili
-                              ? Theme.of(context).colorScheme.outlineVariant
-                              : null,
-                          border: Border.all(
-                            color: secili
-                                ? Theme.of(context).colorScheme.primary
-                                : Colors.grey.shade300,
-                            width: secili ? 2 : 1,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(e, style: const TextStyle(fontSize: 22)),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  "ÖZEL GÜN",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tarih == null
-                      ? "Tarih seçersen gün sayacı tutulur."
-                      : formatDisplayDate(tarih!),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: tarih == null
-                        ? Colors.grey
-                        : Theme.of(context).colorScheme.onSurface,
-                    fontWeight: tarih == null
-                        ? FontWeight.normal
-                        : FontWeight.bold,
-                  ),
-                ),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.event, size: 18),
-                      label: Text(tarih == null ? "Tarih seç" : "Değiştir"),
-                      onPressed: () async {
-                        final secilen = await showDatePicker(
-                          context: ctx,
-                          initialDate: tarih ?? DateTime.now(),
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                        );
-                        if (secilen != null) setLocal(() => tarih = secilen);
-                      },
-                    ),
-                    if (tarih != null)
-                      TextButton(
-                        onPressed: () => setLocal(() => tarih = null),
-                        child: const Text("Kaldır"),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text("İptal"),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text("Kaydet"),
-            ),
-          ],
+    if (_paired) {
+      await _trySharedNote(
+        () => CoupleService.addNote(
+          text: note.text,
+          emoji: note.emoji,
+          date: note.date,
         ),
+      );
+      return;
+    }
+
+    setState(
+      () => _notes.add({
+        'text': note.text,
+        'emoji': note.emoji,
+        'date': note.date,
+      }),
+    );
+    await _saveNotes();
+  }
+
+  /// Bu telefonda kalmış (henüz paylaşıma taşınmamış) kaydı düzenler.
+  Future<void> _editNote(Map<String, dynamic> n) async {
+    final note = await showNoteDialog(
+      context,
+      initial: (
+        text: n['text'].toString(),
+        emoji: n['emoji'].toString(),
+        date: n['date'] as String?,
       ),
     );
+    final i = _notes.indexOf(n);
+    // Pencere açıkken kayıt paylaşıma taşınmış olabilir.
+    if (note == null || i < 0) return;
+    setState(
+      () => _notes[i] = {
+        ...n,
+        'text': note.text,
+        'emoji': note.emoji,
+        'date': note.date,
+      },
+    );
+    await _saveNotes();
+  }
 
-    if (kaydet == true && c.text.trim().isNotEmpty) {
-      final String text = c.text.trim();
-      final String? date = tarih == null ? null : formatIsoDate(tarih!);
+  Future<void> _editSharedNote(CoupleNote n) async {
+    final note = await showNoteDialog(
+      context,
+      initial: (text: n.text, emoji: n.emoji, date: n.date),
+    );
+    if (note == null) return;
+    await _trySharedNote(
+      () => CoupleService.updateNote(
+        n.id,
+        text: note.text,
+        emoji: note.emoji,
+        date: note.date,
+      ),
+    );
+  }
 
-      if (_paired) {
-        try {
-          await CoupleService.addNote(text: text, emoji: emoji, date: date);
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(e.toString().replaceFirst('Exception: ', '')),
-              ),
-            );
-          }
-        }
-        return;
+  Future<void> _trySharedNote(Future<void> Function() write) async {
+    try {
+      await write();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
       }
-
-      setState(() => _notes.add({'text': text, 'emoji': emoji, 'date': date}));
-      await _saveNotes();
     }
   }
 
@@ -1084,62 +1239,10 @@ class _CounterScreenState extends State<CounterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Ligler kaldirilinca izgarada bos hucre kalmisti: Sohbetler
-              // tam genislikte, diger dort ozellik esit 2x2 izgarada.
-              ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: 60,
-                  minWidth: double.infinity,
-                ),
-                child: _ozellikKart(
-                  "💬",
-                  "Sohbetler",
-                  const ContactsScreen(),
-                  kNotifLetters,
-                ),
-              ),
+              _togetherSection(),
               const SizedBox(height: 12),
-              GridView(
-                // Buyuk yazi ayarinda kartlar tasmasin diye yukseklik yazi
-                // olcegiyle buyur (simge + iki satir baslik).
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  mainAxisExtent:
-                      30 +
-                      MediaQuery.textScalerOf(context).scale(24) * 1.5 +
-                      MediaQuery.textScalerOf(context).scale(14) * 3,
-                ),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                // Kenardaki gölgeler kırpılmasın.
-                clipBehavior: Clip.none,
-                children: [
-                  _ozellikKart(
-                    "🗓️",
-                    "Sayaç",
-                    CounterPage(onChanged: showCounterNotification),
-                  ),
-                  _ozellikKart(
-                    "❓",
-                    "Günün Sorusu",
-                    const QuestionScreen(),
-                    kNotifQuestions,
-                  ),
-                  _ozellikKart(
-                    '🌠',
-                    'Ortak Dilekler',
-                    const WishesScreen(),
-                    kNotifWishes,
-                  ),
-                  _ozellikKart(
-                    '📚',
-                    'Ders Notları',
-                    const SharedCoursesScreen(),
-                  ),
-                ],
-              ),
+              // Uzun basınca öğe üste sabitlenir veya sabitlemesi kalkar.
+              _ozellikMenusu(),
               const SizedBox(height: 20),
 
               // ── Gizli Resimler ──────────────────────────

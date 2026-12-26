@@ -33,6 +33,9 @@ class MediaNamesScreen extends StatefulWidget {
   /// Verilirse "Indirilebilir / Indirilemez" secimi bu ekranda yapilir;
   /// secim bu degere yazilir (gonderen ekran okur).
   final ValueNotifier<bool>? downloadable;
+
+  /// Verilirse "Bir kez görüntülensin" anahtarı çıkar (yalnızca fotoğraf).
+  final ValueNotifier<bool>? viewOnce;
   const MediaNamesScreen({
     super.key,
     required this.names,
@@ -41,6 +44,7 @@ class MediaNamesScreen extends StatefulWidget {
     this.files = const [],
     this.video = false,
     this.downloadable,
+    this.viewOnce,
   });
   @override
   State<MediaNamesScreen> createState() => _MediaNamesScreenState();
@@ -161,6 +165,20 @@ class _MediaNamesScreenState extends State<MediaNamesScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           _preview(),
+          if (widget.viewOnce != null)
+            ValueListenableBuilder<bool>(
+              valueListenable: widget.viewOnce!,
+              builder: (context, value, _) => SwitchListTile(
+                key: const Key('media-view-once'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Bir kez görüntülensin'),
+                subtitle: const Text(
+                  'Karşı taraf bir kez açar; indiremez ve yeniden açamaz.',
+                ),
+                value: value,
+                onChanged: (on) => widget.viewOnce!.value = on,
+              ),
+            ),
           if (widget.downloadable != null)
             ValueListenableBuilder<bool>(
               valueListenable: widget.downloadable!,

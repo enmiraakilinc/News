@@ -4,7 +4,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/news_theme.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/utils/date_format.dart';
+import '../home/together.dart' show togglePin;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/widgets/in_app_browser.dart';
 import '../../core/widgets/above_menu.dart';
@@ -247,6 +249,145 @@ class _NewsScreenState extends State<_NewsScreen> {
     NewsThemes.load();
     _loadFeed().catchError((Object _) {});
     _newsNotifications().catchError((Object _) {});
+    _loadPins().catchError((Object _) {});
+  }
+
+  static const _pinsKey = 'news_menu_pins';
+  List<String> _pins = [];
+
+  Future<void> _loadPins() async {
+    final prefs = await SharedPreferences.getInstance();
+    final pins = prefs.getStringList(_pinsKey);
+    if (mounted && pins != null) setState(() => _pins = pins);
+  }
+
+  Future<void> _togglePin(BuildContext context, String id) async {
+    final next = togglePin(_pins, id);
+    if (next == null) {
+      // SnackBar acik menunun altinda kaliyor; uyari pencereyle gosterilir.
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          content: const Text('En fazla 3 öğe sabitlenebilir.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Tamam'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    setState(() => _pins = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_pinsKey, next);
+  }
+
+  Widget _menuTile(
+    BuildContext context,
+    String id,
+    IconData icon,
+    String title,
+    VoidCallback onTap,
+  ) => ListTile(
+    key: ValueKey('news-menu-$id'),
+    leading: Icon(icon),
+    title: Text(title),
+    trailing: _pins.contains(id)
+        ? const Icon(Icons.push_pin, size: 16, semanticLabel: 'Sabitlendi')
+        : null,
+    onTap: onTap,
+    onLongPress: () => _togglePin(context, id),
+  );
+
+  /// Sabitlenenler ustte, digerleri eski sirasiyla altta; hicbiri gizlenmez.
+  List<Widget> _menuItems(BuildContext context) {
+    void open(WidgetBuilder builder) {
+      Navigator.pop(context);
+      Navigator.push<void>(context, _newsRoute(builder: builder));
+    }
+
+    final items = <String, Widget>{
+      'update': UpdateCheckTile(
+        key: const ValueKey('news-menu-update'),
+        pinned: _pins.contains('update'),
+        onLongPress: () => _togglePin(context, 'update'),
+      ),
+      'theme': _menuTile(
+        context,
+        'theme',
+        Icons.palette_outlined,
+        'Tema',
+        () {
+          Navigator.pop(context);
+          showNewsThemePicker(context);
+        },
+      ),
+      'notes': _menuTile(
+        context,
+        'notes',
+        Icons.note_alt_outlined,
+        'Kendime Notlar',
+        () => open(
+          (_) => Scaffold(
+            appBar: AppBar(title: const Text('Kendime Notlar')),
+            body: const SingleChildScrollView(
+              padding: EdgeInsets.all(20),
+              child: NewsNotes(article: 0),
+            ),
+          ),
+        ),
+      ),
+      'sudoku': _menuTile(
+        context,
+        'sudoku',
+        Icons.grid_on,
+        'Sudoku',
+        () => open((_) => const SudokuScreen()),
+      ),
+      'puzzle': _menuTile(
+        context,
+        'puzzle',
+        Icons.view_module_outlined,
+        '15 Taş Bulmacası',
+        () => open((_) => const SlidingPuzzleScreen()),
+      ),
+      'blocks': _menuTile(
+        context,
+        'blocks',
+        Icons.grid_view_outlined,
+        'Blok Bulmacası',
+        () => open((_) => const BlockBlastScreen()),
+      ),
+      'courses': _menuTile(
+        context,
+        'courses',
+        Icons.folder_outlined,
+        'Ders Notlarım',
+        () => open((_) => const PersonalCoursesScreen()),
+      ),
+      'settings': _menuTile(
+        context,
+        'settings',
+        Icons.notifications_outlined,
+        'Haber ve hatırlatıcı ayarları',
+        () => open(
+          (_) => Scaffold(
+            appBar: AppBar(title: const Text('Haber ve hatırlatıcı ayarları')),
+            body: const ListViewNewsSettings(),
+          ),
+        ),
+      ),
+    };
+    final pinned = _pins.where(items.containsKey).toList();
+    return [
+      for (final id in pinned) items[id]!,
+      if (pinned.isNotEmpty) const Divider(),
+      for (final id in items.keys)
+        if (!pinned.contains(id)) items[id]!,
+    ];
   }
 
   Future<void> _newsNotifications() async {
@@ -310,96 +451,7 @@ class _NewsScreenState extends State<_NewsScreen> {
                     ],
                   ),
                 ),
-                const UpdateCheckTile(),
-                ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Tema'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    showNewsThemePicker(context);
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.note_alt_outlined),
-                  title: const Text('Kendime Notlar'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(title: const Text('Kendime Notlar')),
-                          body: const SingleChildScrollView(
-                            padding: EdgeInsets.all(20),
-                            child: NewsNotes(article: 0),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.grid_on),
-                  title: const Text('Sudoku'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(builder: (_) => const SudokuScreen()),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.view_module_outlined),
-                  title: const Text('15 Taş Bulmacası'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(builder: (_) => const SlidingPuzzleScreen()),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.grid_view_outlined),
-                  title: const Text('Blok Bulmacası'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(builder: (_) => const BlockBlastScreen()),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: const Text('Ders Notlarım'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(builder: (_) => const PersonalCoursesScreen()),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.notifications_outlined),
-                  title: const Text('Haber ve hatırlatıcı ayarları'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push<void>(
-                      context,
-                      _newsRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(
-                            title: const Text('Haber ve hatırlatıcı ayarları'),
-                          ),
-                          body: const ListViewNewsSettings(),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                ..._menuItems(context),
               ],
             ),
           ),

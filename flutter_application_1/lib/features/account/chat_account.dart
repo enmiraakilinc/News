@@ -220,7 +220,8 @@ class ChatAccount {
   }
 
   /// Mevcut kimliğe kullanıcı adı bağlar. Şifre ve eski kod aynı kalır.
-  static Future<String> claimUsername(String name) async {
+  /// [change] verilirse kayıtlı ad değişir; eski adla giriş kapanır.
+  static Future<String> claimUsername(String name, {bool change = false}) async {
     final key = usernameKey(name);
     if (key == null) {
       throw const FormatException(
@@ -234,22 +235,36 @@ class ChatAccount {
     }
     final db = FirebaseFirestore.instance;
     final own = db.doc('accountLoginNames/${user.uid}');
-    return db
-        .runTransaction<String>((transaction) async {
-          final saved = await transaction.get(own);
-          final current = saved.data()?['name'];
-          if (saved.exists && current is String) {
-            if (current == key) return key;
-            throw const FormatException('Kullanıcı adın zaten kayıtlı.');
-          }
-          transaction.set(db.doc('accountUsernames/$key'), {
-            'owner': user.uid,
-            'email': email,
-          });
-          transaction.set(own, {'name': key});
-          return key;
-        })
-        .timeout(const Duration(seconds: 15));
+    try {
+      return await db
+          .runTransaction<String>((transaction) async {
+            final saved = await transaction.get(own);
+            final current = saved.data()?['name'];
+            if (current is String) {
+              if (current == key) return key;
+              if (!change) {
+                throw const FormatException('Kullanıcı adın zaten kayıtlı.');
+              }
+              transaction.delete(db.doc('accountUsernames/$current'));
+            }
+            transaction.set(db.doc('accountUsernames/$key'), {
+              'owner': user.uid,
+              'email': email,
+            });
+            transaction.set(own, {'name': key});
+            return key;
+          })
+          .timeout(const Duration(seconds: 15));
+    } catch (error) {
+      // Başkasının adı okunamaz; sunucu yazmayı reddeder.
+      if (error is OracleApiException && error.status == 403 ||
+          error is FirebaseException && error.code == 'permission-denied') {
+        throw const FormatException(
+          'Bu kullanıcı adı kullanılamıyor. Başka bir hesapta kayıtlı olabilir.',
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Giriş e-postasını ekler veya değiştirir; eski e-postayla giriş kapanır.

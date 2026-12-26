@@ -135,8 +135,32 @@ const kNotifNews = ContentNotif(
   defaultText: 'Yeni haberler eklendi.',
 );
 
-/// Canlı konum sürerken duran bildirimin gerçek ve gizleme yazısı. Hangisinin
-/// çıkacağını "Bildirimlerde gizle" ayarı belirler.
+/// "Aklımdasın" kalbi. Sayacı yoktur, bu yüzden kAllContentNotifs'te değildir.
+const kNotifHeart = ContentNotif(
+  collection: 'heart',
+  id: 904,
+  seenKey: 'seen_heart',
+  templateKey: 'tmpl_heart',
+  label: 'Aklımdasın',
+  defaultText: 'Aklımdasın ❤️',
+);
+
+/// Gizli modda düzenleme penceresi de masum yazıyı önerir.
+Future<ContentNotif> heartNotif() async {
+  final prefs = await SharedPreferences.getInstance();
+  if (!(prefs.getBool('notif_disguised') ?? false)) return kNotifHeart;
+  return ContentNotif(
+    collection: kNotifHeart.collection,
+    id: kNotifHeart.id,
+    seenKey: kNotifHeart.seenKey,
+    templateKey: kNotifHeart.templateKey,
+    label: kNotifHeart.label,
+    defaultText: kNotifUpdates.defaultText,
+  );
+}
+
+/// Canlı konum sürerken duran bildirimin yazısı. İkinci kayıt yalnızca eski
+/// sürümde yazılmış gizleme metni için okunur.
 const kNotifLiveLocation = ContentNotif(
   collection: 'live_location',
   id: 1850,
@@ -150,8 +174,8 @@ const kNotifLiveLocationDisguised = ContentNotif(
   id: 1850,
   seenKey: 'seen_live_location',
   templateKey: 'tmpl_live_location_disguised',
-  label: 'Konum paylaşımı (gizleme)',
-  defaultText: 'Yeni haberler kontrol ediliyor.',
+  label: 'Konum paylaşımı',
+  defaultText: 'Haberler güncel tutuluyor.',
 );
 
 class ContentNotificationSettings extends StatelessWidget {
@@ -169,24 +193,60 @@ class ContentNotificationSettings extends StatelessWidget {
                   ),
                   kNotifUpdates,
                   kNotifStorage,
+                  kNotifHeart,
                 ])
         FeatureNotificationSwitch(kind: kind),
       if (!newsOnly)
-        for (final (kind, title) in const [
-          (kNotifLiveLocation, 'Konum paylaşımı bildirimi yazısı'),
-          (kNotifLiveLocationDisguised, 'Konum paylaşımı gizleme yazısı'),
-        ])
-          ListTile(
-            leading: const Icon(Icons.edit_notifications_outlined),
-            title: Text(title),
-            onTap: () => editNotifText(
+        ListTile(
+          leading: const Icon(Icons.edit_notifications_outlined),
+          title: const Text('Bildirim yazısı'),
+          subtitle: const Text('Aklımdasın'),
+          onTap: () async {
+            final kind = await heartNotif();
+            if (!context.mounted) return;
+            await editNotifText(
               context,
               kind,
-              hint: 'Canlı konum paylaşırken bildirim çubuğunda duran yazı.',
-            ),
-          ),
+              hint: 'Karşı taraf kalp yolladığında telefonda çıkacak yazı.',
+            );
+          },
+        ),
+      if (!newsOnly)
+        ListTile(
+          leading: const Icon(Icons.edit_notifications_outlined),
+          title: const Text('Bildirim yazısı'),
+          subtitle: const Text('Canlı konum paylaşımı'),
+          onTap: () => editLiveLocationText(context),
+        ),
     ],
   );
+}
+
+/// Canlı konum bildiriminde kullanılacak yazı. Eski sürümde ayrı bir gizleme
+/// yazısı yazmış olan, yeni ayarı kaydedene kadar gizli modda onu görmeye
+/// devam eder; kaydedince iki anahtar aynı yazıyı taşır.
+Future<ContentNotif> liveLocationNotif() async {
+  final prefs = await SharedPreferences.getInstance();
+  final old =
+      prefs.getString(kNotifLiveLocationDisguised.templateKey)?.trim() ?? '';
+  return (prefs.getBool('notif_disguised') ?? false) && old.isNotEmpty
+      ? kNotifLiveLocationDisguised
+      : kNotifLiveLocation;
+}
+
+Future<void> editLiveLocationText(BuildContext context) async {
+  final kind = await liveLocationNotif();
+  if (!context.mounted) return;
+  final saved = await editNotifText(
+    context,
+    kind,
+    hint: 'Canlı konum paylaşırken bildirim çubuğunda duran yazı.',
+  );
+  if (!saved) return;
+  final prefs = await SharedPreferences.getInstance();
+  final text = prefs.getString(kind.templateKey)!;
+  await prefs.setString(kNotifLiveLocation.templateKey, text);
+  await prefs.setString(kNotifLiveLocationDisguised.templateKey, text);
 }
 
 /// Mesaj bildirimleri arama ve uyandirmadan ayri tutulur: kendi anahtari,
@@ -253,6 +313,15 @@ class _FeatureNotificationSwitchState extends State<FeatureNotificationSwitch> {
                 );
               }
               if (mounted) setState(() => _enabled = value);
+              // Kalp ve "sıra sende" push ile gelir: cihaz kaydı gerekir.
+              if (widget.kind == kNotifHeart ||
+                  widget.kind == kNotifQuestions) {
+                ChatNotificationService.pushWanted()
+                    .then(ChatNotificationService.sync)
+                    .catchError((Object error) {
+                      debugPrint('Chat notification device sync failed: $error');
+                    });
+              }
               // Platform cleanup must never undo a successfully saved choice.
               try {
                 if (!value) {
@@ -301,7 +370,7 @@ Future<void> setChatNotifications(bool value) async {
   }
   // Sunucu kaydı arka planda yapılır; yavaşlığı ayarı geri çevirmez.
   ChatNotificationService.sync(
-    value || await morseVibrationEnabled(),
+    await ChatNotificationService.pushWanted(),
   ).catchError((Object error) {
     debugPrint('Chat notification device sync failed: $error');
   });
@@ -340,7 +409,7 @@ class _MorseNotificationSwitchState extends State<MorseNotificationSwitch> {
             if (mounted) setState(() => _enabled = value);
             // Titresim push ile gelir: cihaz kaydi buna gore acilir/kapanir.
             ChatNotificationService.sync(
-              value || await chatNotificationsEnabled(),
+              await ChatNotificationService.pushWanted(),
             ).catchError((Object error) {
               debugPrint('Chat notification device sync failed: $error');
             });
@@ -537,7 +606,8 @@ Future<String> notifText(ContentNotif n) async {
 
 /// Bu türün bildirim yazısını düzenleme penceresi. Her özellik kendi
 /// sayfasından çağırır.
-Future<void> editNotifText(
+/// Kullanıcı "Kaydet"e bastıysa true döner.
+Future<bool> editNotifText(
   BuildContext context,
   ContentNotif n, {
   String? hint,
@@ -547,7 +617,7 @@ Future<void> editNotifText(
   final c = TextEditingController(
     text: mevcut.isEmpty ? n.defaultText : mevcut,
   );
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
 
   final kaydet = await showDialog<bool>(
     context: context,
@@ -594,6 +664,7 @@ Future<void> editNotifText(
     final yeni = c.text.trim();
     await prefs.setString(n.templateKey, yeni.isEmpty ? n.defaultText : yeni);
   }
+  return kaydet == true;
 }
 
 const kNotifUpdates = ContentNotif(

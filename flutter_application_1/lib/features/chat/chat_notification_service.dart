@@ -47,11 +47,14 @@ class ChatNotificationService {
     });
   }
 
-  /// Sohbet push'u, mesaj bildirimi veya "Sadece titresim" acikken gerekir.
-  /// Titresim de push ile tetiklendigi icin kayit yalnizca ikisi de kapaliyken
-  /// silinir; gosterip gostermemeye telefondaki ayar karar verir.
+  /// Sohbet push'u; mesaj, "Aklımdasın", Günün Sorusu bildirimi veya "Sadece
+  /// titresim" acikken gerekir. Kayit yalnizca hepsi kapaliyken silinir;
+  /// gosterip gostermemeye telefondaki ayar karar verir.
   static Future<bool> pushWanted() async =>
-      await chatNotificationsEnabled() || await morseVibrationEnabled();
+      await chatNotificationsEnabled() ||
+      await morseVibrationEnabled() ||
+      await contentNotificationEnabled(kNotifHeart) ||
+      await contentNotificationEnabled(kNotifQuestions);
 
   /// Uygulama on plana donunce kaydi tazeler: token degistiyse veya onceki
   /// kayit sunucuya ulasmadiysa bildirimler uygulamaya girmeden de gelir.

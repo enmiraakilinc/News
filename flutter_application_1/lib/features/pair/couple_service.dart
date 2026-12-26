@@ -1077,6 +1077,9 @@ class CoupleService {
                 doneByMe: data['doneBy'] == uid,
                 createdAt: ts is Timestamp ? ts.toDate() : null,
                 doneAt: dts is Timestamp ? dts.toDate() : null,
+                photoId: data['photoId'] is String
+                    ? data['photoId'] as String
+                    : null,
               );
             }).toList();
             list.sort((a, b) {
@@ -1105,6 +1108,22 @@ class CoupleService {
     });
   }
 
+  /// Anının tarihini elle değiştirir.
+  static Future<void> setWishDate(String id, DateTime date) async {
+    final ref = await _coupleRef();
+    if (ref == null) throw Exception('Önce eşleşmelisin');
+    await ref.collection('wishes').doc(id).update({
+      'doneAt': Timestamp.fromDate(date),
+    });
+  }
+
+  /// Fotoğraf gizli resimlerde durur (süresi dolmaz); dilek yalnızca kimliğini tutar.
+  static Future<void> setWishPhoto(String id, String photoId) async {
+    final ref = await _coupleRef();
+    if (ref == null) throw Exception('Önce eşleşmelisin');
+    await ref.collection('wishes').doc(id).update({'photoId': photoId});
+  }
+
   static Future<void> deleteWish(String id) async {
     final ref = await _coupleRef();
     if (ref == null) return;
@@ -1114,7 +1133,7 @@ class CoupleService {
   // ── Gizli Resimler (paylaşımlı) ────────────────────────────
   /// Gizli resmi ekler. Resim UÇTAN UCA şifrelenir; çağıran taraf önceden
   /// küçültmelidir (Firestore belge sınırı ~1MB).
-  static Future<void> addHiddenImage(Uint8List imageBytes) async {
+  static Future<String> addHiddenImage(Uint8List imageBytes) async {
     final ref = await _coupleRef();
     final sec = await secret();
     if (ref == null || sec == null) throw Exception('Önce eşleşmelisin');
@@ -1122,11 +1141,12 @@ class CoupleService {
     if (cipher.length > 1000000) {
       throw Exception('Fotoğraf çok büyük. Başka bir fotoğraf dene.');
     }
-    await ref.collection('hiddenimages').add({
+    final doc = await ref.collection('hiddenimages').add({
       'from': uid,
       'img': cipher,
       'createdAt': FieldValue.serverTimestamp(),
     });
+    return doc.id;
   }
 
   /// Copies legacy shared-memory photos to the vault without deleting or
@@ -1409,6 +1429,23 @@ class CoupleService {
     });
   }
 
+  /// Yazan ve eklenme zamanı korunur; yalnızca yazı, simge ve tarih değişir.
+  static Future<void> updateNote(
+    String id, {
+    required String text,
+    required String emoji,
+    String? date,
+  }) async {
+    final ref = await _coupleRef();
+    final sec = await secret();
+    if (ref == null || sec == null) throw Exception('Önce eşleşmelisin');
+    await ref.collection('notes').doc(id).update({
+      'cipher': _encrypt(text, sec),
+      'emoji': emoji,
+      'date': date,
+    });
+  }
+
   static Stream<List<CoupleNote>> notesStream(String coupleId, String secret) {
     return _gated(
       'notes',
@@ -1424,7 +1461,7 @@ class CoupleService {
               try {
                 text = _decrypt(data['cipher'] as String, secret);
               } catch (_) {
-                text = '(çözülemedi)';
+                text = CoupleNote.unreadable;
               }
               return CoupleNote(
                 id: d.id,
@@ -1442,6 +1479,35 @@ class CoupleService {
     final ref = await _coupleRef();
     if (ref == null) return;
     await ref.collection('notes').doc(id).delete();
+  }
+
+  // ── "Birlikte N. gün" başlangıcı (paylaşımlı) ──────────────
+  /// Çift kaydındaki başlangıç tarihi (yyyy-MM-dd); henüz yoksa null.
+  static Stream<Object?> togetherStartStream(String coupleId) => _gated(
+    null,
+    () => _db
+        .collection('couples')
+        .doc(coupleId)
+        .snapshots()
+        .map((doc) => doc.data()?['togetherStart']),
+  );
+
+  static Future<void> setTogetherStart(DateTime date) async {
+    final ref = await _coupleRef();
+    if (ref == null) throw Exception('Önce eşleşmelisin');
+    await ref.update({'togetherStart': formatIsoDate(date)});
+  }
+
+  /// Telefondaki eski tarihi ortak kayda taşır. İşlem sunucudan okur; eşin
+  /// yazdığı tarih ya da henüz gelmemiş bir kayıt ezilmez.
+  static Future<void> shareTogetherStartIfEmpty(DateTime date) async {
+    final ref = await _coupleRef();
+    if (ref == null) return;
+    await _db.runTransaction((tx) async {
+      final doc = await tx.get(ref);
+      if (!doc.exists || doc.data()?['togetherStart'] != null) return;
+      tx.update(ref, {'togetherStart': formatIsoDate(date)});
+    });
   }
 
   // ── Fotoğraf indirme izni ──────────────────────────────────
@@ -1646,8 +1712,10 @@ class Wish {
   final bool doneByMe; // gerçekleşti işaretini ben mi koydum
   final DateTime? createdAt;
   final DateTime? doneAt;
+  final String? photoId; // gizli resimlerdeki anı fotoğrafı
 
   Wish({
+    this.photoId,
     required this.id,
     required this.fromMe,
     required this.text,
@@ -1710,6 +1778,8 @@ class DownloadRequest {
 
 /// Paylaşımlı not / özel gün. [date] doluysa özel gündür (gün sayacı tutulur).
 class CoupleNote {
+  static const unreadable = '(çözülemedi)';
+
   final String id;
   final bool fromMe;
   final String text;

@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'chat_media.dart';
+import 'view_once.dart';
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -13,6 +14,7 @@ import '../location/location_share.dart';
 import 'media_viewer.dart';
 import 'photo_gallery.dart';
 import '../../core/utils/user_errors.dart';
+import '../../core/utils/search_text.dart';
 import 'chat_audio_player.dart';
 import 'private_media_stream.dart';
 import '../chat/chat_downloads.dart';
@@ -29,7 +31,7 @@ Future<void> openChatPhoto(
 }) async {
   final photos = <String>[];
   for (final text in [...messages, if (!messages.contains(current)) current]) {
-    if (photos.contains(text)) continue;
+    if (photos.contains(text) || isViewOnce(text)) continue;
     try {
       if (!text.startsWith(mediaPrefix) && !text.startsWith(attachmentPrefix)) {
         continue;
@@ -142,6 +144,7 @@ String attachmentViewKind(Map data, {Uint8List? bytes}) {
 
 String messagePreview(String text) {
   if (text.startsWith(locationPrefix)) return '📍 Konum paylaşımı';
+  if (isViewOnce(text)) return '📷 $viewOnceLabel';
   if (text.startsWith(mediaPrefix)) {
     try {
       return '📎 ${jsonDecode(text.substring(mediaPrefix.length))["name"]}';
@@ -253,6 +256,12 @@ class MessageContent extends StatelessWidget {
     if (text.startsWith(mediaPrefix)) {
       try {
         final data = jsonDecode(text.substring(mediaPrefix.length)) as Map;
+        if (data['once'] == true) {
+          return ViewOnceContent(
+            key: ValueKey(text),
+            id: ChatMedia.idFrom(text),
+          );
+        }
         if (data['kind'] == 'audio') {
           return ChatAudioPlayer(
             id: ChatMedia.idFrom(text),
@@ -296,7 +305,7 @@ class MessageContent extends StatelessWidget {
       return TextButton.icon(
         onPressed: () => _openFile(context),
         icon: const Icon(Icons.attach_file),
-        label: Text(messagePreview(text)),
+        label: HighlightedText(messagePreview(text)),
       );
     }
     final reel = RegExp(
@@ -310,7 +319,7 @@ class MessageContent extends StatelessWidget {
           if (reel.start > 0 || reel.end < text.length)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
+              child: HighlightedText(
                 '${text.substring(0, reel.start)}${text.substring(reel.end)}',
               ),
             ),
@@ -327,7 +336,7 @@ class MessageContent extends StatelessWidget {
     for (final match in matches) {
       if (match.start > offset) {
         spans.add(
-          Text(
+          HighlightedText(
             text.substring(offset, match.start),
             style: const TextStyle(fontSize: 16, height: 1.4),
           ),
@@ -350,7 +359,7 @@ class MessageContent extends StatelessWidget {
               }
             }
           },
-          child: Text(
+          child: HighlightedText(
             url,
             style: TextStyle(
               fontSize: 16,
@@ -364,7 +373,7 @@ class MessageContent extends StatelessWidget {
     }
     if (offset < text.length) {
       spans.add(
-        Text(
+        HighlightedText(
           text.substring(offset),
           style: const TextStyle(fontSize: 16, height: 1.4),
         ),
@@ -759,7 +768,7 @@ class _RemoteMediaState extends State<_RemoteMedia> {
                       ? Icons.play_circle_outline
                       : Icons.open_in_full,
                 ),
-          label: Text(messagePreview(widget.text)),
+          label: HighlightedText(messagePreview(widget.text)),
         ),
       Text(
         widget.text.contains('"kind":"video"')

@@ -1,5 +1,7 @@
-Düzeltmeler:
-• Hesap sayfasında kullanıcı adın ve e-postan artık görünüyor.
-• Kullanıcı adı ve e-posta işlemlerindeki "iznin yok" hatası giderildi.
-• E-posta adresini "Şifre ve giriş" ekranından değiştirebilirsin.
-• Açılır menüler artık basılan düğmenin hemen üstünde açılıyor.
+Yenilikler:
+• Sohbette mesaj sabitleme ve bir kez açılan fotoğraf.
+• "Aklımdasın" kalbi ve günün sorusunda "sıra sende" bildirimi.
+• Birlikte kaçıncı gün sayacı, geri sayım ve gerçekleşen dilekler için anı defteri.
+• Menülerde en çok kullandığın 3 öğeyi sabitleyebilirsin.
+• Mesaj arama yenilendi; konumlar uygulama içindeki haritada açılıyor.
+• Kullanıcı adı değiştirilebiliyor; temalarda Sıfırla ve renk kodu var; özel günler ve notlar düzenlenebiliyor.

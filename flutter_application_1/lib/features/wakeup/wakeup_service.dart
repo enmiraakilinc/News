@@ -118,6 +118,7 @@ class WakeupService {
     DateTime? fireAt,
     bool cancel = false,
     String note = '',
+    bool heart = false,
   }) async {
     await CoupleService.ensureReady();
     final url = await endpoint();
@@ -146,11 +147,13 @@ class WakeupService {
     final response = await http
         .post(
           Uri.parse(
-            '$url/nudge${cancel
-                ? '/cancel'
-                : fireAt != null
-                ? '/schedule'
-                : ''}',
+            heart
+                ? '$url/heart'
+                : '$url/nudge${cancel
+                      ? '/cancel'
+                      : fireAt != null
+                      ? '/schedule'
+                      : ''}',
           ),
           headers: {
             'Authorization': 'Bearer $token',

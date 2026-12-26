@@ -686,6 +686,26 @@ List<Widget> themePickerOptions(
   ];
 }
 
+Future<bool> confirmThemeDelete(BuildContext context, String name) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Temayı sil'),
+        content: Text('"$name" teması silinecek. Emin misin?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sil', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    ) ==
+    true;
+
 /// Menudeki secimi uygular: hazir/ozel temayi secer, yeni ozel tema kaydeder
 /// ya da var olani duzenler/siler. [apply] secilen tema anahtarini kaydeder.
 Future<void> chooseThemeOption(
@@ -700,7 +720,10 @@ Future<void> chooseThemeOption(
   final choice = await showCustomColorDialog(context, initial: editing);
   if (choice == null) return;
   if (choice.delete) {
-    if (editing != null) await ChatThemes.deleteCustomTheme(editing.id);
+    if (editing == null || !context.mounted) return;
+    if (await confirmThemeDelete(context, editing.name)) {
+      await ChatThemes.deleteCustomTheme(editing.id);
+    }
     return;
   }
   try {
@@ -778,6 +801,37 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
 
   /// Renk secicisi acik olan satir.
   String? _open;
+
+  /// Acik satirin kod kutusu; ayni anda tek satir acik oldugu icin tek yeter.
+  final _detailText = TextEditingController();
+
+  bool get _detailInvalid =>
+      _open != null &&
+      _detailText.text.trim().isNotEmpty &&
+      ChatThemes.parseHexColor(_detailText.text) == null;
+
+  // Pencere acildigindaki renkler; "Sifirla" bunlara doner.
+  late final int _startColor =
+      widget.initial?.color ?? ChatThemes.customColor;
+  late final bool _startDark = widget.initial?.dark ?? ChatThemes.customDark;
+
+  bool get _colorsChanged =>
+      _text.text != ChatThemes.hexOf(_startColor) ||
+      _dark != _startDark ||
+      _sent != _initial.sent ||
+      _received != _initial.received ||
+      _background != _initial.background ||
+      _detailInvalid;
+
+  void _reset() => setState(() {
+    _text.text = ChatThemes.hexOf(_startColor);
+    _hsv = HSVColor.fromColor(Color(_startColor));
+    _dark = _startDark;
+    _sent = _initial.sent;
+    _received = _initial.received;
+    _background = _initial.background;
+    _open = null;
+  });
 
   ThemeDetails get _details => ThemeDetails(
     sent: _sent,
@@ -869,17 +923,47 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
         title: Text(label),
         subtitle: Text(value == null ? 'Otomatik' : ChatThemes.hexOf(value)),
         trailing: Icon(_open == id ? Icons.expand_less : Icons.expand_more),
-        onTap: () => setState(() => _open = _open == id ? null : id),
+        onTap: () => setState(() {
+          _open = _open == id ? null : id;
+          _detailText.text = value == null ? '' : ChatThemes.hexOf(value);
+        }),
       ),
       if (_open == id) ...[
+        TextField(
+          key: Key('custom-theme-$id-hex'),
+          controller: _detailText,
+          maxLength: 7,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: 'Renk kodu (hex)',
+            hintText: '#FF9A76',
+            counterText: '',
+            errorText: _detailInvalid ? 'Örnek: #FF9A76 veya #F97' : null,
+          ),
+          onChanged: (text) => setState(() {
+            final parsed = ChatThemes.parseHexColor(text);
+            if (parsed != null) set(parsed);
+          }),
+        ),
+        const SizedBox(height: 8),
         HsvColorPicker(
           value: HSVColor.fromColor(Color(value ?? _color ?? 0xff83abc5)),
-          onChanged: (hsv) => setState(() => set(hsv.toColor().toARGB32())),
+          onChanged: (hsv) => setState(() {
+            final picked = hsv.toColor().toARGB32();
+            set(picked);
+            _detailText.text = ChatThemes.hexOf(picked);
+          }),
         ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: value == null ? null : () => setState(() => set(null)),
+            onPressed: value == null && !_detailInvalid
+                ? null
+                : () => setState(() {
+                    set(null);
+                    _detailText.clear();
+                  }),
             child: const Text('Otomatiğe dön'),
           ),
         ),
@@ -897,6 +981,7 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
   void dispose() {
     _name.dispose();
     _text.dispose();
+    _detailText.dispose();
     super.dispose();
   }
 
@@ -1024,8 +1109,19 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
         ),
     );
     return AlertDialog(
-      title: Text(
-        widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
+            ),
+          ),
+          TextButton(
+            key: const Key('custom-theme-reset'),
+            onPressed: _colorsChanged ? _reset : null,
+            child: const Text('Sıfırla'),
+          ),
+        ],
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1053,7 +1149,7 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
           child: const Text('Vazgeç'),
         ),
         FilledButton(
-          onPressed: color == null || name.isEmpty
+          onPressed: color == null || name.isEmpty || _detailInvalid
               ? null
               : () => Navigator.pop(
                   context,

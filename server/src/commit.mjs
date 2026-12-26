@@ -143,7 +143,15 @@ export async function commit(pool,body,auth){
    const response={requestId:body.requestId,commitTime:stamp,versions,documents,createdMessages};
    await db.query('INSERT INTO neural.commit_receipts(uid,request_id,request_hash,response) VALUES($1,$2,$3,$4::jsonb)',
     [auth.uid,body.requestId,hash,JSON.stringify(response)]);
-   await db.query('COMMIT');return response;
+   await db.query('COMMIT');
+   // Saklanan yanıta girmez: aynı istek tekrarlanınca bildirim yinelenmesin.
+   const answered=[];
+   for(const op of body.operations){
+    const found=/^couples\/([^/]+)\/questions\/(\d{4}-\d{2}-\d{2})$/.exec(op.path),next=after.get(op.path);
+    if(found&&next?.answers?.[auth.uid]&&!(await read(op.path))?.answers?.[auth.uid])
+     answered.push({coupleId:found[1],date:found[2],uids:Object.keys(next.answers)});
+   }
+   return {...response,answered};
   }catch(e){
    await db.query('ROLLBACK');
    if(['40001','40P01'].includes(e.code)&&attempt<3)continue;

@@ -391,7 +391,7 @@ const server=http.createServer(async(request,response)=>{
    const body=await bodyOf(request,2048);
    send(response,200,await finishPasswordReset(getAuth(),auth,body?.password));return;
   }
-  if(request.method==='POST'&&['/call','/account/resolve','/nudge','/nudge/schedule','/nudge/cancel'].includes(url.pathname)){
+  if(request.method==='POST'&&['/call','/account/resolve','/nudge','/nudge/schedule','/nudge/cancel','/heart'].includes(url.pathname)){
    const auth=await authenticateActive(request);
    if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
    await ready();
@@ -399,7 +399,7 @@ const server=http.createServer(async(request,response)=>{
    const ip=request.headers['x-real-ip']??request.socket.remoteAddress;
    rateLimit(auth.uid,ip);
    const body=await bodyOf(request,4096);
-   const result=url.pathname==='/call'?await services.call(body,auth):url.pathname==='/account/resolve'?await services.account(body,auth,ip):await services.nudge(url.pathname,body,auth);
+   const result=url.pathname==='/call'?await services.call(body,auth):url.pathname==='/account/resolve'?await services.account(body,auth,ip):url.pathname==='/heart'?await services.heart(body,auth):await services.nudge(url.pathname,body,auth);
    send(response,200,result);return;
   }
   if(request.url==='/v1/commit'&&request.method==='POST'){
@@ -412,7 +412,11 @@ const server=http.createServer(async(request,response)=>{
    void services.notifyChatMessages(result.createdMessages,auth,result.requestId).catch(error=>{
     console.error(JSON.stringify({event:'chat_notification_failed',code:String(error.code??'unknown').slice(0,50)}));
    });
-   send(response,200,result);return;
+   const {answered,...reply}=result;
+   void services.notifyAnswers(answered,auth).catch(error=>{
+    console.error(JSON.stringify({event:'question_notification_failed',code:String(error.code??'unknown').slice(0,50)}));
+   });
+   send(response,200,reply);return;
   }
   if(!['/v1/read','/v1/watch'].includes(request.url)||request.method!=='POST'){send(response,404,{error:{code:'not-found',message:'Bu adres bulunamadı.'}});return;}
   const auth=await authenticateActive(request);rateLimit(auth.uid,request.socket.remoteAddress);

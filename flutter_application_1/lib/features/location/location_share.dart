@@ -4,7 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/notifications/notif_prefs.dart';
 import '../account/ban_gate.dart' show banProbe;
 import '../pair/couple_service.dart';
@@ -53,12 +52,7 @@ class LocationShares {
     if (live.value.isEmpty || _halted) return _stopService();
     if (!_resumed) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final text = await notifText(
-        prefs.getBool('notif_disguised') ?? false
-            ? kNotifLiveLocationDisguised
-            : kNotifLiveLocation,
-      );
+      final text = await notifText(await liveLocationNotif());
       // Yazı okunurken paylaşım durmuş olabilir.
       if (live.value.isEmpty || _halted || !_resumed) return;
       final until = live.value.values.reduce((a, b) => a > b ? a : b);
@@ -329,6 +323,64 @@ class LocationShares {
   }
 }
 
+/// Karttan açılan tam ekran harita. Belgeyi dinlediği için canlı konumda
+/// işaret güncellenir, paylaşım bitince harita kapanır.
+class _LocationMapScreen extends StatefulWidget {
+  final String id;
+  const _LocationMapScreen({required this.id});
+  @override
+  State<_LocationMapScreen> createState() => _LocationMapScreenState();
+}
+
+class _LocationMapScreenState extends State<_LocationMapScreen> {
+  // Kartınkinden ayrı akış: yeni dinleyici güncel konumu hemen alır.
+  late final _stream = FirebaseFirestore.instance
+      .collection('sharedLocations')
+      .doc(widget.id)
+      .snapshots();
+  // Bitiş saati geldiğinde sunucudan haber beklenmez.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 15), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Konum')),
+    body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _stream,
+      builder: (_, snapshot) {
+        final data = snapshot.data?.data();
+        final created = data?['createdAt'];
+        if (snapshot.hasError || (snapshot.hasData && data == null)) {
+          return const Center(child: Text('Konum paylaşımı sona erdi'));
+        }
+        if (created is! Timestamp) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final expires = locationExpiry(created.toDate(), data!['liveMinutes']);
+        if (!expires.isAfter(DateTime.now())) {
+          return const Center(child: Text('Konum paylaşımı sona erdi'));
+        }
+        return StreetLocationMap(
+          latitude: (data['latitude'] as num).toDouble(),
+          longitude: (data['longitude'] as num).toDouble(),
+          expiresAt: expires,
+        );
+      },
+    ),
+  );
+}
+
 /// Canlı konum paylaşılırken tüm sayfaların üstünde duran şerit.
 class LiveLocationBanner extends StatefulWidget {
   final Widget child;
@@ -444,20 +496,10 @@ class _LocationShareCardState extends State<LocationShareCard> {
     super.dispose();
   }
 
-  Future<void> _openMaps(double latitude, double longitude) async {
-    var opened = false;
-    try {
-      opened = await launchUrl(
-        googleMapsUri(latitude, longitude),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {}
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Google Haritalar açılamadı.')),
-      );
-    }
-  }
+  void _openMap() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (_) => _LocationMapScreen(id: widget.id)),
+  );
 
   @override
   Widget build(
@@ -507,19 +549,17 @@ class _LocationShareCardState extends State<LocationShareCard> {
           const SizedBox(height: 4),
           Semantics(
             button: true,
-            label: 'Konumu Google Haritalar\'da aç',
+            label: 'Konumu haritada aç',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _openMaps(latitude, longitude),
+              onTap: _openMap,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: SizedBox(
                   width: 240,
                   height: 160,
                   child: AbsorbPointer(
-                    // Konum değişince harita yeni merkezle yeniden kurulur.
-                    child: OfflineLocationMap(
-                      key: ValueKey('$latitude,$longitude'),
+                    child: StreetLocationMap(
                       latitude: latitude,
                       longitude: longitude,
                       expiresAt: expires,
@@ -530,7 +570,7 @@ class _LocationShareCardState extends State<LocationShareCard> {
               ),
             ),
           ),
-          const Text('Google Haritalar için dokun'),
+          const Text('Haritayı büyütmek için dokun'),
           if (isLive)
             Text(
               'Son güncelleme: ${_clock((updated is Timestamp ? updated : created).toDate())}',

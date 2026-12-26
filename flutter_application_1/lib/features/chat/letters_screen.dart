@@ -5,6 +5,7 @@ import '../contacts/contact_names.dart';
 import '../../core/theme/chat_theme.dart';
 import '../contacts/chat_presence.dart';
 import 'chat_widgets.dart';
+import 'heart_button.dart';
 import 'message_info.dart';
 import 'chat_unread.dart';
 
@@ -288,6 +289,45 @@ class _LettersViewState extends State<_LettersView>
   GlobalKey _messageKey(String id) =>
       _messageKeys.putIfAbsent(id, GlobalKey.new);
 
+  final _listScroll = ScrollController();
+  late final _search = ChatSearch(
+    () => MessageSearchPager(
+      'couple/${widget.coupleId}',
+      secret: widget.secret,
+    ),
+  )..addListener(() => setState(() {}));
+
+  void _showResult(SearchMessage found) => unawaited(
+    revealSearchResult(
+      context,
+      _search,
+      found,
+      source: 'couple/${widget.coupleId}',
+      loaded: () => _visibleLetters.any((l) => l.id == found.id),
+      loadUpTo: (limit) {
+        if (limit <= _messageLimit) return;
+        setState(() {
+          _messageLimit = limit;
+          _stream = CoupleService.lettersStream(
+            widget.coupleId,
+            widget.secret,
+            limit: limit,
+          );
+        });
+      },
+      scroll: _listScroll,
+      key: _messageKey(found.id),
+      highlight: () => _highlight(found.id),
+    ),
+  );
+
+  void _highlight(String id) {
+    setState(() => _highlightId = id);
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted && _highlightId == id) setState(() => _highlightId = null);
+    });
+  }
+
   void _watchConversation() {
     final resumed =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -365,6 +405,8 @@ class _LettersViewState extends State<_LettersView>
     _presenceTick?.cancel();
     unawaited(ActiveConversation.set(null));
     ContactNames.changes.removeListener(_nameChanged);
+    _search.dispose();
+    _listScroll.dispose();
     super.dispose();
   }
 
@@ -464,12 +506,23 @@ class _LettersViewState extends State<_LettersView>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_search.isOpen,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _search.close();
+    },
+    child: _scaffold(context),
+  );
+
+  Widget _scaffold(BuildContext context) {
     return ChatScaffold(
       starsSource: 'couple/${widget.coupleId}',
-      appBar: AppBar(
+      appBar: _search.isOpen
+          ? ChatSearchBar(search: _search, onSelect: _showResult)
+          : AppBar(
         titleSpacing: 0,
         actions: [
+          HeartButton(sourceKey: 'couple/${widget.coupleId}'),
           IconButton(
             tooltip: 'Sohbet içeriğini temizle',
             icon: const Icon(Icons.delete_sweep_outlined),
@@ -478,15 +531,7 @@ class _LettersViewState extends State<_LettersView>
           IconButton(
             tooltip: 'Mesajlarda ara',
             icon: const Icon(Icons.search),
-            onPressed: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MessageSearchScreen(
-                  source: 'couple/${widget.coupleId}',
-                  secret: widget.secret,
-                ),
-              ),
-            ),
+            onPressed: _search.open,
           ),
         ],
         title: ContactChatHeader(
@@ -508,7 +553,10 @@ class _LettersViewState extends State<_LettersView>
         onCancelReply: () => setState(() => _reply = null),
         onSend: _sendHandler,
       ),
-      body: StreamBuilder<List<Letter>>(
+      body: ChatSearchBody(
+        search: _search,
+        onSelect: _showResult,
+        child: StreamBuilder<List<Letter>>(
         stream: _stream,
         builder: (context, snap) {
           final incoming = snap.data;
@@ -563,6 +611,7 @@ class _LettersViewState extends State<_LettersView>
             );
           }
           return ListView.builder(
+            controller: _listScroll,
             reverse: true,
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
             itemCount:
@@ -705,6 +754,7 @@ class _LettersViewState extends State<_LettersView>
             },
           );
         },
+      ),
       ),
     );
   }

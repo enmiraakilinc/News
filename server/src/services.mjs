@@ -140,6 +140,43 @@ export class Services {
    });
   }
  }
+ // Nazik bildirimler (aklımdasın, sıra sende): mesaj bildirimi cihazlarına gider.
+ async pushQuiet(recipientUid,data){
+  const devices=(await this.store.list('chatAccounts/'+recipientUid+'/chatDevices'))
+   .filter(d=>str(d,'token')&&!this.deadTokens.has(str(d,'token')))
+   .sort((a,b)=>String(b.updatedAt?.timestampValue??'').localeCompare(String(a.updatedAt?.timestampValue??'')))
+   .slice(0,5);
+  let count=0;
+  const results=await Promise.allSettled(devices.map(d=>this.push({token:str(d,'token'),data,android:{priority:'HIGH',ttl:'3600s'}})));
+  results.forEach((result,i)=>{
+   if(result.status==='fulfilled'){if(result.value)count++;return;}
+   const code=String(result.reason?.code??result.reason?.message??'unavailable').slice(0,60);
+   if(code==='http_404'||code==='http_410')this.deadTokens.add(str(devices[i],'token'));
+   console.error(JSON.stringify({event:'quiet_push_failed',type:data.type,code}));
+  });
+  return count;
+ }
+ async heart(body,auth){
+  const {sourceKey,recipientUid}=body,uid=auth.uid;
+  await requirePair(this.store,sourceKey,uid,recipientUid);
+  if(await this.isBanned(uid)||await this.isBanned(recipientUid)||await this.blocked(uid,recipientUid))throw new ApiError(403,'permission-denied','Bu kişiyle işlem yapılamaz.');
+  if(!await this.store.reserve('heart:'+uid+':'+recipientUid,1,60000))throw new ApiError(429,'resource-exhausted','Dakikada bir kalp gönderebilirsin.');
+  const count=await this.pushQuiet(recipientUid,{type:'heart',recipientUid,eventId:randomUUID()});
+  return {message:count?'Kalp gönderildi ❤️':'Kalp iletilemedi. Karşı tarafta bu bildirim kapalı olabilir.'};
+ }
+ // commit'in bildirdiği yeni cevaplar. Cevabın kendisi buraya hiç gelmez.
+ async notifyAnswers(answered,auth,now=Date.now()){
+  for(const {coupleId,date,uids} of answered??[]){
+   // Eski bir günün kuyruktan geç gelen cevabı "sıra sende" demesin.
+   if(!(Math.abs(Date.parse(date+'T12:00:00Z')-now)<=36*3600000))continue;
+   for(const recipientUid of members(await this.store.get('couples/'+coupleId))){
+    if(recipientUid===auth.uid||uids.includes(recipientUid))continue;
+    if(await this.isBanned(recipientUid)||await this.blocked(auth.uid,recipientUid))continue;
+    if(!await this.store.reserve('turn:'+coupleId+':'+recipientUid+':'+date,1,86400000))continue;
+    await this.pushQuiet(recipientUid,{type:'turn',recipientUid,eventId:randomUUID()});
+   }
+  }
+ }
  async nudge(path,body,auth,{scheduled=false}={}){
   const note=wakeNote(body);
   const {sourceKey,recipientUid}=body,uid=auth.uid;

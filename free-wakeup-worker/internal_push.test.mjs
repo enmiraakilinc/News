@@ -37,6 +37,14 @@ test('signed transport forwards generic high-priority chat events',async()=>{
  assert.equal(forwarded.android.priority,'HIGH');
 });
 
+test('signed transport forwards heart and turn events',async()=>{
+ const env={NEURAL_PUSH_SECRET:secret,FIREBASE_PROJECT_ID:'test',WAKE_RATE:{idFromName:n=>n,get:()=>({fetch:async()=>new Response('',{status:200})})}};
+ for(const type of ['heart','turn']){
+  const value={...body,message:{token:body.message.token,data:{type,recipientUid:'r',eventId:'e'},android:{priority:'HIGH',ttl:'3600s'}}};
+  assert.equal((await internalPush(request(value),env,{token:async()=>'test-only',fetch:async()=>new Response('',{status:200})})).status,200);
+ }
+});
+
 test('signed transport accepts one-hour chat ttl and rejects longer ttl',async()=>{
  let forwarded=0;
  const env={NEURAL_PUSH_SECRET:secret,FIREBASE_PROJECT_ID:'test',WAKE_RATE:{idFromName:n=>n,get:()=>({fetch:async()=>new Response('',{status:200})})}};

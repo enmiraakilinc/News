@@ -1,5 +1,7 @@
 // Ortak dilek listesidir.
 import '../../core/utils/sync_state.dart';
+import '../../core/widgets/date_input.dart';
+import 'memory_book.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../pair/couple_service.dart';
@@ -172,13 +174,60 @@ class _WishesScreenState extends State<WishesScreen> {
     if (img == null) return;
     try {
       final bytes = await img.readAsBytes();
-      await CoupleService.addHiddenImage(bytes);
+      final photoId = await CoupleService.addHiddenImage(bytes);
+      await CoupleService.setWishPhoto(w.id, photoId);
       messenger.showSnackBar(
         const SnackBar(content: Text('Fotoğraf gizli resimlere eklendi.')),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
     }
+  }
+
+  Future<void> _changeDate(Wish w) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final now = DateTime.now();
+    final date = await pickDate(
+      context: context,
+      initialDate: w.doneAt ?? now,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (date == null) return;
+    try {
+      await CoupleService.setWishDate(w.id, date);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
+    }
+  }
+
+  void _openMemoryBook() {
+    final stream = CoupleService.wishesStream(_coupleId!, _secret!);
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Gerçekleşenler')),
+          body: StreamBuilder<List<Wish>>(
+            stream: stream,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return const Center(child: Text('Kayıtlar yüklenemedi.'));
+              }
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return MemoryBook(
+                wishes: snap.data!,
+                loadPhoto: CoupleService.fetchHiddenImageBytes,
+                onDate: _changeDate,
+                onPhoto: _addPhotoToVault,
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _delete(Wish w) async {
@@ -211,6 +260,12 @@ class _WishesScreenState extends State<WishesScreen> {
       appBar: AppBar(
         title: const Text("Ortak Dilekler"),
         actions: [
+          if (_paired)
+            IconButton(
+              icon: const Icon(Icons.auto_stories_outlined),
+              tooltip: 'Gerçekleşenler anı defteri',
+              onPressed: _openMemoryBook,
+            ),
           if (!contentNotificationSuspended(kNotifWishes))
             IconButton(
               icon: const Icon(Icons.notifications_outlined),

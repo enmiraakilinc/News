@@ -17,6 +17,16 @@ import 'package:flutter_application_1/core/notifications/notif_prefs.dart';
 import 'package:flutter_application_1/features/location/offline_location_map.dart';
 import 'package:flutter_application_1/features/contacts/profile_avatar.dart';
 
+class _BlankTiles extends TileProvider {
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+        ),
+      );
+}
+
 class _NoNetwork extends HttpOverrides {
   int calls = 0;
   @override
@@ -215,6 +225,44 @@ void main() {
     expect(find.text('🌸'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => source.close());
+  });
+
+  test('Live location uses one notification text and keeps the old one', () async {
+    SharedPreferences.setMockInitialValues({
+      'notif_disguised': true,
+      kNotifLiveLocationDisguised.templateKey: 'Eski gizleme',
+    });
+    expect(await notifText(await liveLocationNotif()), 'Eski gizleme');
+    SharedPreferences.setMockInitialValues({'notif_disguised': true});
+    expect(
+      await notifText(await liveLocationNotif()),
+      kNotifLiveLocation.defaultText,
+    );
+  });
+
+  testWidgets('Street map follows the point and identifies the app to OSM', (
+    tester,
+  ) async {
+    Widget map(double latitude) => MaterialApp(
+      home: StreetLocationMap(
+        latitude: latitude,
+        longitude: 29,
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        tileProvider: _BlankTiles(),
+      ),
+    );
+    await tester.pumpWidget(map(41));
+    await tester.pumpWidget(map(41.001));
+    await tester.pump();
+    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(
+      layer.tileProvider.headers['User-Agent'],
+      contains('com.melek.stargaleri'),
+    );
+    final marker = tester.widget<MarkerLayer>(find.byType(MarkerLayer));
+    expect(marker.markers.single.point.latitude, 41.001);
+    expect(find.text('© OpenStreetMap katkıcıları'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('Bundled map displays the point without tiles or HTTP requests', (

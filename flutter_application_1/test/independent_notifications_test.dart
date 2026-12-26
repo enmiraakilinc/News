@@ -59,6 +59,14 @@ void main() {
       expect(await incomingCallsEnabled(video: true), isFalse);
     },
   );
+  test('Heart reminder is separate, disguisable and off in alarm-only', () async {
+    final p = await SharedPreferences.getInstance();
+    expect((await heartNotif()).defaultText, 'Aklımdasın ❤️');
+    await p.setBool('notif_disguised', true);
+    expect((await heartNotif()).defaultText, kNotifUpdates.defaultText);
+    await setAlarmOnlyPreferences();
+    expect(await contentNotificationEnabled(kNotifHeart), isFalse);
+  });
   testWidgets('Background call notification text persists after editing', (
     tester,
   ) async {

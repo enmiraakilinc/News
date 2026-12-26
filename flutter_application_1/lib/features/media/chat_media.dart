@@ -90,6 +90,18 @@ class MediaMemoryCache {
 
 const mediaPrefix = 'NEURAL_MEDIA:';
 
+/// Bir kez acilan fotograf mesaji mi? Gercek engel sunucudadir; bu yalnizca
+/// ekranin onizleme, galeri ve indirme yollarini kapatmasi icindir.
+bool isViewOnce(String text) {
+  if (!text.startsWith(mediaPrefix)) return false;
+  try {
+    return (jsonDecode(text.substring(mediaPrefix.length)) as Map)['once'] ==
+        true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Tum ek turlerinde tek ek icin sunucunun izin verdigi en ust sinir
 /// (100 MB, 228 parca) kullanilir; daha uzun videolar
 /// [VideoParts] ile 100 MB'lik parcalar halinde gonderilir.
@@ -241,8 +253,16 @@ class ChatMedia {
     String? coupleId,
     bool instantCapture = false,
     bool downloadable = true,
+    bool viewOnce = false,
     void Function(double progress)? onProgress,
   }) async {
+    if (viewOnce) {
+      if (kind != 'photo' || chatId == null) {
+        throw Exception('Yalnızca sohbet fotoğrafı bir kez gönderilebilir.');
+      }
+      downloadable = false;
+      instantCapture = false;
+    }
     if (kind == 'photo') bytes = await compactPhoto(bytes);
     if (!['file', 'photo', 'video', 'audio'].contains(kind) ||
         bytes.isEmpty ||
@@ -278,9 +298,10 @@ class ChatMedia {
       // Yalnizca "indirilemez" secildiginde yazilir; eski ekler indirilebilir.
       if (!downloadable && (kind == 'photo' || kind == 'video'))
         'downloadable': false,
+      if (viewOnce) 'viewOnce': true,
     });
     try {
-      if (kind == 'photo') {
+      if (kind == 'photo' && !viewOnce) {
         final thumb = await FlutterImageCompress.compressWithList(
           bytes,
           minWidth: 320,
@@ -361,7 +382,9 @@ class ChatMedia {
       }
       await ref.update({'ready': true});
       // Gonderen ayni medyayi sunucudan geri indirmesin: yerel onbellege yaz.
-      if (const ['photo', 'video', 'file'].contains(kind) && !instantCapture) {
+      if (const ['photo', 'video', 'file'].contains(kind) &&
+          !instantCapture &&
+          !viewOnce) {
         unawaited(
           _rememberLocal(
             ref.id,
@@ -374,7 +397,12 @@ class ChatMedia {
         );
       }
       return mediaPrefix +
-          jsonEncode({'id': ref.id, 'name': name, 'kind': kind});
+          jsonEncode({
+            'id': ref.id,
+            'name': name,
+            'kind': kind,
+            if (viewOnce) 'once': true,
+          });
     } catch (error) {
       await remove(ref.id).catchError((_) {});
       final raw = error.toString().toLowerCase();
@@ -635,7 +663,7 @@ class ChatMedia {
   /// kucuk foto, sesli mesaj ve belgeler indirilir.
   static void prefetchRecent(Iterable<String> texts) {
     for (final text in texts.take(200)) {
-      if (!text.startsWith(mediaPrefix)) continue;
+      if (!text.startsWith(mediaPrefix) || isViewOnce(text)) continue;
       String id;
       try {
         id = idFrom(text);
@@ -976,6 +1004,57 @@ class ChatMedia {
     ).contains(CoupleService.uid)) {
       throw Exception('Bu sohbete erişilemiyor.');
     }
+  }
+
+  /// Bir kez acilan fotografin durumu (sunucudaki kayit).
+  static Stream<Map<String, dynamic>?> watch(String id) =>
+      _collection.doc(id).snapshots().map((doc) => doc.data());
+
+  /// Acilis damgasini yazar. Sunucu ikinci damgayi reddeder; damga olmadan
+  /// parcalar okunamaz.
+  static Future<void> claimViewOnce(String id) async {
+    await CoupleService.ensureReady();
+    final uid = CoupleService.uid;
+    await FirebaseFirestore.instance.runTransaction((tx) async {
+      final ref = _collection.doc(id);
+      final data = (await tx.get(ref)).data();
+      if (data == null || data['ready'] != true) {
+        throw Exception('Fotoğraf artık yok.');
+      }
+      if (data['owner'] == uid || (data['opened'] as Map?)?[uid] != null) {
+        throw Exception('Bu fotoğraf zaten açıldı.');
+      }
+      tx.update(ref, {'opened.$uid': FieldValue.serverTimestamp()});
+    });
+  }
+
+  /// Yalnizca bellege indirir: bellek ve disk onbellegine yazmaz. Sonra
+  /// sunucudaki parcalari siler (grupta son alici acinca silinebilir).
+  static Future<Uint8List> downloadViewOnce(String id) async {
+    final data = await expiryInfo(id);
+    final count = data['chunks'] as int;
+    final builder = BytesBuilder(copy: false);
+    for (var start = 0; start < count; start += 16) {
+      for (final part in await decodedChunks(
+        id,
+        start,
+        (count - start).clamp(0, 16),
+      )) {
+        builder.add(part);
+      }
+    }
+    final bytes = builder.takeBytes();
+    if (bytes.length != data['size']) throw Exception('Dosya eksik.');
+    try {
+      final batch = FirebaseFirestore.instance.batch();
+      for (var i = 0; i < count; i++) {
+        batch.delete(_collection.doc(id).collection('chunks').doc('$i'));
+      }
+      await batch.commit();
+    } catch (_) {
+      // Erisim sunucuda 2 dakika sonra zaten kapanir.
+    }
+    return bytes;
   }
 
   static Future<Map<String, dynamic>> expiryInfo(String id) async {

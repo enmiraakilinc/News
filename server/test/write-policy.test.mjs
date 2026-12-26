@@ -50,6 +50,12 @@ test('couple joining needs the correct proof and preserves old members',async()=
  await denied(run('couples/pair',a,{...a,members:[...a.members,'charlie'],joinProof:'wrong'},{uid:'charlie'}));
  await denied(run('couples/pair',a,{...a,members:['charlie'],joinProof:'correct'},{uid:'charlie'}));
 });
+test('both partners can change the shared start date, outsiders cannot',async()=>{
+ const a=source['couples/pair'],set={...a,togetherStart:'2024-02-14'};
+ for(const uid of ['alice','bob'])await run('couples/pair',a,set,{uid});
+ await run('couples/pair',set,{...set,togetherStart:'2023-01-01'},{uid:'bob'});
+ await denied(run('couples/pair',a,set,{uid:'outsider'}));
+});
 test('message create uses authenticated identity and server timestamp',async()=>{
  await run('chats/direct/messages/a',null,message);
  await denied(run('chats/direct/messages/a',null,{...message,sender:'bob'}));
@@ -191,6 +197,29 @@ test('login email changes only for its owner and closes the old address',async()
  // Başkası silemez; başkasının adresi alınamaz.
  await denied(run('accountEmailAliases/old@example.com',alias,null,{...options,uid:'bob'}));
  await denied(run('accountEmailAliases/new@example.com',{owner:'bob',email},alias,options));
+});
+test('username changes only for its owner and releases the old name',async()=>{
+ const email='0123456789abcdef0123456789abcdef@accounts.neural.invalid';
+ const alias={owner:'alice',email},index={name:'yeni_ad'};
+ const docs={'accountLoginNames/alice':{name:'eski_ad'},'accountUsernames/eski_ad':alias};
+ const read=async p=>docs[p];
+ const after={'accountLoginNames/alice':index,'accountUsernames/yeni_ad':alias,'accountUsernames/eski_ad':null};
+ const readAfter=async p=>p in after?after[p]:docs[p];
+ const options={email,read,readAfter};
+ await run('accountUsernames/yeni_ad',null,alias,options);
+ await run('accountLoginNames/alice',docs['accountLoginNames/alice'],index,options);
+ await run('accountUsernames/eski_ad',alias,null,options);
+ // Eski ad bırakılmadan yenisi alınamaz.
+ const keep={email,read,readAfter:async p=>p==='accountUsernames/eski_ad'?alias:readAfter(p)};
+ await denied(run('accountUsernames/yeni_ad',null,alias,keep));
+ await denied(run('accountLoginNames/alice',docs['accountLoginNames/alice'],index,keep));
+ // Kullanılan ad tek başına silinemez; başkası silemez, başkasının adı alınamaz.
+ await denied(run('accountUsernames/eski_ad',alias,null,{email,read}));
+ await denied(run('accountUsernames/eski_ad',alias,null,{...options,uid:'bob'}));
+ await denied(run('accountUsernames/yeni_ad',{owner:'bob',email},alias,options));
+ await denied(run('accountLoginNames/alice',docs['accountLoginNames/alice'],index,
+  {...options,readAfter:async p=>p==='accountUsernames/yeni_ad'?{owner:'bob',email}:readAfter(p)}));
+ await denied(run('accountLoginNames/alice',docs['accountLoginNames/alice'],index,{...options,uid:'bob'}));
 });
 test('timestamp comparisons keep nanoseconds and fail closed on missing bounds',async()=>{
  const a=Instant.parse('2026-10-24T18:00:00.123456788Z');

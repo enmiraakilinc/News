@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/core/utils/search_text.dart';
 import 'package:flutter_application_1/features/chat/search/message_search.dart';
 import 'package:flutter_application_1/features/media/message_content.dart';
@@ -62,30 +61,52 @@ void main() {
     expect(hiddenForUser(message, 'bob'), isFalse);
     expect(hiddenForUser({'hiddenFor': 'alice'}, 'alice'), isFalse);
   });
-  testWidgets(
-    'Typing filters loaded messages; older pages load only when requested',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final pager = _Pages();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MessageSearchScreen(source: 'chat/test', pager: pager),
+  test('Highlight ranges point into the original Turkish text', () {
+    const text = 'Çözüm IŞIK, çözüm';
+    expect(searchRanges(text, searchText('cozum')), [(0, 5), (12, 17)]);
+    expect(searchRanges(text, searchText('ışık')), [(6, 10)]);
+    expect(searchRanges(text, ''), isEmpty);
+  });
+  test('Typing scans older pages and arrows walk the results', () async {
+    final pager = _Pages();
+    final search = ChatSearch(() => pager)..open();
+    await pumpEventQueue();
+    expect(pager.calls, 1);
+    search.type('cozum');
+    await pumpEventQueue();
+    expect(pager.calls, 2);
+    expect(search.matches.map((m) => m.id), ['1', '2']);
+    expect(search.step(older: true)!.id, '1');
+    expect(search.step(older: true)!.id, '2');
+    expect(search.step(older: true)!.id, '2');
+    expect(search.step(older: false)!.id, '1');
+    search.close();
+    expect(search.isOpen, isFalse);
+    search.dispose();
+  });
+  testWidgets('Scrolling reaches a message that is not built yet', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ListView.builder(
+          controller: scroll,
+          reverse: true,
+          itemCount: 200,
+          itemBuilder: (_, i) =>
+              SizedBox(key: i == 150 ? key : null, height: 80),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(pager.calls, 1);
-      await tester.enterText(find.byType(TextField), 'cozum');
-      await tester.pump();
-      expect(find.text('Yeni çözüm'), findsOneWidget);
-      expect(find.text('Eski çözüm'), findsNothing);
-      expect(pager.calls, 1);
-      await tester.tap(find.text('Daha eski 100 mesajda da ara'));
-      await tester.pumpAndSettle();
-      expect(find.text('Eski çözüm'), findsOneWidget);
-      expect(pager.calls, 2);
-      expect(find.text('Daha eski 100 mesajda da ara'), findsNothing);
-    },
-  );
+      ),
+    );
+    expect(key.currentContext, isNull);
+    final done = scrollToMessage(scroll, key, stale: () => false);
+    await tester.pumpAndSettle();
+    await done;
+    expect(key.currentContext, isNotNull);
+    scroll.dispose();
+  });
 }
 
 class _Pages extends MessageSearchPager {

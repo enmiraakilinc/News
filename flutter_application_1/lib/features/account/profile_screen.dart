@@ -25,8 +25,10 @@ class ProfileScreen extends StatefulWidget {
     this.blocked,
     this.lastSeen,
     this.extraTiles = const [],
+    this.changeUsername,
   });
   final Future<ProfileInfo> Function()? loader;
+  final Future<void> Function(String name)? changeUsername;
   final Stream<ChatProfile?> Function(String uid)? profiles;
   final Stream<List<String>> Function(String uid)? blocked;
   final Widget? lastSeen;
@@ -145,6 +147,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final name = await _ask('Profil adın', initial: current);
     if (name == null || name.isEmpty) return;
     await _run(() => ChatService.saveName(name));
+  }
+
+  Future<void> _editUsername(String current) async {
+    final name = await _ask('Kullanıcı adı', initial: current);
+    if (name == null || name.isEmpty || !mounted) return;
+    await _run(() async {
+      try {
+        await (widget.changeUsername ??
+            (value) => ChatAccount.claimUsername(value, change: true))(name);
+      } catch (error) {
+        throw FormatException(ChatAccount.errorMessage(error));
+      }
+      await _load();
+    });
   }
 
   Future<void> _openAccount() async {
@@ -283,6 +299,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           leading: const Icon(Icons.alternate_email),
                           title: const Text('Kullanıcı adı'),
                           subtitle: Text(info.username ?? 'Kayıtlı değil'),
+                          trailing: const Icon(Icons.edit_outlined),
+                          onTap: _busy
+                              ? null
+                              : () => _editUsername(info.username ?? ''),
                         ),
                         ListTile(
                           leading: const Icon(Icons.mail_outline),

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../pair/couple_service.dart';
 import '../../core/utils/open_stream.dart';
 import 'chat_offline_cache.dart';
+import 'pinned_messages.dart';
 import '../../core/utils/refresh_stream.dart';
 import '../media/chat_media.dart';
 import '../../core/data/oracle_client.dart';
@@ -144,6 +145,53 @@ class ChatService {
         .collection('messages')
         .doc(messageId)
         .update({'text': text, 'editedAt': FieldValue.serverTimestamp()});
+  }
+
+  static List<String> _pinIds(Map<String, dynamic>? chat) =>
+      (chat?['pins'] as List?)?.whereType<String>().toList() ?? const [];
+
+  static Stream<List<String>> pins(String id) => _ready(
+    () => _db
+        .collection('chats')
+        .doc(id)
+        .snapshots()
+        .map((doc) => _pinIds(doc.data())),
+  );
+
+  /// Sabit mesajin yazisi; silinmis, benden gizli veya kilitliyse null.
+  static Future<String?> pinnedText(String id, String messageId) async {
+    final data = (await _db
+            .collection('chats')
+            .doc(id)
+            .collection('messages')
+            .doc(messageId)
+            .get())
+        .data();
+    if (data == null) return null;
+    final hidden = data['hiddenFor'];
+    if (hidden is List && hidden.contains(_uid)) return null;
+    final open = data['openAt'];
+    if (data['scheduled'] != false &&
+        open is Timestamp &&
+        open.toDate().isAfter(DateTime.now())) {
+      return null;
+    }
+    return data['text'] as String?;
+  }
+
+  /// Sabitler veya kaldirir. Silinmis mesajlarin sabitleri de temizlenir.
+  static Future<void> togglePin(String id, String messageId) async {
+    await CoupleService.ensureReady();
+    final chat = _db.collection('chats').doc(id);
+    await _db.runTransaction((tx) async {
+      final alive = <String>[];
+      for (final pin in _pinIds((await tx.get(chat)).data())) {
+        if ((await tx.get(chat.collection('messages').doc(pin))).exists) {
+          alive.add(pin);
+        }
+      }
+      tx.update(chat, {'pins': nextPins(alive, messageId)});
+    });
   }
 
   static Future<void> react(

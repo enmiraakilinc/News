@@ -56,6 +56,32 @@ void main() {
     expect(find.text('Engeli kaldır'), findsOneWidget);
   });
 
+  testWidgets('Username is edited separately from the display name', (
+    tester,
+  ) async {
+    var username = 'eski_ad';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProfileScreen(
+          loader: () async =>
+              (uid: 'me', active: true, username: username, email: null),
+          changeUsername: (name) async => username = name,
+          profiles: (_) => Stream.value(ChatProfile(name: 'Melek')),
+          blocked: (_) => Stream.value(const []),
+          lastSeen: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kullanıcı adı'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'yeni_ad');
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+    expect(find.text('yeni_ad'), findsOneWidget);
+    expect(find.text('Melek'), findsOneWidget);
+  });
+
   testWidgets('Without an account the profile offers sign in', (tester) async {
     await open(tester, active: false);
     expect(find.text('Giriş yap veya hesap oluştur'), findsOneWidget);

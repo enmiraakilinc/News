@@ -16,6 +16,44 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### "Birlikte N. gun" baslangic tarihi cifte ortak (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] flutter analyze + flutter test (`test/together_memory_test.dart`), `cd server; npm test`.
+- [ ] Iki telefonda dene (degistirme, eski tarihin tasinmasi). Sunucu yayini / SQL gerekmiyor.
+
+### Haber yan menusunde sabitleme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] flutter analyze + flutter test (`test/news_drawer_pin_test.dart`, `test/news_screen_test.dart`).
+- [ ] Telefonda dene. Sunucu yayini / SQL gerekmiyor.
+
+### Sabit mesaj + bir kez acilan fotograf (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] server npm test, flutter analyze, flutter test (`test/pins_view_once_test.dart`).
+- [ ] Yayin (onayli): once `server/sql/026_view_once.sql`, sonra `write_policy.mjs`, sonra APK.
+- [ ] Iki telefonla deneme.
+
+### Aklimdasin kalbi + "sira sende" bildirimi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] server npm test, free-wakeup-worker npm test, flutter analyze + flutter test, Kotlin derlemesi.
+- [ ] Onayla yayin sirasi: Cloudflare Worker (heart/turn turleri), sonra sunucu, sonra APK. SQL gerekmiyor.
+- [ ] Iki telefonda dene (Ayarlar > bildirimler: "Aklimdasin" ve "Gunun Sorusu" acik olmali).
+
+### Sayac karti, ani defteri, tema silme onayi, sabitleme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] flutter analyze + flutter test (ozellikle together_memory_test.dart).
+- [ ] Telefonda dene. Sunucu yayini / SQL gerekmiyor.
+
+### Sohbet aramasi, OSM harita, tek bildirim yazisi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Konum bildirimi icin tek ayar: "Bildirim yazisi" (eski anahtarlar korunuyor).
+- [x] Sohbet ici arama (sayac, oklar, vurgu, eski mesajlara atlama).
+- [x] Paylasilan konum uygulama icinde OpenStreetMap haritasinda (internet yoksa eski harita).
+- [ ] `flutter analyze`, `flutter test`, telefonda deneme.
+
+### Ozel tema ve ozel gun/not duzenleme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Ozel tema penceresine "Sifirla" ve balon/arka plan renkleri icin kod kutusu.
+- [x] Ozel gun ve notlar duzenlenebiliyor (sunucu/kural degisikligi gerekmiyor).
+- [ ] `flutter analyze`, `flutter test`, telefonda deneme.
+
+### Kullanici adi degistirme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- [x] Profil sayfasinda kullanici adi degisir; eski ad ayni islemde birakilir (`write_policy.mjs`).
+- [ ] Test: flutter analyze/test, server npm test; telefonda deneme.
+- [ ] Onayla: ONCE sunucu (write_policy; `sql/025_login_reads.sql` uygulanmadiysa o da), sonra APK.
+
 ### Hesap izni, e-posta degistirme, acilir menuler (26 Aralik 2026) - kodda, TEST EDILMEDI
 - [x] 021'in dusurdugu kullanici adi/e-posta okuma izni geri eklendi (`sql/025_login_reads.sql`).
 - [x] Profilde ad/e-posta gorunur; e-posta Sifre ve giris ekranindan degisir.
@@ -740,3 +778,5 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: 1.18.12 (2143) yayinlandi, 29179ad. Telefonda denenmedi. Worker ve firestore.rules bekliyor.
 - [x] 26.12: Worker yayinlandi (9fb0746b) + NEURAL_ADMIN_UID. firestore.rules YAYINLANMADI: canlidaki yazmaya kapali surum (2 Kasim) depodakinden farkli.
 - [x] 26.12: sunucu yayinlandi (025 ad/e-posta izni). 1.18.13 (2144) APK derlendi, yayinlanmadi.
+- [x] 26.12: 1.18.13 (2144) yayinlandi, b3cd4e3. Telefonda denenmedi.
+- [x] 26.12: sunucu (026) ve Worker yayinlandi; 1.19.0 (2145) test APK derlendi, yayinlanmadi, commit yok.

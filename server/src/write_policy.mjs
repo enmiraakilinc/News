@@ -165,6 +165,14 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    if(update&&await member('chats',p[1])&&changes(a,b,['lastReadAt'])&&map(b.lastReadAt)&&at(b.lastReadAt[uid],now)
       &&Object.keys(b.lastReadAt).length<=20
       &&Object.keys(b.lastReadAt).every(k=>k===uid||equal(b.lastReadAt[k],a?.lastReadAt?.[k])))return allow();
+   // Sabit mesajlar: her uye sabitleyebilir/kaldirabilir, en fazla 3; yeni eklenen mesaj var olmali.
+   if(update&&changes(a,b,['pins'])&&list(b.pins)&&b.pins.length<=3&&b.pins.every(id)
+      &&new Set(b.pins).size===b.pins.length&&await member('chats',p[1])){
+    const added=b.pins.filter(x=>!has(a.pins,x));
+    if(added.length&&await blockedChat(p[1]))return deny();
+    for(const x of added)if(!await read(path+'/messages/'+x))return deny();
+    return allow();
+   }
    // "Beni haberlere gonderebilir": birebir sohbette her uye yalnizca kendi iznini yazar.
    if(update&&a.group!==true&&await member('chats',p[1])&&changes(a,b,['newsSendAllow'])&&map(b.newsSendAllow)
       &&typeof b.newsSendAllow[uid]==='boolean'&&Object.keys(b.newsSendAllow).length<=2
@@ -284,6 +292,12 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    const media=await read('chatMedia/'+p[1]);
    if(!await mediaMember(media))return deny();
    if(remove&&mediaRemoval(media,uid,now))return allow();
+   // Bir kez acilan fotograf: butun alicilar actiktan sonra parcalari alici da silebilir.
+   if(remove&&p[2]==='chunks'&&media.viewOnce===true){
+    const chat=await read('chats/'+media.chatId);
+    if(chat?.members?.every(u=>u===media.owner||media.opened?.[u] instanceof Instant))return allow();
+   }
+   if(p[2]==='preview'&&media.viewOnce===true)return deny();
    if(!create||media.owner!==uid||media.ready!==false||mediaExpired(media,now)||!only(b,['bytes','iv'])
       ||!Buffer.isBuffer(b.bytes)||b.bytes.length<1)return deny();
    if(media.coupleId===null?Object.hasOwn(b,'iv'):!Buffer.isBuffer(b.iv)||b.iv.length!==16)return deny();
@@ -291,7 +305,8 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
    return /^(0|[1-9][0-9]{0,2})$/.test(p[3])&&Number(p[3])<media.chunks&&b.bytes.length<=460816?allow():deny();
   }
   if(p.length!==2)return deny();
-  if(create&&only(b,['owner','chatId','coupleId','name','kind','size','chunks','createdAt','ready','instantCapture','senderDownloadOk','recipientDownloadOk','downloadUsed','downloadable'])&&b.owner===uid
+  if(create&&only(b,['owner','chatId','coupleId','name','kind','size','chunks','createdAt','ready','instantCapture','senderDownloadOk','recipientDownloadOk','downloadUsed','downloadable','viewOnce'])&&b.owner===uid
+     &&(!Object.hasOwn(b,'viewOnce')||b.viewOnce===true&&b.kind==='photo'&&typeof b.chatId==='string'&&b.downloadable===false&&!b.instantCapture)
      &&(!Object.hasOwn(b,'instantCapture')||b.instantCapture===true&&b.kind==='photo')
      // Yalnizca foto/video "indirilemez" isaretlenebilir; sonradan yalnizca gonderen degistirir.
      &&(!Object.hasOwn(b,'downloadable')||b.downloadable===false&&['photo','video'].includes(b.kind))
@@ -304,6 +319,16 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
      &&integer(b.chunks,1,228)&&b.chunks===Math.ceil(b.size/460800)&&at(b.createdAt,now)&&b.ready===false)return allow();
   if(!await mediaMember(a))return deny();
   if(remove&&mediaRemoval(a,uid,now)&&!await readAfter(path+'/preview/image'))return allow();
+  // Bir kez acilan: alici yalnizca kendi acilis damgasini bir kere yazar; sure ve indirme degismez.
+  if(update&&a.viewOnce===true){
+   if(a.owner!==uid&&a.ready===true&&!mediaExpired(a,now)&&changes(a,b,['opened'])&&map(b.opened)
+      &&a.opened?.[uid]==null&&at(b.opened[uid],now)
+      &&Object.keys(a.opened??{}).every(k=>Object.hasOwn(b.opened,k))
+      &&Object.keys(b.opened).every(k=>k===uid||equal(b.opened[k],a.opened?.[k])))return allow();
+   if(a.owner===uid&&(changes(a,b,['ready'])&&a.ready===false&&b.ready===true&&!mediaExpired(a,now)
+      ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)))return allow();
+   return deny();
+  }
   if(update&&a.owner===uid
      &&(changes(a,b,['ready'])&&a.ready===false&&b.ready===true&&!mediaExpired(a,now)
        ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)
@@ -362,9 +387,18 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
     &&(await readAfter('accountCodeAliases/'+b.code))?.owner===uid)return allow();
  if(p[0]==='accountUsernames'&&p.length===2&&create&&/^[a-z0-9_]{3,24}$/.test(p[1])
     &&only(b,['owner','email'])&&b.owner===uid&&b.email===email&&/^[a-f0-9]{32}@accounts[.]neural[.]invalid$/.test(b.email??'')
-    &&!await read('accountLoginNames/'+uid)&&(await readAfter('accountLoginNames/'+uid))?.name===p[1])return allow();
- if(p[0]==='accountLoginNames'&&p.length===2&&create&&p[1]===uid&&only(b,['name'])&&/^[a-z0-9_]{3,24}$/.test(b.name??'')
-    &&(await readAfter('accountUsernames/'+b.name))?.owner===uid)return allow();
+    &&(await readAfter('accountLoginNames/'+uid))?.name===p[1]){
+  // Değiştirmede eski ad aynı işlemde silinmeli; yoksa onunla giriş açık kalır.
+  const old=(await read('accountLoginNames/'+uid))?.name;
+  if(!old||!await readAfter('accountUsernames/'+old))return allow();
+ }
+ if(p[0]==='accountUsernames'&&p.length===2&&remove&&a?.owner===uid){
+  const next=(await readAfter('accountLoginNames/'+uid))?.name;
+  if(next&&next!==p[1])return allow();
+ }
+ if(p[0]==='accountLoginNames'&&p.length===2&&b&&p[1]===uid&&only(b,['name'])&&/^[a-z0-9_]{3,24}$/.test(b.name??'')
+    &&(await readAfter('accountUsernames/'+b.name))?.owner===uid
+    &&(!a?.name||a.name!==b.name&&!await readAfter('accountUsernames/'+a.name)))return allow();
  if(p[0]==='accountEmailAliases'&&p.length===2&&create&&/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(p[1])
     &&!p[1].endsWith('@accounts.neural.invalid')
     &&only(b,['owner','email'])&&b.owner===uid&&b.email===email&&/^[a-f0-9]{32}@accounts[.]neural[.]invalid$/.test(b.email??'')

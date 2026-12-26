@@ -46,6 +46,7 @@ Future<void> setAlarmOnlyPreferences() async {
     ...kAllContentNotifs,
     kNotifUpdates,
     kNotifStorage,
+    kNotifHeart,
   ]) {
     await p.setBool('content_notification_${kind.collection}', false);
   }
@@ -482,6 +483,7 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
         kNotifNews,
         kNotifUpdates,
         kNotifStorage,
+        kNotifHeart,
       ]) {
         await FlutterLocalNotificationsPlugin().cancel(kind.id);
       }

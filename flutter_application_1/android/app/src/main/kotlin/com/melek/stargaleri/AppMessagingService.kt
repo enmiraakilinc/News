@@ -38,6 +38,11 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
                 Log.w(TAG, "chat notification failed", error)
             }
         }
+        if (message.data["type"] == "heart" || message.data["type"] == "turn") {
+            try { showQuietNotification(message) } catch (error: Throwable) {
+                Log.w(TAG, "quiet notification failed", error)
+            }
+        }
         val receiver = when (message.data["type"]) {
             "wake" -> WakeMessageReceiver::class.java
             "voice_call", "voice_call_end" -> VoiceMessageReceiver::class.java
@@ -184,6 +189,71 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
     }
 
+    /** "Aklimdasin" ve "sira sende": sessiz kanal, uyandirmadan ve mesajdan ayri. */
+    private fun showQuietNotification(message: RemoteMessage) {
+        val heart = message.data["type"] == "heart"
+        val eventId = message.data["eventId"] ?: return
+        val preferences = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (preferences.getString("flutter.my_uid", null) != message.data["recipientUid"]) return
+        val kind = if (heart) "heart" else "questions"
+        // Ayar hic yazilmadiysa Dart tarafi gibi eski ortak anahtara bakilir.
+        val enabled = preferences.getBoolean(
+            "flutter.content_notification_$kind",
+            preferences.getBoolean("flutter.push_bar_enabled", false)
+        )
+        if (!enabled) return
+        val seen = getSharedPreferences(EVENTS_FILE, Context.MODE_PRIVATE)
+        val eventIds = seen.getStringSet("seen", emptySet())?.toMutableList() ?: mutableListOf()
+        if (eventId in eventIds) return
+        eventIds.add(eventId)
+        seen.edit().putStringSet("seen", eventIds.takeLast(64).toSet()).apply()
+        // Uygulama acikken soru zaten ekranda gorulur; kalbin ise baska izi yok.
+        if (!heart && AppVisibility.foreground) return
+        if (preferences.getBoolean("flutter.morse_vibration_notifications", false)) {
+            MorseVibration.play(this)
+            postVibrationTrace()
+            return
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(QUIET_CHANNEL, "Sessiz güncellemeler", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val custom = preferences.getString("flutter.tmpl_$kind", null)?.trim()
+        val body = custom?.takeIf { it.isNotEmpty() } ?: when {
+            preferences.getBoolean("flutter.notif_disguised", false) -> "Yeni bir güncelleme mevcut."
+            heart -> "Aklımdasın ❤️"
+            else -> "Sıra sende"
+        }
+        val id = if (heart) HEART_NOTIFICATION_ID else QUESTION_NOTIFICATION_ID
+        val openApp = PendingIntent.getActivity(
+            this,
+            id,
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, QUIET_CHANNEL)
+            .setSmallIcon(smallIcon())
+            .setColor(ContextCompat.getColor(this, R.color.notification_accent))
+            .setContentTitle("Güncelleme")
+            .setContentText(body)
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        NotificationManagerCompat.from(this).notify(id, notification)
+        // Arka plan kontrolu ayni cevap icin ikinci bildirim basmasin.
+        if (!heart) preferences.edit().putLong("flutter.seen_questions", 1L).apply()
+    }
+
     /**
      * Tek renk bildirim ikonu. Cizilemezse (bazi uretici arayuzleri vektoru
      * reddedebilir) sistemin kendi mesaj ikonuna donulur; bildirim kaybolmaz.
@@ -233,6 +303,9 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         private const val TRACE_CHANNEL = "chat_vibration_trace_v1"
         private const val TRACE_NOTIFICATION_ID = 899
         const val CHAT_NOTIFICATION_ID = 898
+        private const val QUIET_CHANNEL = "quiet_updates_v1"
+        private const val QUESTION_NOTIFICATION_ID = 897
+        private const val HEART_NOTIFICATION_ID = 904
         const val UNSEEN_KEY = "unseen_count"
         const val EVENTS_FILE = "chat_push_events"
     }

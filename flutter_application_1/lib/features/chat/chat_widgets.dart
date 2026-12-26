@@ -46,6 +46,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onReport;
   final void Function(String)? onReact;
+  final VoidCallback? onPin;
+  final bool pinned;
   final Map<String, String> reactions;
   final MessageInfo? info;
   const MessageBubble({
@@ -71,6 +73,8 @@ class MessageBubble extends StatelessWidget {
     this.onEdit,
     this.onReport,
     this.onReact,
+    this.onPin,
+    this.pinned = false,
     this.reactions = const {},
   });
 
@@ -97,7 +101,8 @@ class MessageBubble extends StatelessWidget {
         !text.startsWith(attachmentPrefix) &&
         !text.startsWith(mediaPrefix);
     final messageKey = messageId ?? starMessageId ?? 'time_$copyOrder';
-    final canExtend = mine && text.startsWith(mediaPrefix);
+    final once = isViewOnce(text);
+    final canExtend = mine && text.startsWith(mediaPrefix) && !once;
     final canChangeDownload =
         canExtend &&
         (text.contains('"kind":"photo"') || text.contains('"kind":"video"'));
@@ -138,6 +143,8 @@ class MessageBubble extends StatelessWidget {
                     color: Theme.of(context).colorScheme.primary,
                     width: 3,
                   )
+                : highlighted
+                ? Border.all(color: scheme.tertiary, width: 3)
                 : null,
             color: scheduled
                 ? Theme.of(context).colorScheme.tertiaryContainer
@@ -166,6 +173,7 @@ class MessageBubble extends StatelessWidget {
                     onDelete == null &&
                     onEdit == null &&
                     onReact == null &&
+                    onPin == null &&
                     (mine || onReport == null) &&
                     !canStar &&
                     !canCopy &&
@@ -216,6 +224,12 @@ class MessageBubble extends StatelessWidget {
                             'star',
                             starred ? 'Yıldızı kaldır' : 'Yıldızla',
                             starred ? Icons.star : Icons.star_border,
+                          ),
+                        if (onPin != null)
+                          ConversationAction(
+                            'pin',
+                            pinned ? 'Sabitlemeyi kaldır' : 'Sabitle',
+                            pinned ? Icons.push_pin : Icons.push_pin_outlined,
                           ),
                         if (onReact != null)
                           const ConversationAction(
@@ -280,6 +294,8 @@ class MessageBubble extends StatelessWidget {
                         if (emoji != null && context.mounted) {
                           onReact?.call(emoji);
                         }
+                      case 'pin':
+                        onPin?.call();
                       case 'edit':
                         onEdit?.call();
                       case 'reply':
@@ -388,10 +404,12 @@ class MessageBubble extends StatelessWidget {
                           .toList(),
                     ),
                   const SizedBox(height: 5),
-                  MediaExpiryLabel(
-                    message: text,
-                    color: foreground.withValues(alpha: .75),
-                  ),
+                  if (!once)
+                    MediaExpiryLabel(
+                      message: text,
+                      color: foreground.withValues(alpha: .75),
+                    ),
+                  if (pinned) const Icon(Icons.push_pin, size: 14),
                   if (starred) const Icon(Icons.star, size: 14),
                   _statusLine(foreground, colors.read),
                 ],
@@ -721,12 +739,14 @@ class _ChatComposerState extends State<ChatComposer>
       parts = video ? await VideoParts.prepare(file) : [file];
       if (!mounted) return;
       final downloadable = ValueNotifier(_downloadable);
+      final viewOnce = ValueNotifier(false);
       final names = await navigator.push<List<String>>(
         MaterialPageRoute(
           builder: (_) => MediaNamesScreen(
             files: [for (final part in parts) part.path],
             video: video,
             downloadable: downloadable,
+            viewOnce: !video && chatId != null ? viewOnce : null,
             names: parts.length == 1
                 ? [datedMediaName(video: video)]
                 : List.generate(
@@ -738,7 +758,9 @@ class _ChatComposerState extends State<ChatComposer>
         ),
       );
       final choice = downloadable.value;
+      final once = viewOnce.value;
       downloadable.dispose();
+      viewOnce.dispose();
       if (names == null) return;
       // Onizlemede yapilan secim bu sohbette sonraki gonderimler icin de kalir.
       if (mounted) setState(() => _downloadable = choice);
@@ -759,6 +781,7 @@ class _ChatComposerState extends State<ChatComposer>
           coupleId: coupleId,
           instantCapture: !gallery && !video,
           downloadable: choice,
+          viewOnce: once,
           onProgress: (value) {
             if (!mounted) return;
             final percent = (value * 100).round();
@@ -771,6 +794,12 @@ class _ChatComposerState extends State<ChatComposer>
         );
         await send(content, scheduled);
         sentParts++;
+        // Uygulama kamerasinin gecici dosyasi gonderenin telefonunda kalmasin.
+        if (once && !gallery && selectedFile == null && widget.pickMedia == null) {
+          try {
+            await File(file.path).delete();
+          } catch (_) {}
+        }
       }
       if (mounted) {
         setState(() => _scheduled = null);
@@ -847,6 +876,7 @@ class _ChatComposerState extends State<ChatComposer>
       }
       if (!mounted) return;
       final downloadable = ValueNotifier(_downloadable);
+      final viewOnce = ValueNotifier(false);
       final edited = await Navigator.push<List<String>>(
         context,
         MaterialPageRoute(
@@ -856,11 +886,14 @@ class _ChatComposerState extends State<ChatComposer>
             files: [for (final part in prepared) part.path],
             video: video,
             downloadable: downloadable,
+            viewOnce: !video && widget.chatId != null ? viewOnce : null,
           ),
         ),
       );
       final choice = downloadable.value;
+      final once = viewOnce.value;
       downloadable.dispose();
+      viewOnce.dispose();
       if (edited == null || !mounted) return;
       setState(() => _downloadable = choice);
       for (var i = 0; i < prepared.length; i++) {
@@ -875,6 +908,7 @@ class _ChatComposerState extends State<ChatComposer>
           chatId: widget.chatId,
           coupleId: widget.coupleId,
           downloadable: choice,
+          viewOnce: once,
         );
         await widget.onSend(content, _scheduled);
         sent++;

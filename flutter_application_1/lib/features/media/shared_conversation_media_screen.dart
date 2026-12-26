@@ -124,8 +124,9 @@ class _SharedConversationMediaScreenState
           final media = snapshot.data!
               .where(
                 (message) =>
-                    message.text.startsWith(mediaPrefix) ||
-                    message.text.startsWith(attachmentPrefix),
+                    !isViewOnce(message.text) &&
+                    (message.text.startsWith(mediaPrefix) ||
+                        message.text.startsWith(attachmentPrefix)),
               )
               .toList();
           final signature = media.map((message) => message.id).join(',');

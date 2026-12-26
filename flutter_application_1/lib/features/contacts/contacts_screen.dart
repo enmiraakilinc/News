@@ -15,8 +15,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_widgets.dart';
+import '../chat/heart_button.dart';
 import '../chat/message_info.dart';
 import '../chat/chat_unread.dart';
+import '../chat/pinned_messages.dart';
 import '../pair/couple_service.dart';
 import '../../core/utils/sync_state.dart';
 import 'profile_avatar.dart';
@@ -782,6 +784,37 @@ class _ConversationScreenState extends State<ConversationScreen>
   GlobalKey _messageKey(String id) =>
       _messageKeys.putIfAbsent(id, GlobalKey.new);
 
+  late final _search = ChatSearch(
+    () => MessageSearchPager('chat/${widget.conversation.id}'),
+  )..addListener(() => setState(() {}));
+
+  void _showResult(SearchMessage found) => unawaited(
+    revealSearchResult(
+      context,
+      _search,
+      found,
+      source: 'chat/${widget.conversation.id}',
+      loaded: () => _visibleMessages.any((m) => m.id == found.id),
+      loadUpTo: (limit) {
+        if (limit <= _messageLimit) return;
+        setState(() {
+          _messageLimit = limit;
+          _stream = ChatService.messages(widget.conversation.id, limit: limit);
+        });
+      },
+      scroll: _listScroll,
+      key: _messageKey(found.id),
+      highlight: () => _highlight(found.id),
+    ),
+  );
+
+  void _highlight(String id) {
+    setState(() => _highlightId = id);
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted && _highlightId == id) setState(() => _highlightId = null);
+    });
+  }
+
   void _watchConversation() {
     final resumed =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -807,9 +840,48 @@ class _ConversationScreenState extends State<ConversationScreen>
     });
   }
 
+  List<String> _pins = const [];
+  StreamSubscription<List<String>>? _pinWatch;
+
+  Future<void> _jumpToPinned(String id, String text) async {
+    bool loaded() => _visibleMessages.any((m) => m.id == id);
+    // Sunucu tek listede en fazla 500 mesaj verir.
+    if (!loaded() && _messageLimit < 500) {
+      setState(() {
+        _messageLimit = 500;
+        _stream = ChatService.messages(widget.conversation.id, limit: 500);
+      });
+      for (var i = 0; i < 80 && mounted && !loaded(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    if (!mounted) return;
+    if (!loaded()) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sabit mesaj'),
+          content: SingleChildScrollView(child: Text(messagePreview(text))),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Kapat'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    await scrollToMessage(_listScroll, _messageKey(id), stale: () => !mounted);
+    if (mounted) _highlight(id);
+  }
+
   @override
   void initState() {
     super.initState();
+    _pinWatch = ChatService.pins(widget.conversation.id).listen((pins) {
+      if (mounted) setState(() => _pins = pins);
+    }, onError: (Object _) {});
     WidgetsBinding.instance.addObserver(this);
     ActiveConversation.liveRefresh.addListener(_reconnect);
     _listScroll.addListener(_onListScroll);
@@ -851,6 +923,8 @@ class _ConversationScreenState extends State<ConversationScreen>
     ActiveConversation.liveRefresh.removeListener(_reconnect);
     unawaited(ActiveConversation.set(null));
     _errorReconnect?.cancel();
+    _pinWatch?.cancel();
+    _search.dispose();
     _listScroll.dispose();
     super.dispose();
   }
@@ -1016,21 +1090,27 @@ class _ConversationScreenState extends State<ConversationScreen>
   }
 
   @override
-  Widget build(BuildContext context) => ChatScaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_search.isOpen,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _search.close();
+    },
+    child: _scaffold(context),
+  );
+
+  Widget _scaffold(BuildContext context) => ChatScaffold(
     starsSource: 'chat/${widget.conversation.id}',
-    appBar: AppBar(
+    appBar: _search.isOpen
+        ? ChatSearchBar(search: _search, onSelect: _showResult)
+        : AppBar(
       titleSpacing: 0,
       actions: [
+        if (!widget.conversation.group)
+          HeartButton(sourceKey: 'chat/${widget.conversation.id}'),
         IconButton(
           tooltip: 'Mesajlarda ara',
           icon: const Icon(Icons.search),
-          onPressed: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute(
-              builder: (_) =>
-                  MessageSearchScreen(source: 'chat/${widget.conversation.id}'),
-            ),
-          ),
+          onPressed: _search.open,
         ),
         AboveMenuButton<String>(
           tooltip: 'Sohbet seçenekleri',
@@ -1070,7 +1150,10 @@ class _ConversationScreenState extends State<ConversationScreen>
       onSend: _sendHandler,
       onSendWithId: _sendWithIdHandler,
     ),
-    body: StreamBuilder<List<ChatMessage>>(
+    body: ChatSearchBody(
+      search: _search,
+      onSelect: _showResult,
+      child: StreamBuilder<List<ChatMessage>>(
       stream: _stream,
       builder: (context, snapshot) {
         final incoming = snapshot.data;
@@ -1109,7 +1192,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         }
         // Yukari kaydirinca "en alta in" dugmesi cikar (arkadasin
         // uygulamasindaki kolayliktan uyarlandi).
-        return Stack(
+        final list = Stack(
           children: [
             ListView.builder(
               controller: _listScroll,
@@ -1311,6 +1394,15 @@ class _ConversationScreenState extends State<ConversationScreen>
                           ? () => setState(() => _reply = message)
                           : null,
                       onDelete: () => _delete(message),
+                      pinned: _pins.contains(message.id),
+                      onPin: message.unlocked && !message.pending
+                          ? () => _action(
+                              () => ChatService.togglePin(
+                                widget.conversation.id,
+                                message.id,
+                              ),
+                            )
+                          : null,
                     ),
                   ],
                 );
@@ -1333,7 +1425,29 @@ class _ConversationScreenState extends State<ConversationScreen>
               ),
           ],
         );
+        // Liste her zaman ayni yerde kalir; serit gelince kaydirma sifirlanmaz.
+        return Column(
+          children: [
+            PinnedStrip(
+              ids: _pins,
+              loaded: (id) {
+                final message = byId[id];
+                return message != null && message.unlocked
+                    ? message.text
+                    : null;
+              },
+              fetch: (id) =>
+                  ChatService.pinnedText(widget.conversation.id, id),
+              onTap: _jumpToPinned,
+              onUnpin: (id) => _action(
+                () => ChatService.togglePin(widget.conversation.id, id),
+              ),
+            ),
+            Expanded(child: list),
+          ],
+        );
       },
+    ),
     ),
   );
 }
