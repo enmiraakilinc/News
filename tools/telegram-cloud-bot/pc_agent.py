@@ -169,10 +169,10 @@ def handle_job(bridge, project, root, job, journal, journal_path, allow_code, wa
         save(journal_path, journal)
         try:
             if job['kind'] == 'codex':
-                if not codex_config or project not in codex_config.get('codex_projects', []):
-                    raise ValueError('Bu proje için yerel Codex bağlantısı etkin değil.')
-                from codex_bridge import run_codex
-                result = run_codex(job['payload']['prompt'], root, codex_config.get('codex_exe'),
+                if not codex_config or project not in codex_config.get('claude_projects', []):
+                    raise ValueError('Bu proje için yerel Claude bağlantısı etkin değil.')
+                from claude_bridge import run_claude
+                result = run_claude(job['payload']['prompt'], root, codex_config.get('claude_exe'),
                     lambda: bridge.post('/pc/heartbeat', dict(project=project, id=job['id'], lease=job['lease'])))
             else:
                 result = execute(job, root, allow_code, watcher)
@@ -199,7 +199,7 @@ def main():
     config = json.loads(args.config.read_text(encoding='utf-8-sig'))
     secret = os.environ.get('PC_SECRET')
     if not secret and config.get('secret_file'):
-        secret = windows_secret(config['secret_file'])
+        secret = windows_secret(config['secret_file']) if os.name == 'nt' else Path(config['secret_file']).expanduser().read_text().strip()
     secret = secret or getpass.getpass('PC_SECRET (gizli giriş): ')
     if len(secret) < 32:
         raise ValueError('PC_SECRET en az 32 karakter olmalı.')

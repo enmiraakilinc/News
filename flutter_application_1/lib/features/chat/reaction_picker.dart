@@ -473,7 +473,7 @@ class _QuickReactionEditorState extends State<QuickReactionEditor> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Mesaja basılı tutunca üstteki barda görünür. '
+          'Mesaj menüsünde üstteki barda görünür. '
           '${selected.length}/$kQuickReactionMax seçili. '
           'Dokunarak ekle veya çıkar.',
           key: const Key('quick-reaction-count'),

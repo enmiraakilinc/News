@@ -5,7 +5,7 @@ import '../contacts/contact_names.dart';
 import '../../core/theme/chat_theme.dart';
 import '../contacts/chat_presence.dart';
 import 'chat_widgets.dart';
-import 'heart_button.dart';
+import '../../core/widgets/above_menu.dart';
 import 'message_info.dart';
 import 'chat_unread.dart';
 
@@ -446,6 +446,10 @@ class _LettersViewState extends State<_LettersView>
   }
 
   List<Letter> _visibleLetters = const [];
+  List<Letter> _shownLetters = const [];
+  List<Letter>? _derivedFor;
+  List<String> _photoMessages = const [];
+  Map<String, Letter> _byId = const {};
 
   /// Akış bir kez kurulur; her yeniden çizimde yeniden bağlanmasın.
   late Stream<List<Letter>> _stream = CoupleService.lettersStream(
@@ -522,16 +526,23 @@ class _LettersViewState extends State<_LettersView>
           : AppBar(
         titleSpacing: 0,
         actions: [
-          HeartButton(sourceKey: 'couple/${widget.coupleId}'),
-          IconButton(
-            tooltip: 'Sohbet içeriğini temizle',
-            icon: const Icon(Icons.delete_sweep_outlined),
-            onPressed: _clearing ? null : _clearConversation,
-          ),
-          IconButton(
-            tooltip: 'Mesajlarda ara',
-            icon: const Icon(Icons.search),
-            onPressed: _search.open,
+          AboveMenuButton<String>(
+            tooltip: 'Sohbet seçenekleri',
+            onSelected: (value) => switch (value) {
+              'search' => _search.open(),
+              _ => _clearConversation(),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'search',
+                child: Text('Mesajlarda ara'),
+              ),
+              PopupMenuItem(
+                value: 'clear',
+                enabled: !_clearing,
+                child: const Text('Sohbet içeriğini temizle'),
+              ),
+            ],
           ),
         ],
         title: ContactChatHeader(
@@ -561,11 +572,11 @@ class _LettersViewState extends State<_LettersView>
         builder: (context, snap) {
           final incoming = snap.data;
           if (incoming != null) _visibleLetters = incoming;
-          final letters = incoming ?? _visibleLetters;
+          final all = incoming ?? _visibleLetters;
           if (snap.hasError) {
             WidgetsBinding.instance.addPostFrameCallback((_) => _reconnect());
           }
-          if (snap.hasError && letters.isEmpty) {
+          if (snap.hasError && all.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -589,16 +600,27 @@ class _LettersViewState extends State<_LettersView>
             );
           }
           if (snap.connectionState == ConnectionState.waiting &&
-              letters.isEmpty) {
+              all.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
           // Hata varsa ama elimizde mektup varsa listeyi silme — sadece uyar.
-          final photoMessages = [
-            for (final letter in letters.reversed)
-              if (letter.acildi && letter.text != null) letter.text!,
-          ];
-          final byId = {for (final letter in letters) letter.id: letter};
-          if (letters.isEmpty) {
+          // Klavye gibi yeniden çizimlerde aynı liste için tekrar hesaplanmaz.
+          if (!identical(all, _derivedFor)) {
+            _derivedFor = all;
+            _shownLetters = [
+              for (final letter in all)
+                if (!letter.hidden) letter,
+            ];
+            _photoMessages = [
+              for (final letter in _shownLetters.reversed)
+                if (letter.acildi && letter.text != null) letter.text!,
+            ];
+            _byId = {for (final letter in _shownLetters) letter.id: letter};
+          }
+          final letters = _shownLetters;
+          final photoMessages = _photoMessages;
+          final byId = _byId;
+          if (all.isEmpty) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -615,7 +637,7 @@ class _LettersViewState extends State<_LettersView>
             reverse: true,
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
             itemCount:
-                letters.length + (letters.length >= _messageLimit ? 1 : 0),
+                letters.length + (all.length >= _messageLimit ? 1 : 0),
             itemBuilder: (c, i) {
               if (i == letters.length) {
                 return TextButton.icon(
@@ -747,7 +769,12 @@ class _LettersViewState extends State<_LettersView>
                             setState(() => _reply = letter);
                           }
                         : null,
-                    onDelete: () => _confirmDeleteLetter(context, letter),
+                    onDelete: letter.fromMe
+                        ? () => _confirmDeleteLetter(context, letter)
+                        : null,
+                    onDeleteForMe: letter.acildi && letter.sentDate != null
+                        ? () => _confirmHideLetter(context, letter)
+                        : null,
                   ),
                 ],
               );
@@ -915,6 +942,29 @@ class _LettersViewState extends State<_LettersView>
       ),
     );
     if (ok == true) await CoupleService.deleteLetter(l.id);
+  }
+
+  void _confirmHideLetter(BuildContext context, Letter l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kendinden silinsin mi?'),
+        content: const Text(
+          'Bu mektup yalnızca senin görünümünden kaldırılacak.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kendimden sil'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _action(() => CoupleService.hideLetter(l.id));
   }
 }
 

@@ -1,4 +1,4 @@
-// Sayaç kartı, sabitleme sınırı, anı defteri ve tema silme onayı.
+// Özel gün sayacı, sabitleme sınırı, anı defteri ve tema silme onayı.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_application_1/core/theme/chat_theme.dart';
@@ -7,20 +7,6 @@ import 'package:flutter_application_1/features/pair/couple_service.dart';
 import 'package:flutter_application_1/features/wishes/memory_book.dart';
 
 Widget app(Widget body) => MaterialApp(home: Scaffold(body: body));
-
-Widget card({required bool disguised}) => app(
-  TogetherCard(
-    start: DateTime(2026, 1, 1),
-    days: const [
-      (title: 'Yıl dönümü', emoji: '💍', date: '2020-01-05'),
-      (title: 'Tatil', emoji: '🏖️', date: '2026-06-01'),
-    ],
-    disguised: disguised,
-    disguisedTemplate: 'Yedekleme {gun} gün önce yapıldı.',
-    onPick: () {},
-    now: DateTime(2026, 1, 3),
-  ),
-);
 
 void main() {
   test('pins: toggle, order and limit of three', () {
@@ -37,29 +23,18 @@ void main() {
     expect(nextOccurrence(DateTime(2028, 3, 1), now), DateTime(2028, 3, 1));
   });
 
-  test('shared start date wins, local one moves only into an empty record', () {
-    expect(resolveTogetherStart('2024-02-14', '2025-01-01'), (
-      start: DateTime(2024, 2, 14),
-      upload: null,
-    ));
-    expect(resolveTogetherStart(null, '2025-01-01'), (
-      start: DateTime(2025, 1, 1),
-      upload: DateTime(2025, 1, 1),
-    ));
-    expect(resolveTogetherStart(null, null), (start: null, upload: null));
-  });
-
-  testWidgets('card shows day number and nearest countdown', (tester) async {
-    await tester.pumpWidget(card(disguised: false));
-    expect(find.text('Birlikte 3. gün'), findsOneWidget);
-    expect(find.text('💍 Yıl dönümü · 2 gün kaldı'), findsOneWidget);
-  });
-
-  testWidgets('disguised card hides names', (tester) async {
-    await tester.pumpWidget(card(disguised: true));
-    expect(find.text('Yedekleme 2 gün önce yapıldı.'), findsOneWidget);
-    expect(find.textContaining('Birlikte'), findsNothing);
-    expect(find.textContaining('Yıl dönümü'), findsNothing);
+  test('special day row text for past, future and today', () {
+    final now = DateTime(2026, 12, 26, 23, 30);
+    expect(
+      dayCountText(DateTime(2025, 11, 9), now),
+      '412 gün oldu · yıl dönümüne 318 gün',
+    );
+    expect(
+      dayCountText(DateTime(2020, 12, 26), now),
+      '2191 gün oldu · yıl dönümü bugün',
+    );
+    expect(dayCountText(DateTime(2027, 1, 5), now), '10 gün kaldı');
+    expect(dayCountText(DateTime(2026, 12, 26), now), 'Bugün');
   });
 
   testWidgets('memory book lists only fulfilled wishes', (tester) async {

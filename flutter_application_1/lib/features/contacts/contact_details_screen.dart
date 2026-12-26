@@ -1,5 +1,6 @@
 // Kişi ayrıntısı ekranıdır.
 import '../chat/conversation_style.dart';
+import '../chat/heart_button.dart';
 import 'package:flutter/material.dart';
 import 'contact_names.dart';
 import 'chat_presence.dart';
@@ -7,6 +8,7 @@ import 'profile_avatar.dart';
 import '../chat/chat_service.dart';
 import '../starred/starred_messages.dart';
 import '../../core/utils/user_errors.dart';
+import '../../core/widgets/above_menu.dart';
 import '../wakeup/wakeup_service.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/notifications/notif_prefs.dart';
@@ -181,20 +183,22 @@ class ContactChatHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (members == null) ...[
+          if (members == null)
             IconButton(
-              tooltip: 'Sesli ara',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.call_outlined, size: 22),
-              onPressed: () => call(false),
+              tooltip: 'Aklımdasın',
+              icon: const Icon(Icons.favorite_border),
+              onPressed: () => sendHeart(context, sourceKey),
             ),
-            IconButton(
-              tooltip: 'Görüntülü ara',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.videocam_outlined, size: 23),
-              onPressed: () => call(true),
+          if (members == null)
+            AboveMenuButton<bool>(
+              tooltip: 'Aramalar',
+              icon: const Icon(Icons.call_outlined),
+              onSelected: call,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Sesli ara')),
+                PopupMenuItem(value: true, child: Text('Görüntülü ara')),
+              ],
             ),
-          ],
         ],
       ),
     );

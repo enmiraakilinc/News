@@ -101,13 +101,14 @@ test('message updates cannot forge another sender or reaction',async()=>{
  await denied(run('chats/direct/messages/a',message,{...message,deliveredAt:{alice:now}},{uid:'bob'}));
  await denied(run('chats/direct/messages/a',message,{...message,readAt:{bob:now}},{uid:'bob'}));
 });
-test('a recipient can hide another member message only for their own account',async()=>{
+test('a member can hide a message only for their own account',async()=>{
  const incoming={...message,sender:'bob'};
  await run('chats/direct/messages/a',incoming,{...incoming,hiddenFor:['alice']});
  await run('chats/direct/messages/a',
   {...incoming,hiddenFor:['charlie']},{...incoming,hiddenFor:['charlie','alice']});
  await denied(run('chats/direct/messages/a',incoming,{...incoming,hiddenFor:['bob']}));
- await denied(run('chats/direct/messages/a',message,{...message,hiddenFor:['alice']}));
+ await run('chats/direct/messages/a',message,{...message,hiddenFor:['alice']});
+ await denied(run('chats/direct/messages/a',message,{...message,hiddenFor:['bob']}));
  await denied(run('chats/direct/messages/a',incoming,{...incoming,text:'changed',hiddenFor:['alice']}));
  await denied(run('chats/direct/messages/a',incoming,{...incoming,hiddenFor:['alice','alice']}));
 });

@@ -232,7 +232,7 @@ export async function processUpdate(env,update) {
     }
     await store.run('INSERT OR IGNORE INTO tasks VALUES(?,?,?,?)',id,project,body,now());
     await store.run('UPDATE messages SET task=? WHERE chat=? AND id=?',id,m.chat.id,m.message_id);
-    return reply(`İstek kaydedildi: ${id}\n${command==='/eklenecek'?'Yalnızca not olarak saklandı.':'Yerel Codex kuyruğuna alındı. Bilgisayar açıkken çalışır; henüz tamamlanmadı.'}`,id);
+    return reply(`İstek kaydedildi: ${id}\n${command==='/eklenecek'?'Yalnızca not olarak saklandı.':'Yerel Claude kuyruğuna alındı. Bilgisayar açıkken çalışır; henüz tamamlanmadı.'}`,id);
   }
   if(['/gorevler','/yapilacaklar'].includes(command)) {
     const rows=await store.all('SELECT id,created FROM tasks WHERE project=? ORDER BY created DESC LIMIT 15',project);

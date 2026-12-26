@@ -242,7 +242,7 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
   if(update&&a.openAt instanceof Instant&&!before(now,a.openAt)){
    const hiddenBefore=list(a.hiddenFor)?a.hiddenFor:[];
    const hiddenAfter=b.hiddenFor;
-   if(a.sender!==uid&&changes(a,b,['hiddenFor'])&&list(hiddenAfter)
+   if(changes(a,b,['hiddenFor'])&&list(hiddenAfter)
       &&new Set(hiddenAfter).size===hiddenAfter.length
       &&hiddenBefore.every(u=>hiddenAfter.includes(u))
       &&hiddenAfter.every(u=>hiddenBefore.includes(u)||u===uid))return allow();

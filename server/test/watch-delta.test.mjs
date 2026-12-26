@@ -32,4 +32,5 @@ test('a chat change does not re-run another chat, but still re-runs dependent re
  assert.equal(affectsWatch(q('chats/a/messages'),'chats/a'),true);
  assert.equal(affectsWatch(q('chatMedia/x/chunks'),'chats/a'),true);
  assert.equal(affectsWatch(q('chats'),'chats/a'),true);
+ assert.equal(affectsWatch(q('chats'),'couples/a'),false);
 });

@@ -278,34 +278,10 @@ class MessageContent extends StatelessWidget {
       );
     }
     if (text.startsWith(attachmentPrefix)) {
-      try {
-        final data =
-            jsonDecode(text.substring(attachmentPrefix.length))
-                as Map<String, dynamic>;
-        if (attachmentViewKind(data) == 'photo') {
-          final bytes = base64Decode(data['bytes'] as String);
-          if (bytes.length <= 409600) {
-            return InkWell(
-              onTap: () => _openFile(context),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.memory(
-                  bytes,
-                  height: 200,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, error, stack) => Text(messagePreview(text)),
-                ),
-              ),
-            );
-          }
-        }
-      } catch (_) {
-        /* Older or malformed attachments use the file button. */
-      }
-      return TextButton.icon(
-        onPressed: () => _openFile(context),
-        icon: const Icon(Icons.attach_file),
-        label: HighlightedText(messagePreview(text)),
+      return _InlineAttachment(
+        key: ValueKey(text),
+        text: text,
+        onOpen: () => _openFile(context),
       );
     }
     final reel = RegExp(
@@ -382,6 +358,62 @@ class MessageContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: spans,
+    );
+  }
+}
+
+/// Mesajın içine gömülü eski tip ek. Fotoğraf bir kez çözülür; her çizimde
+/// yeni bayt dizisi üretilirse Flutter resmi baştan decode ediyor.
+class _InlineAttachment extends StatefulWidget {
+  final String text;
+  final VoidCallback onOpen;
+  const _InlineAttachment({
+    super.key,
+    required this.text,
+    required this.onOpen,
+  });
+  @override
+  State<_InlineAttachment> createState() => _InlineAttachmentState();
+}
+
+class _InlineAttachmentState extends State<_InlineAttachment> {
+  // Anahtar metin olduğundan metin değişirse durum da yenilenir.
+  late final Uint8List? _photo = _decode();
+
+  Uint8List? _decode() {
+    try {
+      final data =
+          jsonDecode(widget.text.substring(attachmentPrefix.length))
+              as Map<String, dynamic>;
+      if (attachmentViewKind(data) != 'photo') return null;
+      final bytes = base64Decode(data['bytes'] as String);
+      return bytes.length <= 409600 ? bytes : null;
+    } catch (_) {
+      return null; // Eski veya bozuk ek dosya düğmesiyle açılır.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _photo;
+    if (photo == null) {
+      return TextButton.icon(
+        onPressed: widget.onOpen,
+        icon: const Icon(Icons.attach_file),
+        label: HighlightedText(messagePreview(widget.text)),
+      );
+    }
+    return InkWell(
+      onTap: widget.onOpen,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.memory(
+          photo,
+          height: 200,
+          fit: BoxFit.contain,
+          errorBuilder: (_, error, stack) => Text(messagePreview(widget.text)),
+        ),
+      ),
     );
   }
 }

@@ -114,6 +114,8 @@ def publish(version):
         "try:\n"
         " subprocess.run(['sudo','-n','install','-o','root','-g','neural_api','-m','640',tmp,staged],check=True)\n"
         " subprocess.run(['sudo','-n','mv','-f',staged,'/var/lib/neural/releases/active.json'],check=True)\n"
+        " meta='/var/lib/neural/releases/'+payload['name']+'.json'\n"
+        " subprocess.run(['sudo','-n','install','-o','root','-g','neural_api','-m','640',tmp,meta],check=True)\n"
         "finally: os.unlink(tmp)\n")
     notification_sent = report.get('updateNotificationSent') == version
     if not notification_sent:

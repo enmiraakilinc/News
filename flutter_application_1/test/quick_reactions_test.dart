@@ -15,7 +15,6 @@ Future<String?> _openActions(WidgetTester tester) async {
         builder: (context) => TextButton(
           onPressed: () async => result = await showConversationActions(
             context,
-            preview: 'Merhaba',
             mine: false,
             reactions: true,
             actions: const [],
@@ -107,7 +106,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        'Mesaja basılı tutunca üstteki barda görünür. '
+        'Mesaj menüsünde üstteki barda görünür. '
         '6/8 seçili. Dokunarak ekle veya çıkar.',
       ),
       findsOneWidget,

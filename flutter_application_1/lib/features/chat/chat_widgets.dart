@@ -16,6 +16,7 @@ import 'package:file_picker/file_picker.dart';
 import '../media/message_content.dart';
 import 'reaction_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import '../media/camera_capture_screen.dart';
 import '../media/video_parts.dart';
@@ -42,7 +43,11 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onReply;
   final VoidCallback? onQuoteTap;
   final bool highlighted;
+  /// Herkesten siler; yalnizca kendi mesajinda gosterilir.
   final VoidCallback? onDelete;
+
+  /// Mesaji yalnizca bu hesapta gizler.
+  final VoidCallback? onDeleteForMe;
   final VoidCallback? onEdit;
   final VoidCallback? onReport;
   final void Function(String)? onReact;
@@ -70,6 +75,7 @@ class MessageBubble extends StatelessWidget {
     this.highlighted = false,
     this.info,
     this.onDelete,
+    this.onDeleteForMe,
     this.onEdit,
     this.onReport,
     this.onReact,
@@ -106,28 +112,154 @@ class MessageBubble extends StatelessWidget {
     final canChangeDownload =
         canExtend &&
         (text.contains('"kind":"photo"') || text.contains('"kind":"video"'));
-    final canSelect = canCopy && starMessageId != null && selection != null;
+    final canSelect = !scheduled && starMessageId != null && selection != null;
     final selecting = selection?.ids.isNotEmpty == true;
     final selected = selection?.ids.contains(starMessageId) == true;
+    // Ek mesajlar da secilir, ama kopyalanacak yazilari yoktur.
     void toggleSelection() =>
-        selection!.toggle(starMessageId!, text, copyOrder);
-    return Dismissible(
-      key: ValueKey('swipe_$messageKey'),
-      direction: onReply == null || selecting
-          ? DismissDirection.none
-          : DismissDirection.startToEnd,
-      background: Align(
-        alignment: Alignment.centerLeft,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Icon(
-            Icons.reply,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-        ),
+        selection!.toggle(starMessageId!, canCopy ? text : '', copyOrder);
+    final hasMenu =
+        onDelete != null && mine ||
+        onDeleteForMe != null ||
+        onEdit != null ||
+        onReact != null ||
+        onPin != null ||
+        !mine && onReport != null ||
+        canStar ||
+        canCopy ||
+        canExtend ||
+        info != null;
+    Future<void> openMenu() async {
+      final action = await showConversationActions(
+        context,
+        mine: mine,
+        reactions: onReact != null,
+        actions: [
+          if (canCopy)
+            const ConversationAction('copy', 'Kopyala', Icons.copy_outlined),
+          if (canExtend)
+            const ConversationAction(
+              'expiry',
+              'Erişim süresini uzat',
+              Icons.more_time,
+            ),
+          if (canChangeDownload)
+            const ConversationAction(
+              'download-permission',
+              'İndirme iznini değiştir',
+              Icons.file_download_outlined,
+            ),
+          if (canStar)
+            ConversationAction(
+              'star',
+              starred ? 'Yıldızı kaldır' : 'Yıldızla',
+              starred ? Icons.star : Icons.star_border,
+            ),
+          if (info != null)
+            const ConversationAction('info', 'Bilgi', Icons.info_outline),
+          if (onPin != null)
+            ConversationAction(
+              'pin',
+              pinned ? 'Sabitlemeyi kaldır' : 'Sabitle',
+              pinned ? Icons.push_pin : Icons.push_pin_outlined,
+            ),
+          if (onEdit != null)
+            const ConversationAction('edit', 'Düzenle', Icons.edit_outlined),
+          if (onDeleteForMe != null)
+            const ConversationAction(
+              'delete-me',
+              'Kendimden sil',
+              Icons.visibility_off_outlined,
+            ),
+          if (!mine && onReport != null)
+            const ConversationAction(
+              'report',
+              'Şikâyet et',
+              Icons.flag_outlined,
+            ),
+          if (mine && onDelete != null)
+            const ConversationAction(
+              'delete',
+              'Herkesten sil',
+              Icons.delete_outline,
+              destructive: true,
+            ),
+        ],
+      );
+      if (!context.mounted || action == null) return;
+      if (action.startsWith('emoji:')) {
+        onReact?.call(action.substring(6));
+        return;
+      }
+      switch (action) {
+        case 'expiry':
+          await extendChatAttachment(context, text);
+        case 'download-permission':
+          await changeChatDownloadable(context, text);
+        case 'info':
+          await showMessageInfo(context, info!);
+        case 'copy':
+          await Clipboard.setData(ClipboardData(text: text));
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Mesaj kopyalandı.')),
+            );
+          }
+        case 'star':
+          stars!.toggle(starMessageId!, !starred);
+        case 'reaction-edit':
+          await showQuickReactionEditor(context);
+        case 'pin':
+          onPin?.call();
+        case 'edit':
+          onEdit?.call();
+        case 'delete-me':
+          onDeleteForMe?.call();
+        case 'delete':
+          onDelete?.call();
+        case 'report':
+          onReport?.call();
+      }
+    }
+
+    // HesapMakinesi'ndeki yonler: saga kaydirma yanitlar, sola kaydirma menuyu
+    // acar. Secim sirasinda kaydirma kapalidir.
+    final direction = selecting
+        ? DismissDirection.none
+        : onReply != null && hasMenu
+        ? DismissDirection.horizontal
+        : onReply != null
+        ? DismissDirection.startToEnd
+        : hasMenu
+        ? DismissDirection.endToStart
+        : DismissDirection.none;
+    Widget swipeIcon(Alignment alignment, IconData icon) => Align(
+      alignment: alignment,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Icon(icon, color: scheme.primary),
       ),
-      confirmDismiss: (_) async {
-        onReply?.call();
+    );
+    // Ekran okuyucuda kaydirma yerine ozel eylemler.
+    return Semantics(
+      customSemanticsActions: {
+        if (!selecting && hasMenu)
+          const CustomSemanticsAction(label: 'Mesaj seçenekleri'): () =>
+              unawaited(openMenu()),
+        if (!selecting && onReply != null)
+          const CustomSemanticsAction(label: 'Yanıtla'): onReply!,
+      },
+      child: Dismissible(
+      key: ValueKey('swipe_$messageKey'),
+      direction: direction,
+      background: swipeIcon(Alignment.centerLeft, Icons.reply),
+      secondaryBackground: swipeIcon(Alignment.centerRight, Icons.more_horiz),
+      confirmDismiss: (swiped) async {
+        if (swiped == DismissDirection.startToEnd) {
+          onReply?.call();
+        } else {
+          unawaited(openMenu());
+        }
         return false;
       },
       child: Align(
@@ -168,144 +300,16 @@ class MessageBubble extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(radius),
             onTap: selecting ? (canSelect ? toggleSelection : null) : onTap,
-            onLongPress:
-                onReply == null &&
-                    onDelete == null &&
-                    onEdit == null &&
-                    onReact == null &&
-                    onPin == null &&
-                    (mine || onReport == null) &&
-                    !canStar &&
-                    !canCopy &&
-                    !canExtend &&
-                    info == null
-                ? null
-                : () async {
-                    final action = await showConversationActions(
-                      context,
-                      preview: messagePreview(text),
-                      quoted: quoted == null ? null : messagePreview(quoted!),
-                      time: time,
-                      mine: mine,
-                      reactions: onReact != null,
-                      actions: [
-                        if (canExtend)
-                          const ConversationAction(
-                            'expiry',
-                            'Erişim süresini uzat',
-                            Icons.more_time,
-                          ),
-                        if (canChangeDownload)
-                          const ConversationAction(
-                            'download-permission',
-                            'İndirme iznini değiştir',
-                            Icons.file_download_outlined,
-                          ),
-                        if (canSelect)
-                          const ConversationAction(
-                            'select',
-                            'Toplu seç',
-                            Icons.checklist,
-                          ),
-                        if (info != null)
-                          const ConversationAction(
-                            'info',
-                            'Bilgi',
-                            Icons.info_outline,
-                          ),
-                        if (canCopy)
-                          const ConversationAction(
-                            'copy',
-                            'Kopyala',
-                            Icons.copy_outlined,
-                          ),
-                        if (canStar)
-                          ConversationAction(
-                            'star',
-                            starred ? 'Yıldızı kaldır' : 'Yıldızla',
-                            starred ? Icons.star : Icons.star_border,
-                          ),
-                        if (onPin != null)
-                          ConversationAction(
-                            'pin',
-                            pinned ? 'Sabitlemeyi kaldır' : 'Sabitle',
-                            pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                          ),
-                        if (onReact != null)
-                          const ConversationAction(
-                            'reaction',
-                            'İfade bırak',
-                            Icons.add_reaction_outlined,
-                          ),
-                        if (onEdit != null)
-                          const ConversationAction(
-                            'edit',
-                            'Düzenle',
-                            Icons.edit_outlined,
-                          ),
-                        if (onReply != null)
-                          const ConversationAction(
-                            'reply',
-                            'Yanıtla',
-                            Icons.reply,
-                          ),
-                        if (!mine && onReport != null)
-                          const ConversationAction(
-                            'report',
-                            'Şikâyet et',
-                            Icons.flag_outlined,
-                          ),
-                        if (onDelete != null)
-                          ConversationAction(
-                            'delete',
-                            mine ? 'Herkesten sil' : 'Kendin için sil',
-                            Icons.delete_outline,
-                            destructive: true,
-                          ),
-                      ],
-                    );
-                    if (!context.mounted || action == null) return;
-                    if (action.startsWith('emoji:')) {
-                      onReact?.call(action.substring(6));
-                      return;
-                    }
-                    switch (action) {
-                      case 'expiry':
-                        await extendChatAttachment(context, text);
-                      case 'download-permission':
-                        await changeChatDownloadable(context, text);
-                      case 'select':
-                        toggleSelection();
-                      case 'info':
-                        await showMessageInfo(context, info!);
-                      case 'copy':
-                        await Clipboard.setData(ClipboardData(text: text));
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Mesaj kopyalandı.')),
-                          );
-                        }
-                      case 'star':
-                        stars!.toggle(starMessageId!, !starred);
-                      case 'reaction-edit':
-                        await showQuickReactionEditor(context);
-                      case 'reaction':
-                        final emoji = await chooseReaction(context);
-                        if (emoji != null && context.mounted) {
-                          onReact?.call(emoji);
-                        }
-                      case 'pin':
-                        onPin?.call();
-                      case 'edit':
-                        onEdit?.call();
-                      case 'reply':
-                        onReply?.call();
-                      case 'delete':
-                        onDelete?.call();
-                      case 'report':
-                        onReport?.call();
-                    }
-                  },
+            // Basili tutmak mesaji secer. Secilemeyen mesajda (kilitli, arama
+            // sonucu) menu acilir.
+            onLongPress: canSelect
+                ? toggleSelection
+                : !selecting && hasMenu
+                ? openMenu
+                : null,
+            child: IgnorePointer(
+            // Secim sirasinda dokunus ek/alinti yerine secime gitsin.
+            ignoring: selecting,
             child: MediaQuery(
               data: fontScale == null
                   ? MediaQuery.of(context)
@@ -416,9 +420,11 @@ class MessageBubble extends StatelessWidget {
               ),
             ),
             ),
+            ),
           ),
         ),
       ),
+    ),
     );
   }
 

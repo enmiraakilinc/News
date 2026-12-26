@@ -47,6 +47,10 @@ test('descending cursor uses document path to break equal timestamp ties',()=>{
  const q=compileQuery({path:'couples/a/letters',orders:[{field:['createdAt'],descending:true}],startAfter:[{timestampValue:'2026-10-24T14:00:00Z'},value('couples/a/letters/z')],limit:50},'alice');
  assert.match(q.text,/< /);assert.match(q.text,/neural\.path_sort\(path\) DESC/);assert.ok(q.values.includes(50));
 });
+test('message order uses the indexed sentAt expression',()=>{
+ const q=compileQuery({path:'chats/a/messages',orders:[{field:['sentAt'],descending:true}],limit:50},'alice');
+ assert.match(q.text,/ORDER BY neural\.sent_sort\(document\) DESC,neural\.path_sort\(path\) DESC/);
+});
 test('count honours query limits',()=>{
  const q=compileQuery({path:'couples/a/letters',limit:50},'alice',{count:true});
  assert.match(q.text,/SELECT count\(\*\)::int/);assert.match(q.text,/LIMIT/);

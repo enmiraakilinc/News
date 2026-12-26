@@ -6,8 +6,12 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/data/oracle_media_batch.dart';
 import '../pair/couple_service.dart';
+import 'course_expiry.dart';
+import 'course_offline.dart';
 import '../../core/utils/open_stream.dart';
 import '../../core/utils/search_text.dart';
 import '../media/audio_file_types.dart';
@@ -70,7 +74,14 @@ class LessonNote {
 
   /// Ortak dosyanin saklama suresi (gun): 7, 30 veya 0 (suresiz).
   final int keepDays;
+
+  /// Ortak notu ekleyen ve sunucuya eklenme anı. Yalnızca bellekte tutulur,
+  /// şifreli kayda yazılmaz.
+  final String? owner;
+  final DateTime? added;
   const LessonNote({
+    this.owner,
+    this.added,
     this.keepDays = 7,
     required this.id,
     required this.kind,
@@ -96,7 +107,13 @@ class LessonNote {
     'pinned': pinned,
     if (keepDays != 7) 'keepDays': keepDays,
   };
-  factory LessonNote.fromJson(Map<String, dynamic> d) => LessonNote(
+  factory LessonNote.fromJson(
+    Map<String, dynamic> d, {
+    String? owner,
+    DateTime? added,
+  }) => LessonNote(
+    owner: owner,
+    added: added,
     id: d['id'] as String,
     kind: d['kind'] as String,
     text: d['text'] as String,
@@ -127,6 +144,15 @@ abstract class CourseRepository {
       Future.error(UnsupportedError('Klasör rengi değiştirilemiyor.'));
   Future<void> editText(String course, String note, String text) =>
       Future.error(UnsupportedError('Not düzenlenemiyor.'));
+
+  // "Yeni" işareti yalnızca ortak derslerde anlamlıdır.
+  Future<DateTime?> seenMark(String course) async => null;
+  Future<void> markSeen(String course, DateTime latest) async {}
+  bool isNew(LessonNote note, DateTime? mark) => false;
+
+  /// Klasörde veya konu klasörlerinde görülmemiş not var mı?
+  Future<bool> hasUnseen(String course) async => false;
+
   Future<List<CourseSearchHit>> search(
     String query, {
     LessonFolder? root,
@@ -577,60 +603,308 @@ class SharedCourseRepository extends CourseRepository {
       .collection('courses');
   String _seal(String text) => CoupleService.encodePrivateText(text, secret);
   String _open(String text) => CoupleService.decodePrivateText(text, secret);
-  @override
-  Stream<List<LessonFolder>> folders({String? parent}) => openStreamAfter(
-    CoupleService.ensureReady,
-    () => _courses.orderBy('createdAt').snapshots().map((s) {
-      final folders = <LessonFolder>[];
-      for (final document in s.docs) {
-        final data = document.data();
-        if (data['parent'] != parent || data['titleCipher'] is! String) {
-          continue;
-        }
-        try {
-          folders.add(
-            LessonFolder(
-              document.id,
-              _open(data['titleCipher'] as String),
-              pinned: data['pinned'] == true,
-              color: data['color'] as String?,
-            ),
-          );
-        } catch (_) {}
-      }
-      return folders;
-    }),
-    message: 'Dersler yüklenemedi.',
-  );
+  LessonFolder? _folder(String id, Map data) {
+    try {
+      return LessonFolder(
+        id,
+        _open(data['titleCipher'] as String),
+        pinned: data['pinned'] == true,
+        color: data['color'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  LessonNote? _note(Map data) {
+    try {
+      final keep = data['keepDays'];
+      final added = data['added'] ?? data['createdAt'];
+      return LessonNote.fromJson(
+        {
+          ...jsonDecode(_open(data['cipher'] as String))
+              as Map<String, dynamic>,
+          // Sunucunun baktigi alan esas alinir.
+          if (keep is int) 'keepDays': keep,
+        },
+        owner: data['owner'] as String?,
+        added: added is Timestamp
+            ? added.toDate()
+            : added is int
+            ? DateTime.fromMillisecondsSinceEpoch(added)
+            : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<CourseOffline?> get offline => CourseOffline.open(coupleId);
+
+  Future<List<LessonFolder>?> _savedFolders(String? parent) async {
+    final store = await offline;
+    if (store == null) return null;
+    final folders = [
+      for (final index in await store.all())
+        if (index['parent'] == parent) ?_folder(index['id'] as String, index),
+    ];
+    return folders.isEmpty ? null : folders;
+  }
+
+  Future<List<LessonNote>?> _savedNotes(String course) async {
+    final store = await offline;
+    if (store == null) return null;
+    await store.purgeExpired();
+    final index = await store.read(course);
+    if (index == null) return null;
+    return [for (final row in index['rows'] as List) ?_note(row as Map)];
+  }
 
   @override
-  Stream<List<LessonNote>> notes(String course) => openStreamAfter(
-    CoupleService.ensureReady,
-    () => _courses
-        .doc(course)
+  Stream<List<LessonFolder>> folders({String? parent}) {
+    List<LessonFolder>? saved;
+    return openStreamAfter(
+      CoupleService.ensureReady,
+      () => _courses.orderBy('createdAt').snapshots().map((s) {
+        // İnternet yokken boş önbellek, indirilen kopyayı silmiş gibi görünmesin.
+        if (s.docs.isEmpty && s.metadata.isFromCache && saved != null) {
+          return saved!;
+        }
+        if (!s.metadata.isFromCache) {
+          _dropSaved({for (final document in s.docs) document.id}).catchError((
+            Object error,
+          ) {
+            debugPrint('Offline course cleanup failed: $error');
+          });
+        }
+        return [
+          for (final document in s.docs)
+            if (document.data()['parent'] == parent &&
+                document.data()['titleCipher'] is String)
+              ?_folder(document.id, document.data()),
+        ];
+      }),
+      cached: () async => saved = await _savedFolders(parent),
+      message: 'Dersler yüklenemedi.',
+    );
+  }
+
+  @override
+  Stream<List<LessonNote>> notes(String course) {
+    List<LessonNote>? saved;
+    return openStreamAfter(
+      CoupleService.ensureReady,
+      () => _courses
+          .doc(course)
+          .collection('entries')
+          .orderBy('createdAt')
+          .snapshots()
+          .map((s) {
+            if (s.docs.isEmpty && s.metadata.isFromCache && saved != null) {
+              return saved!;
+            }
+            if (!s.metadata.isFromCache) {
+              _refreshSaved(course, s.docs).catchError((Object error) {
+                debugPrint('Offline course refresh failed: $error');
+              });
+            }
+            return [
+              for (final document in s.docs)
+                if (document.data()['cipher'] is String)
+                  ?_note(document.data()),
+            ];
+          }),
+      cached: () async => saved = await _savedNotes(course),
+      message: 'Notlar yüklenemedi.',
+    );
+  }
+
+  /// Sunucuda artık olmayan klasörlerin kopyası cihazda kalmasın.
+  Future<void> _dropSaved(Set<String> existing) async {
+    final store = await offline;
+    if (store == null) return;
+    for (final index in await store.all()) {
+      if (!existing.contains(index['id'])) {
+        await store.remove(index['id'] as String);
+      }
+    }
+  }
+
+  Map<String, dynamic> _savedRow(String id, Map<String, dynamic> data) {
+    final note = _note(data);
+    return {
+      'id': id,
+      'cipher': data['cipher'],
+      'owner': data['owner'],
+      'added': note?.added?.millisecondsSinceEpoch,
+      if (data['keepDays'] is int) 'keepDays': data['keepDays'],
+      'expires': note == null
+          ? null
+          : courseExpiresAt(note, shared: true)?.millisecondsSinceEpoch,
+      'chunks': note?.videoChunks ?? 0,
+    };
+  }
+
+  /// İndirilmiş klasörde sunucudan gelen not değişikliklerini kopyaya yazar.
+  Future<void> _refreshSaved(
+    String course,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) async {
+    final store = await offline;
+    final index = await store?.read(course);
+    if (store == null || index == null) return;
+    index['rows'] = [
+      for (final document in docs)
+        if (document.data()['cipher'] is String)
+          _savedRow(document.id, document.data()),
+    ];
+    await store.save(index);
+  }
+
+  /// Klasörü ve konularını cihaza indirir: notlar, görseller ve belgeler.
+  /// Video ve ses indirilmez.
+  Future<void> download(String course) async {
+    await CoupleService.ensureReady();
+    final store = await offline;
+    if (store == null) throw Exception('Cihaz depolaması açılamadı.');
+    final existed = await store.read(course) != null;
+    try {
+      await _downloadFolder(store, course, <String>{});
+    } catch (_) {
+      // Yarım kalan ilk indirme "hazır" görünmesin.
+      if (!existed) await store.remove(course);
+      rethrow;
+    }
+  }
+
+  Future<void> _downloadFolder(
+    CourseOffline store,
+    String course,
+    Set<String> visited,
+  ) async {
+    if (!visited.add(course)) return;
+    const server = GetOptions(source: Source.server);
+    final ref = _courses.doc(course);
+    final folder = (await ref.get(server)).data();
+    if (folder == null) throw Exception('Ders klasörü bulunamadı.');
+    final entries = await ref
         .collection('entries')
         .orderBy('createdAt')
-        .snapshots()
-        .map((s) {
-          final notes = <LessonNote>[];
-          for (final document in s.docs) {
-            final cipher = document.data()['cipher'];
-            if (cipher is! String) continue;
-            try {
-              final keep = document.data()['keepDays'];
-              notes.add(
-                LessonNote.fromJson({
-                  ...jsonDecode(_open(cipher)) as Map<String, dynamic>,
-                  // Sunucunun baktigi alan esas alinir.
-                  if (keep is int) 'keepDays': keep,
-                }),
-              );
-            } catch (_) {}
-          }
-          return notes;
-        }),
-    message: 'Notlar yüklenemedi.',
-  );
+        .get(server);
+    final rows = <Map<String, dynamic>>[];
+    for (final document in entries.docs) {
+      final data = document.data();
+      if (data['cipher'] is! String) continue;
+      rows.add(_savedRow(document.id, data));
+      final note = _note(data);
+      if (note == null || note.kind != 'document') continue;
+      final expires = courseExpiresAt(note, shared: true);
+      if (expires != null && !expires.isAfter(DateTime.now())) continue;
+      final chunks = document.reference.collection('chunks');
+      final missing = [
+        for (var i = 0; i < note.videoChunks && i < 300; i++)
+          if (!await store.hasChunk(course, document.id, i)) i,
+      ];
+      for (var start = 0; start < missing.length; start += 16) {
+        final part = missing.skip(start).take(16).toList();
+        final batch = await readOracleMediaChunks([
+          for (final i in part) chunks.doc('$i').path,
+        ]);
+        for (var k = 0; k < part.length; k++) {
+          final chunk = batch == null
+              ? (await chunks.doc('${part[k]}').get()).data()
+              : batch[k];
+          if (chunk == null) throw Exception('Dosya eksik veya silinmiş.');
+          await store.writeChunk(
+            course,
+            document.id,
+            part[k],
+            (chunk['iv'] as Blob).bytes,
+            (chunk['bytes'] as Blob).bytes,
+          );
+        }
+      }
+    }
+    await store.save({
+      'id': course,
+      'parent': folder['parent'],
+      'titleCipher': folder['titleCipher'],
+      'pinned': folder['pinned'] == true,
+      'color': folder['color'],
+      'rows': rows,
+    });
+    final children = await _courses
+        .where('parent', isEqualTo: course)
+        .get(server);
+    for (final child in children.docs) {
+      await _downloadFolder(store, child.id, visited);
+    }
+  }
+
+  String _seenKey(String course) => 'course_seen_$course';
+
+  @override
+  Future<DateTime?> seenMark(String course) async {
+    final prefs = await SharedPreferences.getInstance();
+    // İlk kullanımda eski notların tümü "Yeni" görünmesin.
+    final baseKey = 'course_seen_since_$coupleId';
+    var base = prefs.getInt(baseKey);
+    if (base == null) {
+      base = DateTime.now().millisecondsSinceEpoch;
+      await prefs.setInt(baseKey, base);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(
+      prefs.getInt(_seenKey(course)) ?? base,
+    );
+  }
+
+  @override
+  Future<void> markSeen(String course, DateTime latest) async {
+    final prefs = await SharedPreferences.getInstance();
+    final value = latest.millisecondsSinceEpoch;
+    if (value > (prefs.getInt(_seenKey(course)) ?? 0)) {
+      await prefs.setInt(_seenKey(course), value);
+    }
+  }
+
+  @override
+  bool isNew(LessonNote note, DateTime? mark) {
+    final me = CoupleService.uid;
+    return mark != null &&
+        me != null &&
+        note.owner != null &&
+        note.owner != me &&
+        (note.added?.millisecondsSinceEpoch ?? 0) > mark.millisecondsSinceEpoch;
+  }
+
+  @override
+  Future<bool> hasUnseen(String course) => _hasUnseen(course, <String>{});
+
+  Future<bool> _hasUnseen(String course, Set<String> visited) async {
+    if (!visited.add(course)) return false;
+    await CoupleService.ensureReady();
+    final mark = await seenMark(course);
+    // En yeni 50 kayıt yeterli; eskiler zaten görülmüş sayılır.
+    final latest = await _courses
+        .doc(course)
+        .collection('entries')
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .get();
+    final notes = [
+      for (final document in latest.docs)
+        if (document.data()['cipher'] is String) ?_note(document.data()),
+    ];
+    final fresh = notes.where((note) => isNew(note, mark)).toList();
+    // Açılmamış klasöre eklenen dosyanın da süre hatırlatıcısı kurulsun.
+    await CourseExpiry.sync(course, fresh, shared: true, complete: false);
+    if (fresh.isNotEmpty) return true;
+    final children = await _courses.where('parent', isEqualTo: course).get();
+    for (final child in children.docs) {
+      if (await _hasUnseen(child.id, visited)) return true;
+    }
+    return false;
+  }
 
   @override
   Future<void> create(String title, {String? parent}) async {

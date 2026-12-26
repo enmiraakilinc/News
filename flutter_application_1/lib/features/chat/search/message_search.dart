@@ -60,7 +60,7 @@ class MessageSearchPager {
     final visible = page.docs
         .where(
           (d) =>
-              (pair || !hiddenForUser(d.data(), CoupleService.uid!)) &&
+              !hiddenForUser(d.data(), CoupleService.uid!) &&
               searchableMessageOpen(
                 d.data(),
                 pair ? 'openDate' : 'openAt',

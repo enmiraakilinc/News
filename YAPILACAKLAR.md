@@ -16,9 +16,42 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
-### "Birlikte N. gun" baslangic tarihi cifte ortak (26 Aralik 2026) - kodda, TEST EDILMEDI
-- [ ] flutter analyze + flutter test (`test/together_memory_test.dart`), `cd server; npm test`.
-- [ ] Iki telefonda dene (degistirme, eski tarihin tasinmasi). Sunucu yayini / SQL gerekmiyor.
+### Ders notlari: tarama, "Yeni", sure hatirlatmasi, internetsiz (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Kamerayla tarama -> PDF (`course_scan.dart`), "Yeni" isareti, 1 gun once bildirim
+  (`course_expiry.dart`, varsayilan kapali), ortak ders klasorunu indirme (`course_offline.dart`).
+- `timezone` pubspec'e eklendi; manifest alicilari ve R8 kurallari eklendi.
+- [ ] flutter pub get, flutter analyze, flutter test (yeni: `test/course_study_extras_test.dart`).
+- [ ] Telefonda deneme (release APK'da zamanlanmis bildirim dahil). Sunucu yayini/SQL gerekmiyor.
+
+### Mesaj menusu ve coklu secim (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Basili tut = sec; saga kaydir = yanitla; sola kaydir = menu. "Kendimden sil" eklendi.
+- [ ] flutter analyze + flutter test, server npm test.
+- [ ] Sunucu yayini: `server/src/write_policy.mjs` (kendi mesajini kendinden gizleme). SQL yok. Onay gerekiyor.
+
+### Sunucu yavaslik taramasi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- `server/sql/028_sent_order.sql` (mesaj sirasi indeksi), `query.mjs`, `watch_delta.mjs`.
+- [ ] server npm test.
+- [ ] Onayla sunucuya uygula: once 028, sonra kod. `deploy_bridge.py` tum SQL'i (027 dahil) calistirir.
+
+### Yavaslik taramasi (26 Aralik 2026) - 2 kucuk duzeltme kodda, TEST EDILMEDI
+- Posni mektup listesi turetilmis listeleri onbellege aliyor; satir ici eski fotograf bir kez cozuluyor.
+- [ ] flutter analyze + flutter test (`test/media_polish_test.dart`, `test/media_viewer_test.dart`).
+- [ ] Rapordaki riskli bulgular (rozet akislari, ders notlari) onay bekliyor.
+
+### ACIL: hesap silme ortak alani siliyordu (26 Aralik 2026) - kodda, TEST EDILMEDI
+- `server/sql/027_purge_keeps_shared_spaces.sql`: baska uyesi olan ortak alan silinmez.
+- [ ] server npm test; `server/test/purge-shared-space.sql` deneme veritabaninda.
+- [ ] Onayla sunucuya uygula. Uygulamadaki "kisiyi sil" (severPair) ayni riski tasiyor, acik.
+
+### Sohbet ust bari: iki acilir menu (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Sira: kalp dugmesi (menuden cikti), Aramalar menusu, uc nokta menusu.
+- [ ] flutter analyze + flutter test (`test/chat_features_test.dart`, `test/conversation_style_test.dart`).
+- [ ] Telefonda birebir ve Posni sohbetinde dene. Sunucu yayini gerekmiyor.
+
+### "Birlikte N. gun" karti kaldirildi, gun sayaci ozel gun satirinda (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Baslangic tarihi secme ve togetherStart okuma/yazma kodu da silindi; kayitli veriler duruyor.
+- [ ] flutter analyze + flutter test (`test/together_memory_test.dart`).
+- [ ] Telefonda dene. Sunucu yayini / SQL gerekmiyor.
 
 ### Haber yan menusunde sabitleme (26 Aralik 2026) - kodda, TEST EDILMEDI
 - [ ] flutter analyze + flutter test (`test/news_drawer_pin_test.dart`, `test/news_screen_test.dart`).
@@ -780,3 +813,5 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: sunucu yayinlandi (025 ad/e-posta izni). 1.18.13 (2144) APK derlendi, yayinlanmadi.
 - [x] 26.12: 1.18.13 (2144) yayinlandi, b3cd4e3. Telefonda denenmedi.
 - [x] 26.12: sunucu (026) ve Worker yayinlandi; 1.19.0 (2145) test APK derlendi, yayinlanmadi, commit yok.
+- [x] 26.12: 1.19.0 (2145) yayinlandi, 4bf24c8. Telefonda denenmedi.
+- [x] 26.12: gun karti ozel gunlerin altina tasindi (APK bekliyor).

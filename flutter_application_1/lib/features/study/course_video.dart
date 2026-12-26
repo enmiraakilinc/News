@@ -190,8 +190,26 @@ class CourseVideo {
       throw Exception('Dosya kaydı geçersiz.');
     }
     final shared = repo as SharedCourseRepository;
+    // İndirilmiş belge varsa ağa çıkmadan cihazdaki şifreli parçalar açılır.
+    final saved = await (await shared.offline)?.chunks(
+      folder,
+      note.id,
+      note.videoChunks,
+    );
     final output = destination.openWrite();
     try {
+      if (saved != null) {
+        for (final (iv, bytes) in saved) {
+          final decoded = await compute(transformMediaChunk, {
+            'bytes': bytes,
+            'iv': iv,
+            'secret': shared.secret,
+            'decrypt': true,
+          });
+          output.add(decoded['bytes'] as Uint8List);
+        }
+        return destination;
+      }
       final chunks = _entry(shared, folder, note.id).collection('chunks');
       for (var start = 0; start < note.videoChunks; start += 16) {
         final end = (start + 16).clamp(0, note.videoChunks);

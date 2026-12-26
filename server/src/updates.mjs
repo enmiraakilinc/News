@@ -28,7 +28,11 @@ function fromConfig(config){
   filename:str(config,'filename')??str(asset,'filename'),downloadUrl:str(config,'url')??str(config,'downloadUrl'),
   abi:asset?.abi?.arrayValue?.values?.map(item=>item.stringValue)});
 }
-export async function listReleases(store,directory=releasesDirectory()){
+async function isFile(file){
+ try{return (await stat(file)).isFile();}catch{return false;}
+}
+// Bilinen bütün sürümler. catalog.json buradan yazılır, kısaltılmış listeden değil.
+async function allReleases(store,directory){
  const items=new Map();
  const catalog=await readJson(path.join(directory,'catalog.json'));
  if(Array.isArray(catalog))for(const item of catalog){const release=releaseOf(item);if(release)items.set(release.name,release);}
@@ -46,13 +50,19 @@ export async function listReleases(store,directory=releasesDirectory()){
  const active=releaseOf(activeFile);
  return {active:active?.name||current?.name||null,rollback:activeFile?.rollback===true,releases:[...items.values()].sort((a,b)=>b.code-a.code)};
 }
+// Panel listesi: APK'si duran en yeni 3 sürüm, eskide kalmışsa aktif olan da.
+export async function listReleases(store,directory=releasesDirectory()){
+ const all=await allReleases(store,directory);
+ const present=[];
+ for(const release of all.releases)if(await isFile(path.join(directory,release.name+'.apk')))present.push(release);
+ return {...all,releases:present.filter((release,index)=>index<3||release.name===all.active)};
+}
 export async function activateRelease(store,name,directory=releasesDirectory()){
  if(!versionName.test(name))throw new ApiError(400,'invalid-argument','Sürüm adı geçersiz.');
- const listed=await listReleases(store,directory);
+ const listed=await allReleases(store,directory);
  const chosen=listed.releases.find(item=>item.name===name);
  if(!chosen)throw new ApiError(404,'not-found','Bu sürüm bulunamadı.');
- try{const file=await stat(path.join(directory,name+'.apk'));if(!file.isFile())throw new Error('missing');}
- catch{throw new ApiError(404,'not-found','APK dosyası yok.');}
+ if(!await isFile(path.join(directory,name+'.apk')))throw new ApiError(404,'not-found','APK dosyası yok.');
  const active={...chosen,rollback:true};
  const activePath=path.join(directory,'active.json');
  const previous=await readJson(activePath);

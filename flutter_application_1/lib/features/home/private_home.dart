@@ -15,7 +15,6 @@ import '../media/image_util.dart';
 import 'hidden_image_vault_screen.dart';
 import 'note_dialog.dart';
 import 'together.dart';
-import '../../core/widgets/date_input.dart';
 import '../counter/counter_page.dart';
 import 'entry_screen.dart';
 import '../../core/theme/chat_theme.dart';
@@ -68,12 +67,6 @@ class _CounterScreenState extends State<CounterScreen> {
   String? _secret;
   Stream<List<CoupleNote>>? _notesStream;
   bool get _paired => _coupleId != null && _secret != null;
-
-  /// Üstteki sayaç kartı notları ayrıca dinler.
-  Stream<List<CoupleNote>>? _togetherStream;
-  DateTime? _togetherStart;
-  String _togetherKey = 'together_start_local';
-  StreamSubscription<Object?>? _togetherStartSub;
   List<String> _pins = [];
 
   late bool _notifActive;
@@ -124,7 +117,6 @@ class _CounterScreenState extends State<CounterScreen> {
   void dispose() {
     _reqSub?.cancel();
     _approvedSub?.cancel();
-    _togetherStartSub?.cancel();
     // Bu ekranda doğrudan listelenen bölümler (gizli resimler, notlar)
     // görülmüş sayılır — rozetleri bir sonraki girişte temiz olsun.
     BadgeService.markSeenWith(_sayimlar, const [kNotifHidden, kNotifNotes]);
@@ -185,24 +177,16 @@ class _CounterScreenState extends State<CounterScreen> {
     final String dTmpl = (prefs.getString('notif_template_disguised') ?? '')
         .trim();
 
-    final togetherKey =
-        'together_start_${prefs.getString('my_uid') ?? 'local'}';
-
     final cid = await CoupleService.coupleId();
     final sec = await CoupleService.secret();
     if (!mounted) return;
 
     setState(() {
-      _togetherKey = togetherKey;
-      _togetherStart = DateTime.tryParse(prefs.getString(togetherKey) ?? '');
       _pins = prefs.getStringList(kHomePinsKey) ?? [];
       _notes = notes;
       _hiddenImages = localHiddenImages;
       if (_coupleId != cid || _secret != sec) {
         _notesStream = cid == null || sec == null
-            ? null
-            : CoupleService.notesStream(cid, sec);
-        _togetherStream = cid == null || sec == null
             ? null
             : CoupleService.notesStream(cid, sec);
       }
@@ -226,37 +210,7 @@ class _CounterScreenState extends State<CounterScreen> {
         }),
       );
       _startDownloadWatchers();
-      _watchTogetherStart(cid);
     }
-  }
-
-  /// Ortak başlangıç tarihini dinler; eşin değiştirdiği tarih buraya da yansır.
-  /// Telefondaki kopya, internetsiz açılışta gösterilmek üzere güncel tutulur.
-  void _watchTogetherStart(String coupleId) {
-    _togetherStartSub?.cancel();
-    _togetherStartSub = CoupleService.togetherStartStream(coupleId).listen(
-      (shared) async {
-        final prefs = await SharedPreferences.getInstance();
-        if (!mounted) return;
-        final (:start, :upload) = resolveTogetherStart(
-          shared,
-          prefs.getString(_togetherKey),
-        );
-        setState(() => _togetherStart = start);
-        try {
-          if (upload != null) {
-            await CoupleService.shareTogetherStartIfEmpty(upload);
-          } else if (start != null) {
-            await prefs.setString(_togetherKey, formatIsoDate(start));
-          }
-        } catch (error) {
-          debugPrint('Together start sync will retry: $error');
-        }
-      },
-      onError: (Object error) {
-        debugPrint('Together start could not be read: $error');
-      },
-    );
   }
 
   Future<void> _prepareSecretLogin() async {
@@ -421,48 +375,6 @@ class _CounterScreenState extends State<CounterScreen> {
     textAlign: TextAlign.center,
     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
   );
-
-  Future<void> _pickTogetherStart() async {
-    final now = DateTime.now();
-    final date = await pickDate(
-      context: context,
-      initialDate: _togetherStart ?? now,
-      firstDate: DateTime(1900),
-      lastDate: now,
-    );
-    if (date == null || !mounted) return;
-    setState(() => _togetherStart = date);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_togetherKey, formatIsoDate(date));
-    if (_paired) {
-      await _trySharedNote(() => CoupleService.setTogetherStart(date));
-    }
-  }
-
-  Widget _togetherSection() {
-    Widget card(List<CoupleNote> shared) => TogetherCard(
-      start: _togetherStart,
-      days: [
-        for (final n in shared)
-          if (n.date != null)
-            (title: n.text, emoji: n.emoji, date: n.date!),
-        for (final n in _ozelGunler)
-          (
-            title: n['text'].toString(),
-            emoji: n['emoji'].toString(),
-            date: n['date'] as String,
-          ),
-      ],
-      disguised: _disguised,
-      disguisedTemplate: _notifTemplateDisguised,
-      onPick: _pickTogetherStart,
-    );
-    if (!_paired) return card(const []);
-    return StreamBuilder<List<CoupleNote>>(
-      stream: _togetherStream,
-      builder: (context, snap) => card(snap.data ?? const []),
-    );
-  }
 
   Future<void> _togglePin(String id) async {
     final next = togglePin(_pins, id);
@@ -665,18 +577,7 @@ class _CounterScreenState extends State<CounterScreen> {
     required VoidCallback onDelete,
   }) {
     final DateTime d = DateTime.parse(dateIso);
-    final DateTime bugun = DateTime.now();
-    final int gun = DateTime(
-      bugun.year,
-      bugun.month,
-      bugun.day,
-    ).difference(DateTime(d.year, d.month, d.day)).inDays;
-
-    final String sayac = gun == 0
-        ? "Bugün! 🎉"
-        : gun > 0
-        ? "$gun gündür"
-        : "${-gun} gün kaldı";
+    final String sayac = dayCountText(d, DateTime.now());
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1239,8 +1140,6 @@ class _CounterScreenState extends State<CounterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _togetherSection(),
-              const SizedBox(height: 12),
               // Uzun basınca öğe üste sabitlenir veya sabitlemesi kalkar.
               _ozellikMenusu(),
               const SizedBox(height: 20),

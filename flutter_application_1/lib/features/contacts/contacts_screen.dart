@@ -15,7 +15,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_widgets.dart';
-import '../chat/heart_button.dart';
 import '../chat/message_info.dart';
 import '../chat/chat_unread.dart';
 import '../chat/pinned_messages.dart';
@@ -999,13 +998,12 @@ class _ConversationScreenState extends State<ConversationScreen>
         .whenComplete(() => _pendingReads.remove(message.id));
   }
 
-  Future<void> _delete(ChatMessage message) async {
-    final forMe = !message.mine;
+  Future<void> _delete(ChatMessage message, {required bool forMe}) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          forMe ? 'Kendin için silinsin mi?' : 'Herkesten silinsin mi?',
+          forMe ? 'Kendinden silinsin mi?' : 'Herkesten silinsin mi?',
         ),
         content: Text(
           forMe
@@ -1019,7 +1017,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(forMe ? 'Kendin için sil' : 'Herkesten sil'),
+            child: Text(forMe ? 'Kendimden sil' : 'Herkesten sil'),
           ),
         ],
       ),
@@ -1105,18 +1103,25 @@ class _ConversationScreenState extends State<ConversationScreen>
         : AppBar(
       titleSpacing: 0,
       actions: [
-        if (!widget.conversation.group)
-          HeartButton(sourceKey: 'chat/${widget.conversation.id}'),
-        IconButton(
-          tooltip: 'Mesajlarda ara',
-          icon: const Icon(Icons.search),
-          onPressed: _search.open,
-        ),
+        if (widget.conversation.group)
+          IconButton(
+            tooltip: 'Mesajlarda ara',
+            icon: const Icon(Icons.search),
+            onPressed: _search.open,
+          ),
         AboveMenuButton<String>(
           tooltip: 'Sohbet seçenekleri',
-          onSelected: (value) =>
-              value == 'block' ? _blockConversation() : _reportConversation(),
+          onSelected: (value) => switch (value) {
+            'search' => _search.open(),
+            'block' => _blockConversation(),
+            _ => _reportConversation(),
+          },
           itemBuilder: (_) => [
+            if (!widget.conversation.group)
+              const PopupMenuItem(
+                value: 'search',
+                child: Text('Mesajlarda ara'),
+              ),
             const PopupMenuItem(value: 'report', child: Text('Şikâyet et')),
             if (!widget.conversation.group)
               const PopupMenuItem(value: 'block', child: Text('Engelle')),
@@ -1393,7 +1398,13 @@ class _ConversationScreenState extends State<ConversationScreen>
                       onReply: message.unlocked
                           ? () => setState(() => _reply = message)
                           : null,
-                      onDelete: () => _delete(message),
+                      onDelete: message.mine
+                          ? () => _delete(message, forMe: false)
+                          : null,
+                      // Kilitli ya da gonderilmemis mesaj sunucuda gizlenemez.
+                      onDeleteForMe: message.unlocked && !message.pending
+                          ? () => _delete(message, forMe: true)
+                          : null,
                       pinned: _pins.contains(message.id),
                       onPin: message.unlocked && !message.pending
                           ? () => _action(

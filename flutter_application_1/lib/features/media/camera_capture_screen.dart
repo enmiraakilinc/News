@@ -12,7 +12,10 @@ import '../../core/utils/user_errors.dart';
 /// switching lenses or backgrounding cannot leave two sessions competing.
 class CameraCaptureScreen extends StatefulWidget {
   final bool video;
-  const CameraCaptureScreen({super.key, required this.video});
+
+  /// Verilirse fotoğraf çekildikçe buraya gider ve kamera açık kalır.
+  final void Function(XFile)? onShot;
+  const CameraCaptureScreen({super.key, required this.video, this.onShot});
   @override
   State<CameraCaptureScreen> createState() => _CameraCaptureScreenState();
 }
@@ -43,6 +46,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   }
 
   bool _finished = false;
+  int _shots = 0;
   int _lens = 0;
   String? _error;
   XFile? _savedVideo;
@@ -250,6 +254,17 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
             ? await controller.stopVideoRecording()
             : await controller.takePicture();
       }
+      final onShot = widget.onShot;
+      if (onShot != null && !widget.video) {
+        onShot(file);
+        if (mounted) {
+          setState(() {
+            _shots++;
+            _busy = false;
+          });
+        }
+        return;
+      }
       _finished = true;
       await _close();
       if (mounted) Navigator.pop(context, file);
@@ -381,7 +396,16 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   Widget build(BuildContext context) {
     final controller = _controller;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.video ? 'Video çek' : 'Fotoğraf çek')),
+      appBar: AppBar(
+        title: Text(widget.video ? 'Video çek' : 'Fotoğraf çek'),
+        actions: [
+          if (widget.onShot != null)
+            TextButton(
+              onPressed: _busy ? null : () => Navigator.pop(context),
+              child: Text('Bitti ($_shots)'),
+            ),
+        ],
+      ),
       body: Stack(
         fit: StackFit.expand,
         children: [

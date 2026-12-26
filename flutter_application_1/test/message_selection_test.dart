@@ -55,8 +55,8 @@ void main() {
       );
       await tester.longPress(find.text('İkinci mesaj'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Toplu seç'));
-      await tester.pumpAndSettle();
+      expect(find.text('1 mesaj seçildi'), findsOneWidget);
+      expect(find.text('Toplu seç'), findsNothing);
       await tester.tap(find.text('İlk mesaj'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Kilitli içerik'));

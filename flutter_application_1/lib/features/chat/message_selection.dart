@@ -21,7 +21,13 @@ class _MessageSelectionScopeState extends State<MessageSelectionScope> {
     }
   });
   @override
-  Widget build(BuildContext context) => MessageSelectionData(
+  Widget build(BuildContext context) => PopScope(
+    // Geri tusu once secimi kapatir.
+    canPop: _selected.isEmpty,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _selected.isNotEmpty) setState(_selected.clear);
+    },
+    child: MessageSelectionData(
     ids: _selected.keys.toSet(),
     toggle: _toggle,
     child: Stack(
@@ -49,11 +55,14 @@ class _MessageSelectionScopeState extends State<MessageSelectionScope> {
                       Expanded(
                         child: Text('${_selected.length} mesaj seçildi'),
                       ),
-                      TextButton.icon(
+                      if (_selected.values.any((e) => e.text.isNotEmpty))
+                        TextButton.icon(
                         icon: const Icon(Icons.copy),
                         label: const Text('Kopyala'),
                         onPressed: () async {
-                          final items = _selected.entries.toList()
+                          final items = _selected.entries
+                              .where((e) => e.value.text.isNotEmpty)
+                              .toList()
                             ..sort((a, b) {
                               final order = a.value.order.compareTo(
                                 b.value.order,
@@ -77,6 +86,7 @@ class _MessageSelectionScopeState extends State<MessageSelectionScope> {
             ),
           ),
       ],
+    ),
     ),
   );
 }

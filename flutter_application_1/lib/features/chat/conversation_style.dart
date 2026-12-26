@@ -1,5 +1,5 @@
 // Sohbet balonunun ölçü ve renk kuralıdır.
-import 'dart:ui';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'reaction_picker.dart';
 import '../../core/theme/chat_theme.dart';
@@ -67,63 +67,49 @@ class ConversationAction {
   });
 }
 
+/// HesapMakinesi'ndeki mesaj menüsü: ifade çubuğu mesajın üstünde, seçenekler
+/// altında; altta yer yoksa seçenekler ifade çubuğunun üstüne çıkar.
 Future<String?> showConversationActions(
   BuildContext context, {
-  required String preview,
   required bool mine,
   required List<ConversationAction> actions,
-  String? quoted,
-  String? time,
   bool reactions = false,
-}) => showDialog<String>(
-  context: context,
-  requestFocus: false,
-  animationStyle: AnimationStyle(
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 140),
-    reverseDuration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 100),
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
-  ),
-  barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: .24),
-  builder: (context) => BackdropFilter(
-    filter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-    child: Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 340),
-        child: SingleChildScrollView(
-          child: _ConversationActions(
-            preview: preview,
-            mine: mine,
-            actions: actions,
-            reactions: reactions,
-            quoted: quoted,
-            time: time,
-          ),
-        ),
-      ),
+}) {
+  final box = context.findRenderObject();
+  final anchor = box is RenderBox && box.hasSize
+      ? box.localToGlobal(Offset.zero) & box.size
+      : null;
+  return showDialog<String>(
+    context: context,
+    requestFocus: false,
+    useSafeArea: false,
+    animationStyle: AnimationStyle(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+      reverseDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 100),
     ),
-  ),
-);
+    barrierColor: Colors.transparent,
+    builder: (context) => _ConversationActions(
+      anchor: anchor,
+      mine: mine,
+      actions: actions,
+      reactions: reactions,
+    ),
+  );
+}
 
 class _ConversationActions extends StatefulWidget {
-  final String preview;
-  final String? quoted, time;
+  final Rect? anchor;
   final bool mine, reactions;
   final List<ConversationAction> actions;
   const _ConversationActions({
-    required this.preview,
+    required this.anchor,
     required this.mine,
     required this.actions,
     required this.reactions,
-    this.quoted,
-    this.time,
   });
   @override
   State<_ConversationActions> createState() => _ConversationActionsState();
@@ -138,15 +124,15 @@ class _ConversationActionsState extends State<_ConversationActions> {
       Theme.of(context).extension<BubbleStyle>()?.received,
     );
     final scheme = colors.scheme;
-    final foreground = widget.mine ? colors.onSent : colors.onReceived;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: widget.mine
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      children: [
-        if (widget.reactions)
-          FutureBuilder<List<String>>(
+    final media = MediaQuery.of(context);
+    final row = MediaQuery.textScalerOf(context).scale(15) * 1.4 + 19;
+    final menuHeight =
+        widget.actions.fold<double>(
+          14,
+          (sum, action) => sum + row + (action.destructive ? 9 : 0),
+        );
+    final tray = widget.reactions
+        ? FutureBuilder<List<String>>(
             future: _favorites,
             builder: (context, snapshot) => Material(
               color: colors.panel,
@@ -209,110 +195,130 @@ class _ConversationActionsState extends State<_ConversationActions> {
                 ),
               ),
             ),
-          ),
-        const SizedBox(height: 10),
-        Container(
-          constraints: const BoxConstraints(maxWidth: 280),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: widget.mine ? colors.sent : colors.received,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (widget.quoted != null)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: foreground.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    widget.quoted!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: foreground.withValues(alpha: .85),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              Text(
-                widget.preview,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: foreground, fontSize: 15, height: 1.45),
-              ),
-              if (widget.time != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Text(
-                      widget.time!,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: foreground.withValues(alpha: .75),
+          )
+        : null;
+    final menu = widget.actions.isEmpty
+        ? null
+        : Material(
+            color: colors.panel,
+            elevation: 6,
+            shadowColor: scheme.shadow.withValues(alpha: .3),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: colors.line),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: IntrinsicWidth(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final action in widget.actions) ...[
+                      if (action.destructive)
+                        Divider(height: 9, color: colors.line),
+                      InkWell(
+                        onTap: () => Navigator.pop(context, action.value),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9.5,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                action.icon,
+                                size: 19,
+                                color: action.destructive
+                                    ? scheme.error
+                                    : scheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Text(
+                                  action.label,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: action.destructive
+                                        ? scheme.error
+                                        : scheme.onSurface,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    ],
+                  ],
                 ),
-            ],
+              ),
+            ),
+          );
+
+    const trayHeight = 56.0;
+    final top = media.padding.top + 4;
+    final bottom =
+        media.size.height -
+        math.max(media.padding.bottom, media.viewInsets.bottom) -
+        8;
+    final anchor =
+        widget.anchor ??
+        Rect.fromLTWH(0, media.size.height * .35, media.size.width, 48);
+    final trayTop = (anchor.top - trayHeight - 6)
+        .clamp(top, math.max(top, bottom - trayHeight))
+        .toDouble();
+    var menuTop = math.max(anchor.bottom + 6, trayTop + trayHeight + 6);
+    var menuMax = bottom - menuTop;
+    if (menuMax < menuHeight) {
+      final above = trayTop - 6 - top;
+      if (above >= menuHeight) {
+        menuMax = menuHeight;
+        menuTop = trayTop - 6 - menuHeight;
+      } else {
+        // İki yanda da yer yoksa ifade çubuğunun altında kaydırılır.
+        menuTop = math.max(
+          trayTop + trayHeight + 6,
+          bottom - menuHeight,
+        );
+        menuMax = math.max(row, bottom - menuTop);
+      }
+    }
+    final left = widget.mine ? null : 10.0;
+    final right = widget.mine ? 10.0 : null;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.pop(context),
           ),
         ),
-        const SizedBox(height: 10),
-        Material(
-          color: colors.panel,
-          elevation: 8,
-          shadowColor: scheme.shadow.withValues(alpha: .16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: colors.line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final action in widget.actions) ...[
-                  if (action.destructive)
-                    Divider(height: 9, color: colors.line),
-                  ListTile(
-                    minTileHeight: 46,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                    leading: Icon(
-                      action.icon,
-                      size: 22,
-                      color: action.destructive
-                          ? scheme.error
-                          : scheme.onSurfaceVariant,
-                    ),
-                    title: Text(
-                      action.label,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: action.destructive
-                            ? scheme.error
-                            : scheme.onSurface,
-                        fontWeight: action.destructive
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                    ),
-                    onTap: () => Navigator.pop(context, action.value),
-                  ),
-                ],
-              ],
+        if (tray != null)
+          Positioned(
+            top: trayTop,
+            left: left,
+            right: right,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: media.size.width - 20),
+              child: tray,
             ),
           ),
-        ),
+        if (menu != null)
+          Positioned(
+            top: menuTop,
+            left: left,
+            right: right,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: menuMax,
+                maxWidth: media.size.width - 20,
+              ),
+              child: menu,
+            ),
+          ),
       ],
     );
   }

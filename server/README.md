@@ -112,10 +112,6 @@ Repo kökündeki tools/server içinde:
 | Araç | Görevi |
 |---|---|
 | ssh_admin.py | Anahtar içeriğini yazdırmadan SSH üzerinden incelenmiş bakım betiği |
-| snapshot_firestore.py | Kısa ömürlü tokenla kaynağın değişmeyen anlık görüntüsünü başlatma |
-| firestore_snapshot_remote.py | Sunucuda zaman sabitlenmiş, sıkıştırılmış Firestore dışa aktarımı |
-| import_firestore.py | Seçilmiş anlık görüntüyü ve özetini içe aktarım aracına verme |
-| import_snapshot_remote.py | İzole DB'ye aktarım ve her belgenin özetiyle doğrulama |
 | create_reader_identity.py | Açıkça onaylanmış ayrı okuma hesabı; izinleri doğrular, anahtarı yazdırmaz |
 | deploy_bridge.py | Kaynakları paketleme; yalnızca onaylı ayrı okuma kimliğini kabul eder |
 | deploy_remote.py | SQL, Linux hesapları, nginx ve systemd servislerinin kurulumu |

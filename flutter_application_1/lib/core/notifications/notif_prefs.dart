@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../features/chat/chat_notification_service.dart';
+import '../../features/study/course_expiry.dart';
 import '../data/neural_endpoint.dart';
 
 const kChatNotificationsKey = 'chat_notifications_enabled';
@@ -196,6 +197,7 @@ class ContentNotificationSettings extends StatelessWidget {
                   kNotifHeart,
                 ])
         FeatureNotificationSwitch(kind: kind),
+      if (!newsOnly) const CourseExpirySwitch(),
       if (!newsOnly)
         ListTile(
           leading: const Icon(Icons.edit_notifications_outlined),

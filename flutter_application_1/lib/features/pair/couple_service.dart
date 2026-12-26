@@ -4,6 +4,8 @@ import '../../core/utils/open_stream.dart';
 import '../../core/utils/refresh_stream.dart';
 import '../../core/data/oracle_firestore_bridge.dart';
 import 'hidden_vault_cache.dart';
+import '../study/course_expiry.dart';
+import '../study/course_offline.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -219,6 +221,8 @@ class CoupleService {
     await prefs.remove(_kSecret);
     clearStreamCache();
     await HiddenVaultCache.clearAll();
+    await CourseOffline.clearAll();
+    await CourseExpiry.clear();
   }
 
   static Future<void> severPair() async {
@@ -744,6 +748,7 @@ class CoupleService {
               }
               return Letter(
                 id: d.id,
+                hidden: (data['hiddenFor'] as List?)?.contains(uid) ?? false,
                 reactions: _stringMap(data['reactions']),
                 edited: data['editedAt'] != null,
                 fromMe: data['from'] == uid,
@@ -796,6 +801,15 @@ class CoupleService {
     final ref = await _coupleRef();
     if (ref == null) return;
     await ref.collection('letters').doc(letterId).delete();
+  }
+
+  /// Mektubu yalnizca bu hesapta gizler; karsi tarafta kalir.
+  static Future<void> hideLetter(String letterId) async {
+    final ref = await _coupleRef();
+    if (ref == null) throw Exception('Bağ bulunamadı.');
+    await ref.collection('letters').doc(letterId).update({
+      'hiddenFor': FieldValue.arrayUnion([uid]),
+    });
   }
 
   static Future<void> clearLetters() async {
@@ -1481,35 +1495,6 @@ class CoupleService {
     await ref.collection('notes').doc(id).delete();
   }
 
-  // ── "Birlikte N. gün" başlangıcı (paylaşımlı) ──────────────
-  /// Çift kaydındaki başlangıç tarihi (yyyy-MM-dd); henüz yoksa null.
-  static Stream<Object?> togetherStartStream(String coupleId) => _gated(
-    null,
-    () => _db
-        .collection('couples')
-        .doc(coupleId)
-        .snapshots()
-        .map((doc) => doc.data()?['togetherStart']),
-  );
-
-  static Future<void> setTogetherStart(DateTime date) async {
-    final ref = await _coupleRef();
-    if (ref == null) throw Exception('Önce eşleşmelisin');
-    await ref.update({'togetherStart': formatIsoDate(date)});
-  }
-
-  /// Telefondaki eski tarihi ortak kayda taşır. İşlem sunucudan okur; eşin
-  /// yazdığı tarih ya da henüz gelmemiş bir kayıt ezilmez.
-  static Future<void> shareTogetherStartIfEmpty(DateTime date) async {
-    final ref = await _coupleRef();
-    if (ref == null) return;
-    await _db.runTransaction((tx) async {
-      final doc = await tx.get(ref);
-      if (!doc.exists || doc.data()?['togetherStart'] != null) return;
-      tx.update(ref, {'togetherStart': formatIsoDate(date)});
-    });
-  }
-
   // ── Fotoğraf indirme izni ──────────────────────────────────
   /// Eşin yüklediği fotoğrafı indirmek için ondan izin ister.
   /// [kind]: 'hiddenimage' | 'timeline'
@@ -1657,8 +1642,12 @@ class Letter {
 
   final String? text;
 
+  /// Bu hesap "Kendimden sil" dediyse true.
+  final bool hidden;
+
   Letter({
     required this.id,
+    this.hidden = false,
     this.reactions = const {},
     this.edited = false,
     required this.fromMe,

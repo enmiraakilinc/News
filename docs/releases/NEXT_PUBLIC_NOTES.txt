@@ -1,7 +1,6 @@
 Yenilikler:
-• Sohbette mesaj sabitleme ve bir kez açılan fotoğraf.
-• "Aklımdasın" kalbi ve günün sorusunda "sıra sende" bildirimi.
-• Birlikte kaçıncı gün sayacı, geri sayım ve gerçekleşen dilekler için anı defteri.
-• Menülerde en çok kullandığın 3 öğeyi sabitleyebilirsin.
-• Mesaj arama yenilendi; konumlar uygulama içindeki haritada açılıyor.
-• Kullanıcı adı değiştirilebiliyor; temalarda Sıfırla ve renk kodu var; özel günler ve notlar düzenlenebiliyor.
+• Mesajı sağa kaydırınca yanıtla, sola kaydırınca menü açılıyor; basılı tutup birden fazla mesaj seçebilirsin. "Kendimden sil" eklendi.
+• Ders notları: kamerayla tarayıp PDF yapma, "Yeni" işareti, süre dolmadan hatırlatma ve internetsiz kullanma.
+• Sohbet üst barı sadeleşti: kalp, aramalar ve diğer seçenekler.
+• Gün sayısı ve geri sayım artık özel günlerin kendi satırında.
+• Hız iyileştirmeleri ve hata düzeltmeleri.

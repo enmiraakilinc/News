@@ -46,13 +46,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(reacted, '🥰');
 
-      // "Ifade birak" penceresi de ayni listeyi ve klavye secenegini gosterir.
+      // Ifadeler ustte; menude ayrica "Ifade birak" yok.
       await tester.longPress(find.text('Merhaba'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('İfade bırak'));
-      await tester.pumpAndSettle();
-      expect(find.text('Klavyeden emoji seç'), findsOneWidget);
-      expect(find.text('Hızlı ifadeleri düzenle'), findsOneWidget);
+      expect(find.text('İfade bırak'), findsNothing);
     },
   );
 }

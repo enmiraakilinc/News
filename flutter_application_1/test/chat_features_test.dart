@@ -79,6 +79,20 @@ void main() {
       );
       expect(find.text('Defne'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      // Sesli ve görüntülü arama tek düğmenin menüsünde durur.
+      expect(find.text('Sesli ara'), findsNothing);
+      // Kalp menüsüz, kendi düğmesiyle Aramalar'ın solunda durur.
+      expect(
+        tester.getCenter(find.byTooltip('Aklımdasın')).dx,
+        lessThan(tester.getCenter(find.byTooltip('Aramalar')).dx),
+      );
+      await tester.tap(find.byTooltip('Aramalar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sesli ara'), findsOneWidget);
+      expect(find.text('Görüntülü ara'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 600));
+      await tester.pumpAndSettle();
+      expect(find.text('Sesli ara'), findsNothing);
       expect(find.text('Yıldızlı mesajlar'), findsNothing);
       await tester.tap(find.byType(ContactAvatar));
       await tester.pumpAndSettle();

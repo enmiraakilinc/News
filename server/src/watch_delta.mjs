@@ -6,6 +6,8 @@ export function affectsWatch(request,changed){
  const path=request.kind==='document'?request.path:request.query?.path;
  const root=/^(couples|chats)\/[^/]+$/.exec(changed);
  if(root){
+  // The chat list is readable through chat membership alone.
+  if(path==='chats'&&root[1]==='couples')return false;
   // Reads inside another chat or couple never depend on this one's membership.
   // Everything else (media, lists) may, so it still re-runs.
   const own=path&&/^(couples|chats)\/[^/]+/.exec(path);

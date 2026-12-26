@@ -13,6 +13,9 @@ import 'course_folder_color.dart';
 import 'course_search_screen.dart';
 import 'course_note_text.dart';
 import 'course_video.dart';
+import 'course_expiry.dart';
+import 'course_offline.dart';
+import 'course_scan.dart';
 import '../media/audio_file_types.dart';
 import '../media/local_audio_dialog.dart';
 import '../../core/widgets/pdf_viewer_screen.dart';
@@ -106,6 +109,85 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
       widget.repository.folders(parent: widget.parent?.id);
   late Stream<List<LessonFolder>> _stream = _folders();
   bool _busy = false;
+  final _unseen = <String, Future<bool>>{};
+  /// İndirilmiş klasörlerin cihazda kapladığı bayt.
+  Map<String, int> _saved = {};
+
+  SharedCourseRepository? get _sharedRepo {
+    final repository = widget.repository;
+    // İndirme yalnızca ana ders klasörlerinde sunulur.
+    return repository is SharedCourseRepository && widget.parent == null
+        ? repository
+        : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    final store = await _sharedRepo?.offline;
+    if (store == null) return;
+    try {
+      await store.purgeExpired();
+      final sizes = <String, int>{};
+      for (final index in await store.all()) {
+        if (index['parent'] != null) continue;
+        final id = index['id'] as String;
+        sizes[id] = await store.size(id);
+      }
+      if (mounted) setState(() => _saved = sizes);
+    } catch (error) {
+      debugPrint('Offline course list failed: $error');
+    }
+  }
+
+  Future<void> _download(LessonFolder folder) async {
+    setState(() => _busy = true);
+    try {
+      await _sharedRepo!.download(folder.id);
+      await _loadSaved();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Klasör internetsiz kullanıma hazır.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeDownload(LessonFolder folder) async {
+    setState(() => _busy = true);
+    try {
+      await (await _sharedRepo!.offline)?.remove(folder.id);
+      await _loadSaved();
+    } catch (error) {
+      if (mounted) showUserError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openFolder(LessonFolder folder) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CourseNotesScreen(
+          repository: widget.repository,
+          folder: folder,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(_unseen.clear);
+    await _loadSaved();
+  }
+
   Future<void> _rename(LessonFolder folder) async {
     final controller = TextEditingController(text: folder.title);
     final title = await showDialog<String>(
@@ -205,7 +287,20 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
       if (!widget.repository.shared) {
         await _cancelReminders(folder.id);
       }
+      final ids = <String>{folder.id};
+      try {
+        ids.addAll(
+          (await widget.repository.folders(parent: folder.id).first).map(
+            (child) => child.id,
+          ),
+        );
+      } catch (_) {}
       await widget.repository.removeCourse(folder.id);
+      CourseExpiry.cancelFolders(ids);
+      final repository = widget.repository;
+      if (repository is SharedCourseRepository) {
+        await (await repository.offline)?.remove(folder.id);
+      }
       if (mounted) setState(() => _stream = _folders());
     } catch (error) {
       if (mounted) {
@@ -324,6 +419,7 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
     ),
     body: Column(
       children: [
+        if (_busy) const LinearProgressIndicator(),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
@@ -367,18 +463,26 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
                 itemBuilder: (context, i) => _NotebookRow(
                   title: folders[i].title,
                   color: courseFolderColors[folders[i].color],
-                  onTap: _busy
+                  // Acilis efekti yok: ders dogrudan acilir.
+                  onTap: _busy ? null : () => _openFolder(folders[i]),
+                  detail: _saved[folders[i].id] == null
                       ? null
-                      // Acilis efekti yok: ders dogrudan acilir.
-                      : () => Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => CourseNotesScreen(
-                              repository: widget.repository,
-                              folder: folders[i],
-                            ),
-                          ),
-                        ),
+                      : 'İnternetsiz hazır · '
+                            '${courseSizeLabel(_saved[folders[i].id]!)}',
+                  badge: FutureBuilder<bool>(
+                    future: _unseen.putIfAbsent(
+                      folders[i].id,
+                      () => widget.repository
+                          .hasUnseen(folders[i].id)
+                          .catchError((_) => false),
+                    ),
+                    builder: (context, unseen) => unseen.data == true
+                        ? const Padding(
+                            padding: EdgeInsets.only(right: 4),
+                            child: Badge(label: Text('Yeni')),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                   // Sade gorunum: islemler tek menude toplanir.
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -407,9 +511,27 @@ class _CourseFoldersScreenState extends State<CourseFoldersScreen> {
                               _pin(folder);
                             case 'remove':
                               _remove(folder);
+                            case 'download':
+                              _download(folder);
+                            case 'undownload':
+                              _removeDownload(folder);
                           }
                         },
                         itemBuilder: (_) => [
+                          if (_sharedRepo != null)
+                            PopupMenuItem(
+                              value: 'download',
+                              child: Text(
+                                _saved.containsKey(folders[i].id)
+                                    ? 'İndirmeyi güncelle'
+                                    : 'İnternetsiz kullan',
+                              ),
+                            ),
+                          if (_saved.containsKey(folders[i].id))
+                            const PopupMenuItem(
+                              value: 'undownload',
+                              child: Text('İndirmeyi kaldır'),
+                            ),
                           PopupMenuItem(
                             value: 'rename',
                             child: Text(
@@ -477,6 +599,68 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
   late final Stream<List<LessonFolder>> _topics = widget.repository.folders(
     parent: widget.folder.id,
   );
+  final _unseenTopics = <String, Future<bool>>{};
+
+  /// Ekran açılmadan önceki son görülme; bu ziyaret boyunca değişmez.
+  DateTime? _mark;
+  DateTime? _marked;
+  String _expiryKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.repository
+        .seenMark(widget.folder.id)
+        .then((mark) {
+          if (mounted) setState(() => _mark = mark);
+        })
+        .catchError((_) {});
+  }
+
+  /// Gelen notları görüldü sayar ve dosya hatırlatıcılarını günceller.
+  void _track(List<LessonNote> notes) {
+    if (_mark != null) {
+      DateTime? latest;
+      for (final note in notes) {
+        final added = note.added;
+        if (added != null && (latest == null || added.isAfter(latest))) {
+          latest = added;
+        }
+      }
+      if (latest != null && latest != _marked) {
+        _marked = latest;
+        widget.repository
+            .markSeen(widget.folder.id, latest)
+            .catchError((_) {});
+      }
+    }
+    final key = [
+      for (final note in notes)
+        if (courseFileKinds.contains(note.kind))
+          '${note.id}:${note.videoChunks}:${note.keepDays}',
+    ].join();
+    if (key == _expiryKey) return;
+    _expiryKey = key;
+    CourseExpiry.sync(
+      widget.folder.id,
+      notes,
+      shared: widget.repository.shared,
+    );
+  }
+
+  Future<void> _scan() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CourseScanScreen(
+          onSave: (file, name) =>
+              _sendFile(document: true, scanned: (file: file, name: name)),
+        ),
+      ),
+    );
+  }
 
   /// Sayfayı kenarından çevirir; dönüş 90 dereceyi geçmez, yaprak kaybolmaz.
   Widget _turn(int index, Widget page) => AnimatedBuilder(
@@ -522,36 +706,45 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
   Future<void> _sendDocument() => _sendFile(document: true);
 
   /// Ses dosyasi veya belge (PDF, Word, Excel, PowerPoint, metin) ekler.
-  Future<void> _sendFile({required bool document}) async {
-    if (_busy) return;
+  /// [scanned] verilirse dosya seçtirmeden taranan PDF eklenir.
+  Future<bool> _sendFile({
+    required bool document,
+    ({File file, String name})? scanned,
+  }) async {
+    if (_busy) return false;
     FocusScope.of(context).unfocus();
     setState(() => _busy = true);
     LessonNote? pending;
     File? pickedCopy;
     try {
-      final selected = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: document
-            ? courseDocumentTypes.keys.toList()
-            : AudioFileTypes.mimeTypes.keys.toList(),
-      );
-      if (selected == null || !mounted) return;
+      final selected = scanned != null
+          ? null
+          : await FilePicker.pickFile(
+              type: FileType.custom,
+              allowedExtensions: document
+                  ? courseDocumentTypes.keys.toList()
+                  : AudioFileTypes.mimeTypes.keys.toList(),
+            );
+      if ((selected == null && scanned == null) || !mounted) return false;
+      final selectedName = scanned?.name ?? selected!.name;
       final tooBig = document
           ? 'Belge en fazla 100 MB olabilir.'
           : 'Ses dosyası en fazla 100 MB olabilir.';
-      final documentExtension = courseDocumentExtension(selected.name);
+      final documentExtension = courseDocumentExtension(selectedName);
       if (document && documentExtension == null) {
         throw Exception(
           'Bu belge türü eklenemiyor. PDF, Word, Excel, PowerPoint veya metin dosyası seç.',
         );
       }
-      final size = await selected.length();
+      final size = scanned != null
+          ? await scanned.file.length()
+          : await selected!.length();
       if (size != null && (size < 1 || size > 100 * 1024 * 1024)) {
         throw Exception(tooBig);
       }
       var keepDays = 7;
       if (document && widget.repository.shared) {
-        if (!mounted) return;
+        if (!mounted) return false;
         final choice = await showDialog<int>(
           context: context,
           builder: (context) => SimpleDialog(
@@ -570,7 +763,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
             ],
           ),
         );
-        if (choice == null || !mounted) return;
+        if (choice == null || !mounted) return false;
         keepDays = choice;
       }
       final cache = await getTemporaryDirectory();
@@ -580,7 +773,10 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       final sink = pickedCopy.openWrite();
       var received = 0;
       try {
-        await for (final bytes in selected.readAsByteStream()) {
+        final Stream<List<int>> source = scanned != null
+            ? scanned.file.openRead()
+            : selected!.readAsByteStream();
+        await for (final bytes in source) {
           received += bytes.length;
           if (received > 100 * 1024 * 1024) {
             throw Exception(tooBig);
@@ -600,10 +796,10 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       final kind = document ? 'document' : 'audio';
       final ext = document
           ? documentExtension!
-          : AudioFileTypes.extension(selected.name);
-      final fileName = document ? _documentName(selected.name) : null;
+          : AudioFileTypes.extension(selectedName);
+      final fileName = document ? _documentName(selectedName) : null;
       final noteText = _textWithLink(
-        _text.text.trim().isEmpty ? selected.name : _text.text.trim(),
+        _text.text.trim().isEmpty ? selectedName : _text.text.trim(),
         _link.text,
       );
       pending = LessonNote(
@@ -619,7 +815,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         widget.repository,
         widget.folder.id,
         pending.id,
-        XFile(pickedCopy.path, name: selected.name),
+        XFile(pickedCopy.path, name: selectedName),
         kind: kind,
         extension: ext,
         fileName: fileName,
@@ -637,6 +833,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
           _stream = widget.repository.notes(widget.folder.id);
         });
       }
+      return true;
     } catch (error) {
       if (pending != null) {
         await CourseVideo.remove(
@@ -651,6 +848,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
       if (mounted) {
         showUserError(context, error);
       }
+      return false;
     } finally {
       if (pickedCopy != null && await pickedCopy.exists()) {
         await pickedCopy.delete();
@@ -1154,6 +1352,7 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
         await ReminderService.cancel(note.id);
       }
       await widget.repository.removeNote(widget.folder.id, note.id);
+      CourseExpiry.cancel(note.id);
       if (mounted) {
         setState(() => _stream = widget.repository.notes(widget.folder.id));
       }
@@ -1285,16 +1484,38 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                   side: BorderSide(
                     color: Theme.of(context).colorScheme.outlineVariant,
                   ),
-                  label: Text(topics[index].title),
-                  onPressed: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => CourseNotesScreen(
-                        repository: widget.repository,
-                        folder: topics[index],
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(topics[index].title),
+                      FutureBuilder<bool>(
+                        future: _unseenTopics.putIfAbsent(
+                          topics[index].id,
+                          () => widget.repository
+                              .hasUnseen(topics[index].id)
+                              .catchError((_) => false),
+                        ),
+                        builder: (context, unseen) => unseen.data == true
+                            ? const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: Badge(label: Text('Yeni')),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                    ),
+                    ],
                   ),
+                  onPressed: () async {
+                    await Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CourseNotesScreen(
+                          repository: widget.repository,
+                          folder: topics[index],
+                        ),
+                      ),
+                    );
+                    if (mounted) setState(_unseenTopics.clear);
+                  },
                 ),
               ),
             );
@@ -1345,12 +1566,17 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                   });
                 }
               }
+              _track(snapshot.data!);
               if (notes.isEmpty) {
                 return const Center(
                   child: Text('Bu defter boş. Aşağıdan ilk sayfayı ekle.'),
                 );
               }
-              return PageView.builder(
+              final fresh = [
+                for (var i = 0; i < notes.length; i++)
+                  if (widget.repository.isNew(notes[i], _mark)) i,
+              ];
+              final pageView = PageView.builder(
                 controller: _pages,
                 allowImplicitScrolling: true,
                 itemCount: notes.length,
@@ -1426,6 +1652,11 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                                             ),
                                           ],
                                         ),
+                                      ),
+                                    if (fresh.contains(index))
+                                      const Padding(
+                                        padding: EdgeInsets.only(bottom: 6),
+                                        child: Badge(label: Text('Yeni')),
                                       ),
                                     Text(
                                       note.kind == 'code'
@@ -1631,6 +1862,18 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                   return _turn(index, page);
                 },
               );
+              return Column(
+                children: [
+                  if (fresh.isNotEmpty)
+                    ActionChip(
+                      key: const Key('course-new-pages'),
+                      avatar: const Icon(Icons.fiber_new_outlined, size: 18),
+                      label: Text('Yeni: ${fresh.length} sayfa'),
+                      onPressed: () => _goToPage(fresh.first),
+                    ),
+                  Expanded(child: pageView),
+                ],
+              );
             },
           ),
         ),
@@ -1658,6 +1901,12 @@ class _CourseNotesScreenState extends State<CourseNotesScreen> {
                           child: Text('Duyuru'),
                         ),
                       ],
+                    ),
+                    IconButton(
+                      key: const Key('course-scan'),
+                      tooltip: 'Kamerayla not tara (PDF)',
+                      onPressed: _busy ? null : _scan,
+                      icon: const Icon(Icons.document_scanner_outlined),
                     ),
                     IconButton(
                       tooltip: 'Fotoğraflar ekle',
@@ -1754,12 +2003,15 @@ class _NotebookRow extends StatelessWidget {
   final String title;
   final Color? color;
   final VoidCallback? onTap;
-  final Widget trailing;
+  final Widget trailing, badge;
+  final String? detail;
   const _NotebookRow({
     required this.title,
     required this.color,
     required this.onTap,
     required this.trailing,
+    required this.badge,
+    this.detail,
   });
 
   @override
@@ -1800,17 +2052,31 @@ class _NotebookRow extends StatelessWidget {
                 Container(width: 3, color: page),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: detail == null ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      if (detail != null)
+                        Text(
+                          detail!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ink, fontSize: 12),
+                        ),
+                    ],
                   ),
                 ),
+                badge,
                 IconTheme(
                   data: IconThemeData(color: ink),
                   child: trailing,

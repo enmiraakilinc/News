@@ -335,13 +335,11 @@ APK yayınlamak Worker'ı otomatik güncellemez. Worker yayınlamak da telefonda
 | `tools/releases/publish_primary.py` | Birincil sunucuya sürüm yayınlar. Yeni kodun eskisinden küçük olmasına izin vermez. |
 | `tools/releases/primary_cutover.py` | Onaylı birincil kesme adımları. Geri alma bu betikle yapılmaz. |
 | `tools/releases/stage_vps.py` | İmzalı APK'yı yapılandırılmış yayın klasörüne kopyalar; sürümü yayınlamaz. |
-| `tools/releases/prepare_private_updates.py`, `verify_private_updates.py`, `defer_primary_cutover.py` | Özel güncelleme hazırlığı, doğrulaması ve kesmeyi erteleme. |
+| `tools/releases/prepare_private_updates.py`, `verify_private_updates.py` | Özel güncelleme hazırlığı ve doğrulaması. |
 | `tools/repository/decrypt_backup.py` | Yerel yedeği çözmek için kullanılan betik. Anahtar belgeye yazılmaz. |
 | `tools/server/ssh_admin.py` | `.env` içindeki SSH hedefi ve anahtarla sunucuda betik çalıştırır. |
 | `tools/server/deploy_bridge.py`, `deploy_remote.py` | Sunucu dosyalarını ve nginx örneğini kurar. |
-| `tools/server/deploy_media_expiry.py`, `deploy_media_performance.py` | Medya süresi ve medya hızı değişikliklerini sunucuya geçirir. |
-| `tools/server/import_firestore.py`, `snapshot_firestore.py`, `import_snapshot_remote.py`, `firestore_snapshot_remote.py` | Firestore kopyasını alma ve sunucuya taşıma. |
-| `tools/server/create_reader_identity.py`, `setup_push_transport.py`, `freeze_legacy_writes.py` | Okuyucu kimliği, bildirim taşıması ve eski yazmaları durdurma. |
+| `tools/server/create_reader_identity.py`, `setup_push_transport.py` | Okuyucu kimliği ve bildirim taşıması. |
 | `tools/server/check_server.py`, `test_primary_writes.py`, `test_compiled_queries.py` | Sunucu sağlık, birincil yazma ve derlenmiş sorgu kontrolleri. |
 | `tools/server/verify_live_bridge.py`, `verify_live_primary.py`, `verify_server_extensions.py`, `verify_media_expiry.py`, `verify_media_performance.py`, `verify_vps_updates.py`, `verify_legacy_updates.py` | Canlı sunucuyu tek kullanımlık hesaplarla doğrular. |
 | `tools/telegram-cloud-bot/setup.py`, `activate_existing.py`, `pc_agent.py`, `codex_bridge.py` | Bot kurulumu, mevcut bota bağlanma, PC ajanı ve köprü. |

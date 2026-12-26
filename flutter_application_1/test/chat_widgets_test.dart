@@ -255,13 +255,14 @@ void main() {
             text: 'Karşı tarafın mesajı',
             time: '12:00',
             onDelete: () {},
+            onDeleteForMe: () {},
           ),
         ),
       ),
     );
     await tester.longPress(find.text('Karşı tarafın mesajı'));
     await tester.pumpAndSettle();
-    expect(find.text('Kendin için sil'), findsOneWidget);
+    expect(find.text('Kendimden sil'), findsOneWidget);
     expect(find.text('Herkesten sil'), findsNothing);
   });
   testWidgets('Message bubble keeps a stable dismiss key after rebuild', (
@@ -546,8 +547,11 @@ void main() {
     );
   });
 
-  testWidgets('Long press exposes reply and delete actions', (tester) async {
+  testWidgets('Left swipe opens the menu with both delete actions', (
+    tester,
+  ) async {
     var replied = false;
+    var hidden = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -557,16 +561,19 @@ void main() {
             time: '12:00',
             onReply: () => replied = true,
             onDelete: () {},
+            onDeleteForMe: () => hidden = true,
           ),
         ),
       ),
     );
-    await tester.longPress(find.text('Mektup'));
+    await tester.drag(find.text('Mektup'), const Offset(-600, 0));
     await tester.pumpAndSettle();
     expect(find.text('Herkesten sil'), findsOneWidget);
-    await tester.tap(find.text('Yanıtla'));
+    expect(find.text('Yanıtla'), findsNothing);
+    await tester.tap(find.text('Kendimden sil'));
     await tester.pumpAndSettle();
-    expect(replied, isTrue);
+    expect(hidden, isTrue);
+    expect(replied, isFalse);
   });
 
   test(
