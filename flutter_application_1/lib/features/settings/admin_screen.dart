@@ -11,6 +11,7 @@ import '../account/admin_only.dart';
 import '../account/ban_gate.dart' show banDurationLabel;
 import '../chat/report_flow.dart' show reportReasons;
 import '../wakeup/wakeup_service.dart';
+import 'grant_page.dart';
 
 const staffPermLabels = {
   'viewReports': 'Mesaj bildirimlerini görmek',
@@ -34,12 +35,19 @@ Set<String> togglePerm(Set<String> current, String perm, bool on) {
   final next = {...current};
   if (on) {
     next.add(perm);
+    if (perm.endsWith('.manage')) {
+      next.add(perm.replaceFirst('.manage', '.view'));
+    }
     if (perm == 'banUsers') next.add('viewReports');
     if (perm == 'viewGroupMembers' || perm == 'timeoutGroup') {
       next.add('viewGroups');
     }
   } else {
     next.remove(perm);
+    if (perm == 'webPanel') next.removeWhere((p) => p.startsWith('panel.'));
+    if (perm.endsWith('.view')) {
+      next.remove(perm.replaceFirst('.view', '.manage'));
+    }
     if (perm == 'viewReports') next.remove('banUsers');
     if (perm == 'viewGroups') {
       next.removeAll(['viewGroupMembers', 'timeoutGroup']);
@@ -329,39 +337,35 @@ Future<List<String>?> _askPerms(
   BuildContext context,
   Map<String, dynamic> user,
 ) {
-  var chosen = {...?(user['perms'] as List?)?.cast<String>()};
-  return showDialog<List<String>>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        scrollable: true,
-        title: Text('${_name(user)} yetkileri'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final entry in staffPermLabels.entries)
-              CheckboxListTile(
-                title: Text(entry.value),
-                value: chosen.contains(entry.key),
-                onChanged: (on) => setState(() {
-                  chosen = togglePerm(chosen, entry.key, on == true);
-                }),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, chosen.toList()),
-            child: const Text('Kaydet'),
-          ),
-        ],
+  return Navigator.push<List<String>>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => GrantPage(
+        name: _name(user),
+        initial: {...?(user['perms'] as List?)?.cast<String>()},
       ),
     ),
   );
+}
+
+/// Kişinin mevcut yetkilerini okur, yetki sayfasını açar ve kaydeder.
+Future<void> grantUser(BuildContext context, String userId) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final rows = (await adminApi('users'))['rows'] as List;
+    final user = rows.cast<Map>().where((r) => r['uid'] == userId);
+    if (user.isEmpty) throw const FormatException('Bu hesap listede yok.');
+    if (!context.mounted) return;
+    final perms = await _askPerms(
+      context,
+      Map<String, dynamic>.from(user.first),
+    );
+    if (perms == null) return;
+    await adminApi('staff', {'uid': userId, 'perms': perms});
+    messenger.showSnackBar(const SnackBar(content: Text('Yetki güncellendi.')));
+  } catch (error) {
+    messenger.showSnackBar(SnackBar(content: Text(_errorText(error))));
+  }
 }
 
 /// Sebep ve süre seçtirir; sebep engellenen kişiye de gösterilir.
@@ -504,29 +508,6 @@ class GrantPermsTile extends StatefulWidget {
 class _GrantPermsTileState extends State<GrantPermsTile> {
   late final Future<StaffAccess> _access = staffProbe();
 
-  Future<void> _grant() async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final rows = (await adminApi('users'))['rows'] as List;
-      final user = rows.cast<Map>().where((r) => r['uid'] == widget.userId);
-      if (user.isEmpty) {
-        throw const FormatException('Bu hesap listede yok.');
-      }
-      if (!mounted) return;
-      final perms = await _askPerms(
-        context,
-        Map<String, dynamic>.from(user.first),
-      );
-      if (perms == null) return;
-      await adminApi('staff', {'uid': widget.userId, 'perms': perms});
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Yetki güncellendi.')),
-      );
-    } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(_errorText(error))));
-    }
-  }
-
   @override
   Widget build(BuildContext context) => FutureBuilder<StaffAccess>(
     future: _access,
@@ -535,7 +516,7 @@ class _GrantPermsTileState extends State<GrantPermsTile> {
         ? ListTile(
             leading: const Icon(Icons.verified_user_outlined),
             title: const Text('Yetkilendir'),
-            onTap: _grant,
+            onTap: () => grantUser(context, widget.userId),
           )
         : const SizedBox.shrink(),
   );

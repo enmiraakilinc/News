@@ -30,6 +30,18 @@ test('correct panel password yields a valid session that expires in two hours',a
  assert.equal(await other.valid(value),false);
 });
 
+test('a panel ticket works once and yields a session bound to the account',async()=>{
+ const {panel,clock}=auth();
+ const ticket=panel.issueTicket('veli');
+ const {value}=await panel.redeem(ticket);
+ assert.deepEqual(await panel.session(value),{uid:'veli'});
+ assert.equal(await panel.session(value.replace('veli','boss')),null);
+ await assert.rejects(panel.redeem(ticket),e=>e.status===401);
+ const late=panel.issueTicket('veli');
+ clock.now+=61_000;
+ await assert.rejects(panel.redeem(late),e=>e.status===401);
+});
+
 test('session cookie is a browser-session cookie and logout clears it',()=>{
  const cookie=sessionCookie('abc.def');
  assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/);

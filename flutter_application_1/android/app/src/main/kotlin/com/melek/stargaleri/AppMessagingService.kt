@@ -229,11 +229,13 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             )
         }
         val custom = preferences.getString("flutter.tmpl_$kind", null)?.trim()
-        val body = custom?.takeIf { it.isNotEmpty() } ?: when {
+        val text = custom?.takeIf { it.isNotEmpty() } ?: when {
             preferences.getBoolean("flutter.notif_disguised", false) -> "Yeni bir güncelleme mevcut."
             heart -> "Aklımdasın ❤️"
             else -> "Sıra sende"
         }
+        // Gönderenin seçtiği renk; yazıda kalp yoksa (gizli mod) hiçbir şey eklenmez.
+        val body = if (heart) text.replace("❤️", heartEmoji(message.data["color"])) else text
         val id = if (heart) HEART_NOTIFICATION_ID else QUESTION_NOTIFICATION_ID
         val openApp = PendingIntent.getActivity(
             this,
@@ -256,6 +258,18 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
         NotificationManagerCompat.from(this).notify(id, notification)
         // Arka plan kontrolu ayni cevap icin ikinci bildirim basmasin.
         if (!heart) preferences.edit().putLong("flutter.seen_questions", 1L).apply()
+    }
+
+    private fun heartEmoji(color: String?): String = when (color) {
+        "orange" -> "🧡"
+        "yellow" -> "💛"
+        "green" -> "💚"
+        "blue" -> "💙"
+        "purple" -> "💜"
+        "black" -> "🖤"
+        "white" -> "🤍"
+        "brown" -> "🤎"
+        else -> "❤️"
     }
 
     /**

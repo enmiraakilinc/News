@@ -16,14 +16,25 @@ class ThemeSelection extends ValueNotifier<String> {
 
 /// Ozel temanin istege bagli ayrintilari; null olan alan "Otomatik" demektir.
 class ThemeDetails {
-  final int? sent, received, background;
-  final double? radius, fontScale;
+  /// [background] gizli bolumun genel zemini; [chatBackground] yalnizca sohbet
+  /// zemini (bos ise genel zemini izler).
+  final int? sent, received, background, chatBackground;
+
+  /// [button] gonder ve ana dugmeler; [bar] ust cubuk ve yazi kutusu;
+  /// [chatBackground2] sohbet zemininin alttaki gecis rengi.
+  final int? button, bar, chatBackground2;
+  final double? radius, fontScale, bubbleOpacity;
   const ThemeDetails({
     this.sent,
     this.received,
     this.background,
+    this.chatBackground,
+    this.button,
+    this.bar,
+    this.chatBackground2,
     this.radius,
     this.fontScale,
+    this.bubbleOpacity,
   });
   static const defaultRadius = 18.0;
 
@@ -31,8 +42,13 @@ class ThemeDetails {
     if (sent != null) 'sent': sent,
     if (received != null) 'received': received,
     if (background != null) 'background': background,
+    if (chatBackground != null) 'chatBackground': chatBackground,
+    if (button != null) 'button': button,
+    if (bar != null) 'bar': bar,
+    if (chatBackground2 != null) 'chatBackground2': chatBackground2,
     if (radius != null) 'radius': radius,
     if (fontScale != null) 'fontScale': fontScale,
+    if (bubbleOpacity != null) 'bubbleOpacity': bubbleOpacity,
   };
 
   factory ThemeDetails.fromJson(Map raw) {
@@ -45,24 +61,54 @@ class ThemeDetails {
       sent: color('sent'),
       received: color('received'),
       background: color('background'),
+      chatBackground: color('chatBackground'),
+      button: color('button'),
+      bar: color('bar'),
+      chatBackground2: color('chatBackground2'),
       radius: number('radius', 0, 28),
       fontScale: number('fontScale', .85, 1.4),
+      bubbleOpacity: number('bubbleOpacity', .5, 1),
     );
   }
 }
 
 /// Mesaj balonunun temadan gelen ayarlari.
 class BubbleStyle extends ThemeExtension<BubbleStyle> {
-  final Color? received;
-  final double? radius, fontScale;
-  const BubbleStyle({this.received, this.radius, this.fontScale});
+  final Color? received, chatBackground, button, bar;
+
+  /// Sohbet zemininin yukaridan asagiya gecis renkleri.
+  final List<Color>? gradient;
+  final double? radius, fontScale, bubbleOpacity;
+  const BubbleStyle({
+    this.received,
+    this.chatBackground,
+    this.button,
+    this.bar,
+    this.gradient,
+    this.radius,
+    this.fontScale,
+    this.bubbleOpacity,
+  });
   @override
-  BubbleStyle copyWith({Color? received, double? radius, double? fontScale}) =>
-      BubbleStyle(
-        received: received ?? this.received,
-        radius: radius ?? this.radius,
-        fontScale: fontScale ?? this.fontScale,
-      );
+  BubbleStyle copyWith({
+    Color? received,
+    Color? chatBackground,
+    Color? button,
+    Color? bar,
+    List<Color>? gradient,
+    double? radius,
+    double? fontScale,
+    double? bubbleOpacity,
+  }) => BubbleStyle(
+    received: received ?? this.received,
+    chatBackground: chatBackground ?? this.chatBackground,
+    button: button ?? this.button,
+    bar: bar ?? this.bar,
+    gradient: gradient ?? this.gradient,
+    radius: radius ?? this.radius,
+    fontScale: fontScale ?? this.fontScale,
+    bubbleOpacity: bubbleOpacity ?? this.bubbleOpacity,
+  );
   @override
   BubbleStyle lerp(BubbleStyle? other, double t) =>
       t < .5 || other == null ? this : other;
@@ -321,14 +367,16 @@ class ChatThemes {
   }
 
   static ThemeData conversationTheme(String value) {
-    final scheme = theme(value).colorScheme;
+    final source = theme(value);
+    final style = source.extension<BubbleStyle>();
+    final scheme = source.colorScheme.copyWith(surface: style?.chatBackground);
     // Build text/icon defaults from this scheme too: copying a dark theme and
     // only replacing its colors leaves white controls on the light reference.
     return ThemeData(useMaterial3: true, colorScheme: scheme).copyWith(
       extensions: theme(value).extensions.values,
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: AppBarTheme(
-        backgroundColor: scheme.surface,
+        backgroundColor: style?.bar ?? scheme.surface,
         foregroundColor: scheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -338,8 +386,17 @@ class ChatThemes {
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        iconTheme: IconThemeData(color: scheme.primary),
+        // Secilen cubuk renginde vurgu rengi kaybolabilir.
+        iconTheme: IconThemeData(
+          color: style?.bar == null ? scheme.primary : scheme.onSurface,
+        ),
       ),
+      filledButtonTheme: style?.button == null
+          ? null
+          : source.filledButtonTheme,
+      floatingActionButtonTheme: style?.button == null
+          ? null
+          : source.floatingActionButtonTheme,
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
@@ -428,13 +485,61 @@ class ChatThemes {
       secondaryContainer: _behind(scheme.secondaryContainer, text),
       onSecondaryContainer: text,
     );
+    var received = readable(details.received);
+    final chatBackground = readable(details.chatBackground);
+    final top = chatBackground ?? scheme.surface;
+    // Ara duraklar da tek tek okunur hale getirilir; iki acik rengin ortasi
+    // uclardan daha koyu cikabilir.
+    final end = readable(details.chatBackground2);
+    final gradient = end == null
+        ? null
+        : [for (var i = 0; i < 5; i++) _behind(Color.lerp(top, end, i / 4)!, text)];
+    // Seffaflik, yazi her zemin duraginda 4.5 kontrasti koruyacak kadar kisilir.
+    var opacity = details.bubbleOpacity;
+    // Otomatik gelen balon rengi renkli zeminde soluk kalabilir; yeni ayarlardan
+    // biri kullaniliyorsa o da okunur hale getirilir.
+    if (received == null && (end != null || opacity != null)) {
+      received = _behind(
+        ConversationColors(scheme.copyWith(surface: top)).received,
+        text,
+      );
+    }
+    if (opacity != null) {
+      final colors = ConversationColors(
+        scheme.copyWith(surface: top),
+        received,
+      );
+      bool legible(double alpha) => (gradient ?? [top]).every(
+        (behind) => [colors.sent, colors.received].every(
+          (bubble) =>
+              ConversationColors.contrast(
+                Color.alphaBlend(bubble.withValues(alpha: alpha), behind),
+                text,
+              ) >=
+              4.5,
+        ),
+      );
+      while (opacity! < 1 && !legible(opacity)) {
+        opacity = (opacity + .05).clamp(0.0, 1.0);
+      }
+    }
+    // Dugme rengi oldugu gibi kalir; ustundeki yazi siyah veya beyaz secilir.
+    final button = details.button == null ? null : Color(details.button!);
+    final onButton = button == null ? null : onButtonColor(button);
     return ThemeData(
       useMaterial3: true,
       extensions: [
         BubbleStyle(
-          received: readable(details.received),
+          received: received,
+          chatBackground: chatBackground,
+          button: button,
+          bar: details.bar == null
+              ? null
+              : _behind(Color(details.bar!), scheme.onSurfaceVariant),
+          gradient: gradient,
           radius: details.radius,
           fontScale: details.fontScale,
+          bubbleOpacity: opacity,
         ),
       ],
       colorScheme: scheme,
@@ -447,11 +552,19 @@ class ChatThemes {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: button,
+          foregroundColor: onButton,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(roundness),
           ),
         ),
       ),
+      floatingActionButtonTheme: button == null
+          ? null
+          : FloatingActionButtonThemeData(
+              backgroundColor: button,
+              foregroundColor: onButton,
+            ),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surfaceContainer,
         foregroundColor: scheme.onSurface,
@@ -466,6 +579,13 @@ bool _isLight(String value) {
   if (saved != null) return !saved.dark;
   return ChatThemes.lightThemes.contains(value);
 }
+
+/// Secilen dugme renginin ustunde en okunakli renk (siyah veya beyaz).
+Color onButtonColor(Color button) =>
+    ConversationColors.contrast(Colors.white, button) >=
+        ConversationColors.contrast(Colors.black, button)
+    ? Colors.white
+    : Colors.black;
 
 /// [background] rengini, ustundeki [text] en az 4.5 kontrastla okunacak
 /// kadar koyulastirir (beyaz yazi) veya acar (siyah yazi); ton korunur.
@@ -527,11 +647,35 @@ class _ChatScaffoldState extends State<ChatScaffold> {
     ChatThemes.load();
   }
 
+  bool get _conversation =>
+      widget.starsSource != null || widget.conversationStyle;
+
+  /// Iki renkli zemin yalnizca sohbet ekranlarinda cizilir.
+  Widget? _background(String value, Widget? body) {
+    final colors = _conversation
+        ? ChatThemes.theme(value).extension<BubbleStyle>()?.gradient
+        : null;
+    if (colors == null || body == null) return body;
+    return SizedBox.expand(
+      child: DecoratedBox(
+        key: const Key('chat-gradient'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: colors,
+          ),
+        ),
+        child: body,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
     valueListenable: ChatThemes.selected,
     builder: (_, value, child) => Theme(
-      data: widget.starsSource != null || widget.conversationStyle
+      data: _conversation
           ? ChatThemes.conversationTheme(value)
           : ChatThemes.theme(value),
       child: _withStars(
@@ -541,26 +685,30 @@ class _ChatScaffoldState extends State<ChatScaffold> {
           appBar: widget.appBar,
           // Yazi kutusu (imlec, harf girisi) ile mesaj listesi ayri katmanlarda
           // cizilir: her harfte/imlec yanip sondukce liste yeniden boyanmaz.
-          body: widget.starsSource == null
-              ? _layer(widget.body)
-              : LayoutBuilder(
-                  builder: (context, constraints) => Column(
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: constraints.maxHeight * .35,
+          body: _background(
+            value,
+            widget.starsSource == null
+                ? _layer(widget.body)
+                : LayoutBuilder(
+                    builder: (context, constraints) => Column(
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight * .35,
+                          ),
+                          child: ChatDownloadRequests(
+                            key: ValueKey(widget.starsSource),
+                            sourceKey: widget.starsSource!,
+                          ),
                         ),
-                        child: ChatDownloadRequests(
-                          key: ValueKey(widget.starsSource),
-                          sourceKey: widget.starsSource!,
+                        Expanded(
+                          child:
+                              _layer(widget.body) ?? const SizedBox.shrink(),
                         ),
-                      ),
-                      Expanded(
-                        child: _layer(widget.body) ?? const SizedBox.shrink(),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+          ),
           bottomNavigationBar: _layer(widget.bottomNavigationBar),
         ),
       ),
@@ -764,14 +912,16 @@ class CustomThemeChoice {
   });
 }
 
-/// Özel tema penceresi: ad, renk (hex kodu veya görsel renk seçici) ve
+/// Özel tema sayfası: ad, renk (hex kodu veya görsel renk seçici) ve
 /// Karanlık / Aydınlık. Geçersiz kodda veya ad boşken Kaydet kapalı kalır.
 Future<CustomThemeChoice?> showCustomColorDialog(
   BuildContext context, {
   SavedCustomTheme? initial,
-}) => showDialog<CustomThemeChoice>(
-  context: context,
-  builder: (_) => CustomColorDialog(initial: initial),
+}) => Navigator.of(context, rootNavigator: true).push<CustomThemeChoice>(
+  MaterialPageRoute(
+    fullscreenDialog: true,
+    builder: (_) => CustomColorDialog(initial: initial),
+  ),
 );
 
 class CustomColorDialog extends StatefulWidget {
@@ -796,14 +946,23 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
   late int? _sent = _initial.sent;
   late int? _received = _initial.received;
   late int? _background = _initial.background;
+  late int? _chatBackground = _initial.chatBackground;
   late double? _radius = _initial.radius;
   late double? _fontScale = _initial.fontScale;
+  late int? _button = _initial.button;
+  late int? _bar = _initial.bar;
+  late int? _chatBackground2 = _initial.chatBackground2;
+  late double? _bubbleOpacity = _initial.bubbleOpacity;
 
   /// Renk secicisi acik olan satir.
   String? _open;
 
   /// Acik satirin kod kutusu; ayni anda tek satir acik oldugu icin tek yeter.
   final _detailText = TextEditingController();
+
+  /// Acik satirin ton/doygunluk/parlakligi. Renk kodundan her seferinde
+  /// yeniden hesaplanirsa yuvarlama yuzunden diger kaydiricilar oynar.
+  HSVColor _detailHsv = const HSVColor.fromAHSV(1, 0, 0, 0);
 
   bool get _detailInvalid =>
       _open != null &&
@@ -821,6 +980,11 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
       _sent != _initial.sent ||
       _received != _initial.received ||
       _background != _initial.background ||
+      _chatBackground != _initial.chatBackground ||
+      _button != _initial.button ||
+      _bar != _initial.bar ||
+      _chatBackground2 != _initial.chatBackground2 ||
+      _bubbleOpacity != _initial.bubbleOpacity ||
       _detailInvalid;
 
   void _reset() => setState(() {
@@ -830,6 +994,11 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
     _sent = _initial.sent;
     _received = _initial.received;
     _background = _initial.background;
+    _chatBackground = _initial.chatBackground;
+    _button = _initial.button;
+    _bar = _initial.bar;
+    _chatBackground2 = _initial.chatBackground2;
+    _bubbleOpacity = _initial.bubbleOpacity;
     _open = null;
   });
 
@@ -837,8 +1006,13 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
     sent: _sent,
     received: _received,
     background: _background,
+    chatBackground: _chatBackground,
+    button: _button,
+    bar: _bar,
+    chatBackground2: _chatBackground2,
     radius: _radius,
     fontScale: _fontScale,
+    bubbleOpacity: _bubbleOpacity,
   );
 
   Widget _preview() {
@@ -852,18 +1026,28 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
       ),
     );
     final style = theme.extension<BubbleStyle>()!;
-    final colors = ConversationColors(theme.colorScheme, style.received);
-    final radius = Radius.circular(style.radius ?? ThemeDetails.defaultRadius);
-    final tail = Radius.circular(
-      (style.radius ?? ThemeDetails.defaultRadius).clamp(0, 4).toDouble(),
+    final colors = ConversationColors(
+      theme.colorScheme.copyWith(surface: style.chatBackground),
+      style.received,
     );
+    final corner = style.radius ?? ThemeDetails.defaultRadius;
+    final radius = Radius.circular(corner);
+    final tail = Radius.circular(corner.clamp(0, 4).toDouble());
+    // Balon yuvarlaklik kadar yuksek olmazsa Flutter koseyi kirpar ve son
+    // degerler ayni gorunur.
+    final vertical = corner - 10 > 8 ? corner - 10 : 8.0;
     Widget bubble(String text, {required bool mine}) => Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: vertical + 6,
+          vertical: vertical,
+        ),
         decoration: BoxDecoration(
-          color: mine ? colors.sent : colors.received,
+          color: (mine ? colors.sent : colors.received).withValues(
+            alpha: style.bubbleOpacity ?? 1,
+          ),
           borderRadius: BorderRadius.only(
             topLeft: radius,
             topRight: radius,
@@ -887,14 +1071,95 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: colors.background,
+        gradient: style.gradient == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: style.gradient!,
+              ),
         border: Border.all(color: theme.colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Gizli bolumun genel zemini; altindaki alan sohbet zeminidir.
+          Container(
+            key: const Key('custom-theme-preview-app'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(6),
+            color: theme.colorScheme.surface,
+            child: Text(
+              'Gizli bölüm',
+              style: TextStyle(color: theme.colorScheme.onSurface),
+            ),
+          ),
+          Container(
+            key: const Key('custom-theme-preview-bar'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(6),
+            color: style.bar ?? colors.background,
+            child: Text(
+              'Üst çubuk',
+              style: TextStyle(color: theme.colorScheme.onSurface),
+            ),
+          ),
           bubble('Akşam ne yapalım?', mine: false),
           bubble('Film seçme sırası sende', mine: true),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  key: const Key('custom-theme-preview-input'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: style.bar ?? theme.colorScheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Text(
+                    'Mesajını yaz…',
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Theme(
+                data: theme,
+                child: IgnorePointer(
+                  child: ExcludeFocus(
+                    child: FilledButton(
+                      onPressed: () {},
+                      child: const Text('Düğme'),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                key: const Key('custom-theme-preview-send'),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: style.button ?? theme.colorScheme.primaryContainer,
+                ),
+                child: Icon(
+                  Icons.send_rounded,
+                  size: 18,
+                  color: style.button == null
+                      ? theme.colorScheme.onSurface
+                      : onButtonColor(style.button!),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -926,30 +1191,16 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
         onTap: () => setState(() {
           _open = _open == id ? null : id;
           _detailText.text = value == null ? '' : ChatThemes.hexOf(value);
+          _detailHsv = HSVColor.fromColor(
+            Color(value ?? _color ?? 0xff83abc5),
+          );
         }),
       ),
       if (_open == id) ...[
-        TextField(
-          key: Key('custom-theme-$id-hex'),
-          controller: _detailText,
-          maxLength: 7,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            labelText: 'Renk kodu (hex)',
-            hintText: '#FF9A76',
-            counterText: '',
-            errorText: _detailInvalid ? 'Örnek: #FF9A76 veya #F97' : null,
-          ),
-          onChanged: (text) => setState(() {
-            final parsed = ChatThemes.parseHexColor(text);
-            if (parsed != null) set(parsed);
-          }),
-        ),
-        const SizedBox(height: 8),
         HsvColorPicker(
-          value: HSVColor.fromColor(Color(value ?? _color ?? 0xff83abc5)),
+          value: _detailHsv,
           onChanged: (hsv) => setState(() {
+            _detailHsv = hsv;
             final picked = hsv.toColor().toARGB32();
             set(picked);
             _detailText.text = ChatThemes.hexOf(picked);
@@ -985,7 +1236,60 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
     super.dispose();
   }
 
+  /// Ustte duran kod kutusu: acik ayrinti satiri varsa onun, yoksa ana rengin.
+  Widget _hexField() {
+    final open = _open;
+    final color = open == null
+        ? _color
+        : ChatThemes.parseHexColor(_detailText.text);
+    final (label, set) = switch (open) {
+      'sent' => ('Gönderdiğin balon', (int v) => _sent = v),
+      'received' => ('Gelen balon', (int v) => _received = v),
+      'chat-background' => ('Sohbet arka planı', (int v) => _chatBackground = v),
+      'background' => ('Gizli bölüm arka planı', (int v) => _background = v),
+      'button' => ('Düğme rengi', (int v) => _button = v),
+      'bar' => ('Üst çubuk ve yazı kutusu', (int v) => _bar = v),
+      'chat-background2' => ('Geçiş rengi', (int v) => _chatBackground2 = v),
+      _ => ('Ana renk', (int v) {}),
+    };
+    final invalid = open == null ? color == null : _detailInvalid;
+    return TextField(
+      key: Key(
+        open == null ? 'custom-color-hex' : 'custom-theme-$open-hex',
+      ),
+      controller: open == null ? _text : _detailText,
+      maxLength: 7,
+      autocorrect: false,
+      enableSuggestions: false,
+      decoration: InputDecoration(
+        labelText: '$label · renk kodu (hex)',
+        hintText: '#FF9A76',
+        counterText: '',
+        errorText: invalid ? 'Örnek: #FF9A76 veya #F97' : null,
+        suffixIcon: Padding(
+          padding: const EdgeInsets.all(10),
+          child: CircleAvatar(
+            radius: 10,
+            backgroundColor: color == null ? Colors.transparent : Color(color),
+          ),
+        ),
+      ),
+      onChanged: (text) => setState(() {
+        final parsed = ChatThemes.parseHexColor(text);
+        if (parsed == null) return;
+        final hsv = HSVColor.fromColor(Color(parsed));
+        if (open == null) {
+          _hsv = hsv;
+        } else {
+          _detailHsv = hsv;
+          set(parsed);
+        }
+      }),
+    );
+  }
+
   void _pick(HSVColor hsv) => setState(() {
+    _open = null;
     _hsv = hsv;
     _text.text = ChatThemes.hexOf(hsv.toColor().toARGB32());
   });
@@ -998,7 +1302,7 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
     final pinned =
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom >=
-        700;
+        780;
     final form = SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1012,32 +1316,6 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
                 labelText: 'Tema adı',
                 hintText: 'Örnek: Gece turuncusu',
               ),
-            ),
-            TextField(
-              key: const Key('custom-color-hex'),
-              controller: _text,
-              maxLength: 7,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: 'Renk kodu (hex)',
-                hintText: '#FF9A76',
-                counterText: '',
-                errorText: color == null ? 'Örnek: #FF9A76 veya #F97' : null,
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: CircleAvatar(
-                    radius: 10,
-                    backgroundColor: color == null
-                        ? Colors.transparent
-                        : Color(color),
-                  ),
-                ),
-              ),
-              onChanged: (_) => setState(() {
-                final parsed = _color;
-                if (parsed != null) _hsv = HSVColor.fromColor(Color(parsed));
-              }),
             ),
             const SizedBox(height: 12),
             HsvColorPicker(value: _hsv, onChanged: _pick),
@@ -1076,12 +1354,48 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
               (v) => _received = v,
             ),
             _colorRow(
+              'chat-background',
+              'Sohbet arka planı',
+              _chatBackground,
+              (v) => _chatBackground = v,
+            ),
+            _colorRow(
+              'chat-background2',
+              'Sohbet zemini geçiş rengi (alt)',
+              _chatBackground2,
+              (v) => _chatBackground2 = v,
+            ),
+            _colorRow(
               'background',
-              'Arka plan',
+              'Gizli bölüm arka planı',
               _background,
               (v) => _background = v,
             ),
+            _colorRow(
+              'button',
+              'Gönder ve ana düğmeler',
+              _button,
+              (v) => _button = v,
+            ),
+            _colorRow(
+              'bar',
+              'Üst çubuk ve yazı kutusu',
+              _bar,
+              (v) => _bar = v,
+            ),
             const SizedBox(height: 8),
+            Text(
+              'Balon şeffaflığı: '
+              '%${((1 - (_bubbleOpacity ?? 1)) * 100).round()}',
+            ),
+            Slider(
+              key: const Key('custom-theme-opacity'),
+              max: .5,
+              divisions: 10,
+              value: 1 - (_bubbleOpacity ?? 1),
+              onChanged: (v) =>
+                  setState(() => _bubbleOpacity = v < .01 ? null : 1 - v),
+            ),
             Text(
               'Balon köşe yuvarlaklığı: '
               '${(_radius ?? ThemeDetails.defaultRadius).round()}',
@@ -1108,14 +1422,12 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
           ],
         ),
     );
-    return AlertDialog(
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
-            ),
-          ),
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.initial == null ? 'Yeni özel tema' : 'Özel temayı düzenle',
+        ),
+        actions: [
           TextButton(
             key: const Key('custom-theme-reset'),
             onPressed: _colorsChanged ? _reset : null,
@@ -1123,46 +1435,55 @@ class _CustomColorDialogState extends State<CustomColorDialog> {
           ),
         ],
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (pinned) _preview(),
-          Flexible(child: form),
-        ],
-      ),
-      actions: [
-        if (widget.initial != null)
-          TextButton(
-            key: const Key('custom-theme-delete'),
-            onPressed: () => Navigator.pop(
-              context,
-              CustomThemeChoice(
-                widget.initial!.color,
-                dark: widget.initial!.dark,
-                delete: true,
-              ),
-            ),
-            child: const Text('Sil'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Vazgeç'),
-        ),
-        FilledButton(
-          onPressed: color == null || name.isEmpty || _detailInvalid
-              ? null
-              : () => Navigator.pop(
-                  context,
-                  CustomThemeChoice(
-                    color,
-                    dark: _dark,
-                    name: name,
-                    details: _details,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            children: [
+              if (pinned) _preview(),
+              _hexField(),
+              Expanded(child: form),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                children: [
+                  if (widget.initial != null)
+                    TextButton(
+                      key: const Key('custom-theme-delete'),
+                      onPressed: () => Navigator.pop(
+                        context,
+                        CustomThemeChoice(
+                          widget.initial!.color,
+                          dark: widget.initial!.dark,
+                          delete: true,
+                        ),
+                      ),
+                      child: const Text('Sil'),
+                    ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Vazgeç'),
                   ),
-                ),
-          child: const Text('Kaydet'),
+                  FilledButton(
+                    onPressed: color == null || name.isEmpty || _detailInvalid
+                        ? null
+                        : () => Navigator.pop(
+                            context,
+                            CustomThemeChoice(
+                              color,
+                              dark: _dark,
+                              name: name,
+                              details: _details,
+                            ),
+                          ),
+                    child: const Text('Kaydet'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1208,7 +1529,14 @@ class HsvColorPicker extends StatelessWidget {
         key: const Key('custom-color-hue'),
         max: 360,
         value: value.hue,
-        onChanged: (v) => onChanged(value.withHue(v)),
+        // Gri veya siyahta ton tek basina rengi degistirmez; secim gorunsun
+        // diye doygunluk ve parlaklik da acilir.
+        onChanged: (v) => onChanged(
+          value
+              .withHue(v)
+              .withSaturation(value.saturation == 0 ? .7 : value.saturation)
+              .withValue(value.value == 0 ? .8 : value.value),
+        ),
       ),
       const Text('Doygunluk'),
       _bar([

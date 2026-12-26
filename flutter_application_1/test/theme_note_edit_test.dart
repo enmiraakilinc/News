@@ -95,6 +95,47 @@ void main() {
     expect(ChatThemes.parseHexColor(after), isNotNull);
   });
 
+  test('chat and private section backgrounds are independent', () async {
+    final key = await ChatThemes.saveCustomTheme(
+      name: 'Zemin',
+      color: 0xff12406b,
+      dark: true,
+      details: const ThemeDetails(
+        background: 0xff101020,
+        chatBackground: 0xff201010,
+      ),
+    );
+    await ChatThemes.reloadForTest();
+    final app = ChatThemes.theme(key).colorScheme.surface;
+    final chat = ChatThemes.conversationTheme(key).colorScheme.surface;
+    expect(app, const Color(0xff101020));
+    expect(chat, const Color(0xff201010));
+  });
+
+  testWidgets('saturation and hue keep their own values', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: CustomColorDialog())),
+    );
+    await tapVisible(tester, find.byKey(const Key('custom-theme-received')));
+    await type(tester, 'custom-theme-received-hex', '#808080');
+
+    Slider slider(String name) =>
+        tester.widget<Slider>(find.byKey(Key('custom-color-$name')).last);
+
+    // Gri renkte ton secmek doygunlugu acar.
+    slider('hue').onChanged!(200);
+    await tester.pump();
+    expect(slider('saturation').value, greaterThan(0));
+    expect(text(tester, 'custom-theme-received-hex'), isNot('#808080'));
+
+    // Doygunluk degisirken (sifir dahil) ton yerinde kalir.
+    for (final saturation in [.03, 0.0, .5]) {
+      slider('saturation').onChanged!(saturation);
+      await tester.pump();
+      expect(slider('hue').value, 200);
+    }
+  });
+
   testWidgets('note dialog opens filled and returns the edited entry', (
     tester,
   ) async {

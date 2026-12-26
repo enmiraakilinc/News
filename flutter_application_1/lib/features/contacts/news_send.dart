@@ -15,6 +15,15 @@ import '../pair/couple_service.dart';
 class NewsSend {
   static const seenKey = 'news_send_seen_ms';
 
+  /// Izni veren kisinin sectigi hedef; yalnizca bu telefonda, sohbet basina.
+  static String targetKey(String chatId) => 'news_send_target_$chatId';
+  static const targets = {
+    'news': 'Haberler',
+    'sudoku': 'Sudoku',
+    'puzzle': '15 Taş Bulmacası',
+    'blocks': 'Blok Bulmacası',
+  };
+
   /// Birebir sohbet kimligi; grup ve cift alani icin null.
   static String? chatIdOf(String sourceKey, {bool group = false}) =>
       !group && sourceKey.startsWith('chat/')
@@ -68,7 +77,7 @@ class NewsSend {
   /// Gizli alan acikken birebir sohbetleri dinler; izinli yeni bir sinyal
   /// gelince [onTrip] cagrilir. Arama surerken arama bitene kadar beklenir.
   /// Donen fonksiyon dinlemeyi kapatir.
-  static Future<void> Function() watch(VoidCallback onTrip) {
+  static Future<void> Function() watch(ValueChanged<String> onTrip) {
     Timer? waitForCall;
     final subscription = Stream.fromFuture(CoupleService.ensureReady())
         .asyncExpand(
@@ -83,7 +92,8 @@ class NewsSend {
           final prefs = await SharedPreferences.getInstance();
           final seen = prefs.getInt(seenKey);
           var latest = seen ?? 0;
-          var trip = false;
+          String? tripChat;
+          var tripAt = 0;
           for (final doc in snapshot.docs) {
             final data = doc.data();
             if (data['group'] == true) continue;
@@ -97,21 +107,24 @@ class NewsSend {
               allowed: allow is Map && allow[uid] == true,
               seen: seen,
               now: DateTime.now(),
-            )) {
-              trip = true;
+            ) &&
+                sentAt.millisecondsSinceEpoch > tripAt) {
+              tripChat = doc.id;
+              tripAt = sentAt.millisecondsSinceEpoch;
             }
             if (sentAt.millisecondsSinceEpoch > latest) {
               latest = sentAt.millisecondsSinceEpoch;
             }
           }
           if (latest != (seen ?? 0)) await prefs.setInt(seenKey, latest);
-          if (!trip) return;
-          if (!VoiceCalls.active) return onTrip();
+          if (tripChat == null) return;
+          final target = prefs.getString(targetKey(tripChat)) ?? 'news';
+          if (!VoiceCalls.active) return onTrip(target);
           waitForCall?.cancel();
           waitForCall = Timer.periodic(const Duration(seconds: 1), (timer) {
             if (VoiceCalls.active) return;
             timer.cancel();
-            onTrip();
+            onTrip(target);
           });
         })
         .listen((_) {}, onError: (Object _) {});
@@ -122,7 +135,60 @@ class NewsSend {
   }
 }
 
-/// Kisi ayrintilari: kendi iznim (anahtar) ve karsi taraf izin verdiyse buton.
+/// "Gonderilince acilacak yer" secimi.
+class NewsSendTargetTile extends StatefulWidget {
+  final String chatId;
+  const NewsSendTargetTile({super.key, required this.chatId});
+  @override
+  State<NewsSendTargetTile> createState() => _NewsSendTargetTileState();
+}
+
+class _NewsSendTargetTileState extends State<NewsSendTargetTile> {
+  String _target = 'news';
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      final saved = prefs.getString(NewsSend.targetKey(widget.chatId));
+      if (mounted && NewsSend.targets.containsKey(saved)) {
+        setState(() => _target = saved!);
+      }
+    });
+  }
+
+  Future<void> _pick() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Gönderilince açılacak yer'),
+        children: [
+          for (final entry in NewsSend.targets.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, entry.key),
+              child: Text(entry.value),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _target = choice);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(NewsSend.targetKey(widget.chatId), choice);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    key: const Key('news-send-target'),
+    leading: const Icon(Icons.place_outlined),
+    title: const Text('Gönderilince açılacak yer'),
+    subtitle: Text(NewsSend.targets[_target]!),
+    onTap: _pick,
+  );
+}
+
+/// Kisi ayrintilari: kendi iznim (anahtar) ve izin aciksa gidilecek yer.
+/// Gonderme dugmesi sohbetin uc nokta menusundedir.
 class NewsSendTiles extends StatelessWidget {
   final String chatId;
   final String? peer;
@@ -164,30 +230,7 @@ class NewsSendTiles extends StatelessWidget {
                     }
                   },
           ),
-          if (state?.theirs == true && peer != null)
-            ListTile(
-              key: const Key('news-send-button'),
-              leading: const Icon(Icons.newspaper),
-              title: const Text('Haberlere gönder'),
-              subtitle: const Text(
-                'Karşı tarafın uygulaması haber sayfasına döner.',
-              ),
-              onTap: () async {
-                try {
-                  await NewsSend.send(chatId, peer!);
-                  if (context.mounted) {
-                    _notice(context, 'Haberlere gönderildi.');
-                  }
-                } catch (_) {
-                  if (context.mounted) {
-                    _notice(
-                      context,
-                      'Gönderilemedi. Karşı taraf izni kapatmış olabilir.',
-                    );
-                  }
-                }
-              },
-            ),
+          if (state?.mine == true) NewsSendTargetTile(chatId: chatId),
         ],
       );
     },

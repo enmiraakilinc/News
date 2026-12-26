@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import '../news/news_screen.dart';
+import '../games/sudoku_screen.dart';
+import '../games/sliding_puzzle_screen.dart';
+import '../games/block_blast_screen.dart';
 import 'private_home.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../pair/couple_service.dart';
@@ -49,8 +52,20 @@ class _EntryScreenState extends State<EntryScreen> {
   Future<void> Function()? _stopNewsSend;
 
   void _watchNewsSend() {
-    _stopNewsSend ??= NewsSend.watch(() {
-      if (mounted && _counterOpen) _backToNews();
+    _stopNewsSend ??= NewsSend.watch((target) {
+      if (!mounted || !_counterOpen) return;
+      _backToNews();
+      // Gizli alan kapandiktan sonra secilen oyun haber sayfasinin ustune acilir.
+      final Widget? game = switch (target) {
+        'sudoku' => const SudokuScreen(),
+        'puzzle' => const SlidingPuzzleScreen(),
+        'blocks' => const BlockBlastScreen(),
+        _ => null,
+      };
+      if (game == null) return;
+      (appNavigatorKey.currentState ?? Navigator.maybeOf(context))?.push(
+        MaterialPageRoute<void>(builder: (_) => game),
+      );
     });
   }
 

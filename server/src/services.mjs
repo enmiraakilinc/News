@@ -20,6 +20,8 @@ export function loginEmailKey(value){
  if(!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(text)||text.endsWith('@accounts.neural.invalid'))return null;
  return text;
 }
+const HEARTS={red:'❤️',orange:'🧡',yellow:'💛',green:'💚',blue:'💙',purple:'💜',black:'🖤',white:'🤍',brown:'🤎'};
+
 export class Services {
  constructor(pool,{push=deliverPush,isBanned=async()=>false}={}){this.store=new ServiceStore(pool);this.push=push;this.isBanned=isBanned;this.deadTokens=new Set();}
  async account(body,auth,ip){
@@ -161,8 +163,10 @@ export class Services {
   await requirePair(this.store,sourceKey,uid,recipientUid);
   if(await this.isBanned(uid)||await this.isBanned(recipientUid)||await this.blocked(uid,recipientUid))throw new ApiError(403,'permission-denied','Bu kişiyle işlem yapılamaz.');
   if(!await this.store.reserve('heart:'+uid+':'+recipientUid,1,60000))throw new ApiError(429,'resource-exhausted','Dakikada bir kalp gönderebilirsin.');
-  const count=await this.pushQuiet(recipientUid,{type:'heart',recipientUid,eventId:randomUUID()});
-  return {message:count?'Kalp gönderildi ❤️':'Kalp iletilemedi. Karşı tarafta bu bildirim kapalı olabilir.'};
+  // Eski istemci renk yollamaz; bilinmeyen deger de kirmizi sayilir.
+  const color=Object.hasOwn(HEARTS,body.color)?body.color:'red';
+  const count=await this.pushQuiet(recipientUid,{type:'heart',recipientUid,color,eventId:randomUUID()});
+  return {message:count?'Kalp gönderildi '+HEARTS[color]:'Kalp iletilemedi. Karşı tarafta bu bildirim kapalı olabilir.'};
  }
  // commit'in bildirdiği yeni cevaplar. Cevabın kendisi buraya hiç gelmez.
  async notifyAnswers(answered,auth,now=Date.now()){

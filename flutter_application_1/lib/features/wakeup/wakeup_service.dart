@@ -119,6 +119,7 @@ class WakeupService {
     bool cancel = false,
     String note = '',
     bool heart = false,
+    String? color,
   }) async {
     await CoupleService.ensureReady();
     final url = await endpoint();
@@ -163,6 +164,7 @@ class WakeupService {
             'sourceKey': sourceKey,
             'recipientUid': recipient,
             'note': note,
+            if (color != null) 'color': color,
             if (fireAt != null) 'fireAt': fireAt.millisecondsSinceEpoch,
           }),
         )

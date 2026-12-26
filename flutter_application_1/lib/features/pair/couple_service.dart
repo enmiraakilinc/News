@@ -5,6 +5,7 @@ import '../../core/utils/refresh_stream.dart';
 import '../../core/data/oracle_firestore_bridge.dart';
 import 'hidden_vault_cache.dart';
 import '../study/course_expiry.dart';
+import '../media/photo_reminder.dart';
 import '../study/course_offline.dart';
 
 import 'dart:async';
@@ -223,6 +224,7 @@ class CoupleService {
     await HiddenVaultCache.clearAll();
     await CourseOffline.clearAll();
     await CourseExpiry.clear();
+    await PhotoReminder.clear();
   }
 
   static Future<void> severPair() async {

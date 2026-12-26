@@ -238,6 +238,15 @@ test('only the sender can extend active media repeatedly without changing its co
  await denied(run('chatMedia/a',media,{...media,expiresAt:now.add(7*86400000)}));
 });
 
+test('a member may only ask to extend the current expiry of someone else\'s media',async()=>{
+ const active={...media,ready:true},asked={...active,extendRequestedFor:now.add(172800000)};
+ await run('chatMedia/a',active,asked,{uid:'bob'});
+ await denied(run('chatMedia/a',active,asked));
+ await denied(run('chatMedia/a',active,asked,{uid:'cara'}));
+ await denied(run('chatMedia/a',active,{...active,extendRequestedFor:now.add(7*86400000)},{uid:'bob'}));
+ await denied(run('chatMedia/a',active,{...asked,expiresAt:now.add(7*86400000)},{uid:'bob'}));
+});
+
 test('old automatic cleanup cannot delete active extended media, explicit sender delete still works',async()=>{
  const active={...media,ready:true,createdAt:now.add(-3*86400000),expiresAt:now.add(7*86400000)};
  const read=async p=>p==='chatMedia/a'?active:source[p];

@@ -26,10 +26,13 @@ import '../media/chat_media.dart';
 import 'contact_details_screen.dart';
 import '../../core/utils/user_errors.dart';
 import '../account/blocked.dart';
+import '../account/admin_only.dart' show adminProbe;
+import '../settings/admin_screen.dart' show grantUser;
 import '../account/profile_screen.dart';
 import '../../core/widgets/above_menu.dart';
 import '../../core/utils/search_text.dart';
-import '../home/entry_screen.dart' show hashPin, pinMatches;
+import '../chat/secret_code.dart';
+import 'news_send.dart';
 
 class _UnreadMessagesDivider extends StatelessWidget {
   const _UnreadMessagesDivider();
@@ -95,7 +98,7 @@ class _ContactsScreenState extends State<ContactsScreen>
 
   bool get _codeTyped =>
       ChatFlags.codeHash != null &&
-      pinMatches(_query.text, ChatFlags.codeHash!);
+      secretCodeMatches(_query.text, ChatFlags.codeHash!);
 
   /// Kod yazilinca yalnizca gizliler; yoksa gizliler disindakiler, sabitler once.
   List<Conversation> _visible() {
@@ -120,23 +123,7 @@ class _ContactsScreenState extends State<ContactsScreen>
 
   Future<void> _hide(Conversation chat) async {
     if (ChatFlags.codeHash == null) {
-      final code = await _ask(
-        'Gizli kod belirle',
-        '4-8 rakam. Unutursan gizli sohbetler açılamaz.',
-        numeric: true,
-      );
-      if (code == null || !mounted) return;
-      final again = await _ask('Gizli kodu tekrar yaz', '', numeric: true);
-      if (again == null || !mounted) return;
-      if (code.length < 4 || code != again) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kod en az 4 rakam olmalı ve iki yazım aynı olmalı.'),
-          ),
-        );
-        return;
-      }
-      await ChatFlags.setCode(hashPin(code));
+      if (!await changeSecretCode(context) || !mounted) return;
     }
     await ChatFlags.toggleHidden(chat.id);
     if (!mounted) return;
@@ -222,6 +209,9 @@ class _ContactsScreenState extends State<ContactsScreen>
     ContactNames.changes.addListener(_contactsChanged);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadFlags());
+    if (widget.contactLoader == null) {
+      unawaited(adminProbe().then((admin) => _isFounder = admin));
+    }
     _refreshContacts();
   }
 
@@ -270,6 +260,13 @@ class _ContactsScreenState extends State<ContactsScreen>
         ),
       );
 
+  /// Yalnızca menüde "Yetkilendir" göstermek için; yetkiyi sunucu denetler.
+  bool _isFounder = false;
+
+  String? _peerId(Conversation chat) => chat.group
+      ? null
+      : chat.members.where((id) => id != CoupleService.uid).firstOrNull;
+
   Future<void> _chatMenu(Conversation chat) async {
     final hidden = ChatFlags.hidden.contains(chat.id);
     final choice = await _pick([
@@ -287,11 +284,15 @@ class _ContactsScreenState extends State<ContactsScreen>
         null,
       ),
       ('rename',Icons.edit_outlined, 'Adını değiştir', null),
+      if (_isFounder && _peerId(chat) != null)
+        ('grant', Icons.verified_user_outlined, 'Yetkilendir', null),
       if (!chat.group) ('delete', Icons.delete_outline, 'Kişiyi sil', null),
       ('report', Icons.flag_outlined, 'Şikâyet et ve engelle', null),
     ]);
     if (!mounted || choice == null) return;
-    if (choice == 'delete') {
+    if (choice == 'grant') {
+      await grantUser(context, _peerId(chat)!);
+    } else if (choice == 'delete') {
       await _remove(chat);
     } else if (choice == 'report') {
       await _report(chat);
@@ -974,6 +975,39 @@ class _ConversationScreenState extends State<ConversationScreen>
   List<String> _pins = const [];
   StreamSubscription<List<String>>? _pinWatch;
 
+  /// Karsi taraf izin verdiyse kimligi; menude "Haberlere gonder" cikar.
+  String? _newsPeer;
+  StreamSubscription<({bool mine, bool theirs})>? _newsWatch;
+
+  void _watchNewsPermission() {
+    final peer = widget.conversation.members
+        .where((id) => id != CoupleService.uid)
+        .firstOrNull;
+    try {
+      _newsWatch = NewsSend.permissions(widget.conversation.id, peer).listen((
+        state,
+      ) {
+        if (mounted) setState(() => _newsPeer = state.theirs ? peer : null);
+      }, onError: (Object _) {});
+    } catch (_) {
+      // Sunucu hazir degilse menude dugme gorunmez.
+    }
+  }
+
+  Future<void> _sendToNews() async {
+    var text = 'Haberlere gönderildi.';
+    try {
+      await NewsSend.send(widget.conversation.id, _newsPeer!);
+    } catch (_) {
+      text = 'Gönderilemedi. Karşı taraf izni kapatmış olabilir.';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
   Future<void> _jumpToPinned(String id, String text) async {
     bool loaded() => _visibleMessages.any((m) => m.id == id);
     // Sunucu tek listede en fazla 500 mesaj verir.
@@ -1013,6 +1047,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     _pinWatch = ChatService.pins(widget.conversation.id).listen((pins) {
       if (mounted) setState(() => _pins = pins);
     }, onError: (Object _) {});
+    if (!widget.conversation.group) _watchNewsPermission();
     WidgetsBinding.instance.addObserver(this);
     ActiveConversation.liveRefresh.addListener(_reconnect);
     _listScroll.addListener(_onListScroll);
@@ -1055,6 +1090,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     unawaited(ActiveConversation.set(null));
     _errorReconnect?.cancel();
     _pinWatch?.cancel();
+    _newsWatch?.cancel();
     _search.dispose();
     _listScroll.dispose();
     super.dispose();
@@ -1244,11 +1280,18 @@ class _ConversationScreenState extends State<ConversationScreen>
         AboveMenuButton<String>(
           tooltip: 'Sohbet seçenekleri',
           onSelected: (value) => switch (value) {
+            'news' => _sendToNews(),
             'search' => _search.open(),
             'block' => _blockConversation(),
             _ => _reportConversation(),
           },
           itemBuilder: (_) => [
+            if (_newsPeer != null)
+              const PopupMenuItem(
+                key: Key('news-send-button'),
+                value: 'news',
+                child: Text('Haberlere gönder'),
+              ),
             if (!widget.conversation.group)
               const PopupMenuItem(
                 value: 'search',

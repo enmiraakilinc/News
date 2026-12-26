@@ -48,6 +48,13 @@ void main() {
     }
   });
 
+  test('panel sections depend on the entry permission', () {
+    final chosen = togglePerm({'webPanel'}, 'panel.bans.manage', true);
+    expect(chosen, {'webPanel', 'panel.bans.manage', 'panel.bans.view'});
+    expect(togglePerm(chosen, 'panel.bans.view', false), {'webPanel'});
+    expect(togglePerm(chosen, 'webPanel', false), isEmpty);
+  });
+
   testWidgets('founder bans with a chosen reason; staff cannot grant', (
     tester,
   ) async {

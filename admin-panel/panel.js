@@ -4,6 +4,10 @@ const $ = (selector) => document.querySelector(selector);
 // bu işaret yalnızca bu sekmenin oturum belleğinde durur.
 const TAB_KEY = 'neural-admin-tab';
 
+// Gizleme yalnızca görünüm içindir; her isteği sunucu ayrıca denetler.
+let me = {founder: false, perms: []};
+const may = (perm) => me.founder || me.perms.includes(perm);
+
 function showStatus(text, error = false) {
   const status = $('#status');
   status.textContent = text || '';
@@ -60,7 +64,7 @@ function showLogin(message, error = Boolean(message)) {
   $('#message-password').value = '';
   $('#login').hidden = false;
   showStatus(message || '', error);
-  $('#password').focus();
+  $('#code').focus();
 }
 
 function showPanel() {
@@ -83,7 +87,7 @@ async function loadReleases() {
     linkCell.append(link);
     const action = document.createElement('td');
     if (row.name === data.active) action.textContent = data.rollback ? 'Geri alınan sürüm' : 'Aktif';
-    else {
+    else if (may('founder')) {
       action.append(button('Bu Sürümü Etkinleştir', async () => {
         if (!confirm(`${row.name} sürümü etkin sürüm yapılsın mı?`)) return;
         await api('/admin/api/rollback', {method: 'POST', body: JSON.stringify({name: row.name})});
@@ -139,7 +143,7 @@ async function loadReports() {
         action.append(badge);
         continue;
       }
-      action.append(button(`Engelle: ${target.name}`, async () => {
+      if (may('panel.bans.manage')) action.append(button(`Engelle: ${target.name}`, async () => {
         if (!confirm(`${target.name} hesabı engellensin mi? Uygulamaya giremez; verileri silinmez, engel sonra kaldırılabilir.`)) return;
         await api('/admin/api/accounts/ban', {method: 'POST', body: JSON.stringify({uid: target.uid, reason: `Şikâyet #${row.id}: ${row.reason.split(':')[0]}`.slice(0, 200)})});
         showStatus('Hesap engellendi.');
@@ -149,7 +153,7 @@ async function loadReports() {
       }, 'danger'));
     }
     if (row.closedAt) action.append(textElement('span', ' Kapatıldı'));
-    else {
+    else if (may('panel.reports.manage')) {
       action.append(button('Kapat', async () => {
         await api('/admin/api/reports/close', {method: 'POST', body: JSON.stringify({id: row.id})});
         showStatus('Şikâyet kapatıldı.');
@@ -172,7 +176,7 @@ async function loadBans() {
   for (const row of rows) {
     const tr = document.createElement('tr');
     const action = document.createElement('td');
-    action.append(button('Engeli kaldır', async () => {
+    if (may('panel.bans.manage')) action.append(button('Engeli kaldır', async () => {
       if (!confirm(`${row.username || row.displayName || row.uid} hesabının engeli kaldırılsın mı?`)) return;
       await api('/admin/api/accounts/unban', {method: 'POST', body: JSON.stringify({uid: row.uid})});
       showStatus('Engel kaldırıldı.');
@@ -181,7 +185,7 @@ async function loadBans() {
       await loadAccounts();
     }, 'secondary'));
     const reports = document.createElement('td');
-    reports.append(button('Mesajları göster', async () => {
+    if (may('panel.reports.view')) reports.append(button('Mesajları göster', async () => {
       const found = (await api('/admin/api/reports?uid=' + encodeURIComponent(row.uid))).rows || [];
       reports.replaceChildren(...(found.length ? found.map(reportSummary) : [textElement('span', 'Saklanan şikâyet yok.')]));
     }, 'secondary'));
@@ -206,7 +210,7 @@ async function loadAccounts() {
       badge.className = 'badge';
       badge.textContent = 'Engelli';
       action.append(badge, document.createElement('br'));
-    } else {
+    } else if (may('panel.bans.manage')) {
       action.append(button('Engelle', async () => {
         const reason = prompt(`${row.username || row.uid} engellensin. Sebep (isteğe bağlı, yalnızca yönetim ekranında görünür, en fazla 200 karakter):`, '');
         if (reason === null) return;
@@ -218,7 +222,7 @@ async function loadAccounts() {
         await loadAccounts();
       }, 'secondary'));
     }
-    action.append(button('Hesabı sil', async () => {
+    if (may('founder')) action.append(button('Hesabı sil', async () => {
       if (prompt('Silmek için hesabın UID değerini yaz:', '') !== row.uid) return;
       if (!confirm(`${row.username || row.uid} hesabı ve hesabına bağlı kayıtlar kalıcı olarak silinsin mi?`)) return;
       await api('/admin/api/accounts/delete', {method: 'POST', body: JSON.stringify({uid: row.uid})});
@@ -248,13 +252,13 @@ async function loadPasswordResets() {
     const action = document.createElement('td');
     if (row.actionable) {
       // Geçici şifre yalnızca bir kez gösterilir ve 30 dakika geçerlidir.
-      action.append(button('Onayla (geçici şifre üret)', async () => {
+      if (may('founder')) action.append(button('Onayla (geçici şifre üret)', async () => {
         const data = await api('/admin/api/password-reset-approve', {method: 'POST', body: JSON.stringify({id: row.id})});
         prompt(`${row.username || row.email || 'Hesap'} için geçici şifre (30 dakika geçerli, tekrar gösterilmez). Kimliğinden emin olduğun bir yoldan ilet:`, data.temporaryPassword);
         showStatus('Geçici şifre üretildi. Kullanıcı girişte yeni şifresini belirleyecek.');
         await loadPasswordResets();
       }, 'approve'));
-      action.append(button('Reddet', async () => {
+      if (may('panel.resets.manage')) action.append(button('Reddet', async () => {
         if (!confirm('Bu şifre sıfırlama isteği reddedilsin mi? Şifre değişmez, kayıt "Reddedildi" olarak kalır.')) return;
         await api('/admin/api/password-reset-reject', {method: 'POST', body: JSON.stringify({id: row.id})});
         showStatus('İstek reddedildi.');
@@ -262,7 +266,7 @@ async function loadPasswordResets() {
       }, 'secondary'));
     }
     // Kullanici sifresini hatirladiysa istek panelde gereksiz durmasin.
-    action.append(button('Sil', async () => {
+    if (may('panel.resets.manage')) action.append(button('Sil', async () => {
       if (!confirm('Bu istek panelden tamamen silinsin mi? Şifre değişmez.')) return;
       await api('/admin/api/password-reset-delete', {method: 'POST', body: JSON.stringify({id: row.id})});
       showStatus('İstek silindi.');
@@ -369,10 +373,14 @@ async function run(task) {
 }
 
 async function loadAll() {
+  me = await api('/admin/api/session');
+  for (const element of document.querySelectorAll('[data-need]')) element.hidden = !may(element.dataset.need);
   // Engel listesi hesap listesinden önce yüklenir (hesaplarda "Engelli" işareti için).
   // Bir bölüm hata verse bile diğerleri yüklenir.
-  const bans = await Promise.allSettled([loadBans()]);
-  const results = [...bans, ...await Promise.allSettled([loadReports(), loadPasswordResets(), loadAccounts(), loadReleases(), loadMessage()])];
+  const allowed = (list) => list.filter(([perm]) => may(perm)).map(([, load]) => load());
+  const bans = await Promise.allSettled(allowed([['panel.bans.view', loadBans]]));
+  const results = [...bans, ...await Promise.allSettled(allowed([['panel.reports.view', loadReports], ['panel.resets.view', loadPasswordResets],
+    ['panel.accounts.view', loadAccounts], ['panel.releases.view', loadReleases], ['founder', loadMessage]]))];
   const login = results.find((r) => r.status === 'rejected' && r.reason instanceof LoginRequired);
   if (login) return showLogin(login.reason.message);
   const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message || 'Bilinmeyen hata');
@@ -385,16 +393,20 @@ function hidePasswordForm() {
   $('#show-password').setAttribute('aria-expanded', 'false');
 }
 
-$('#login').addEventListener('submit', (event) => {
-  event.preventDefault();
-  run(async () => {
-    await api('/admin/login', {method: 'POST', body: JSON.stringify({password: $('#password').value})});
-    $('#password').value = '';
-    sessionStorage.setItem(TAB_KEY, '1');
-    showPanel();
-    await loadAll();
+function signIn(form, input, path, key) {
+  $(form).addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(async () => {
+      await api(path, {method: 'POST', body: JSON.stringify({[key]: $(input).value})});
+      $(input).value = '';
+      sessionStorage.setItem(TAB_KEY, '1');
+      showPanel();
+      await loadAll();
+    });
   });
-});
+}
+signIn('#code-form', '#code', '/admin/code', 'code');
+signIn('#password-login', '#password', '/admin/login', 'password');
 $('#logout').addEventListener('click', () => run(async () => {
   await api('/admin/logout', {method: 'POST'});
   showLogin('Çıkış yapıldı.', false);
@@ -422,6 +434,18 @@ $('#password-form').addEventListener('submit', (event) => {
 });
 
 run(async () => {
+  // Uygulamadan gelen tek kullanımlık bilet; adres çubuğunda ve geçmişte bırakılmaz.
+  const ticket = new URLSearchParams(location.hash.slice(1)).get('giris');
+  if (ticket) {
+    history.replaceState(null, '', location.pathname);
+    try {
+      await api('/admin/ticket', {method: 'POST', body: JSON.stringify({ticket})});
+    } catch (error) {
+      showLogin(error.message);
+      return;
+    }
+    sessionStorage.setItem(TAB_KEY, '1');
+  }
   if (!sessionStorage.getItem(TAB_KEY)) {
     // Yeni açılış: kalan çerez olsa bile kapatılır ve şifre istenir.
     try { await api('/admin/logout', {method: 'POST'}); } catch { /* çevrimdışı: yine de giriş göster */ }

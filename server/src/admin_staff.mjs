@@ -4,6 +4,18 @@ import {ApiError} from './access.mjs';
 import {listAccounts,listBans,banAccount,unbanAccount,listReports,closeReport} from './admin_accounts.mjs';
 
 export const STAFF_PERMS=['viewUsers','viewReports','banUsers','viewGroups','viewGroupMembers','timeoutGroup'];
+// Web paneli izinleri: webPanel yalnızca giriş hakkıdır, bölümler ayrıca seçilir.
+export const PANEL_PERMS=['webPanel','panel.reports.view','panel.reports.manage','panel.bans.view','panel.bans.manage',
+ 'panel.accounts.view','panel.resets.view','panel.resets.manage','panel.releases.view'];
+const ALL_PERMS=[...STAFF_PERMS,...PANEL_PERMS];
+// Listede olmayan her panel adresi yalnızca asıl yöneticiye açıktır.
+const PANEL_ROUTES={
+ 'GET bans':'panel.bans.view','POST accounts/ban':'panel.bans.manage','POST accounts/unban':'panel.bans.manage',
+ 'GET releases':'panel.releases.view','GET logs':'panel.accounts.view',
+ 'GET password-reset-logs':'panel.resets.view','POST password-reset-reject':'panel.resets.manage',
+ 'POST password-reset-delete':'panel.resets.manage',
+ 'GET reports':'panel.reports.view','POST reports/close':'panel.reports.manage',
+};
 const UID_PATTERN=/^[A-Za-z0-9_-]{1,128}$/;
 const TIMEOUT_HOURS=[1,24,168];
 const denied=()=>new ApiError(403,'permission-denied','Bu işlem için yetkin yok.');
@@ -21,13 +33,29 @@ export function resetStaffSchemaForTest(){schema=null;}
 async function permsOf(pool,uid){
  await ensureStaffSchema(pool);
  const result=await pool.query('SELECT perms FROM neural.admin_staff WHERE uid=$1',[uid]);
- return (result.rows[0]?.perms??[]).filter(p=>STAFF_PERMS.includes(p));
+ return (result.rows[0]?.perms??[]).filter(p=>ALL_PERMS.includes(p));
 }
 
+/** perms yalnızca uygulama içi yetkilerdir; panel ayrı alanda döner. */
 export async function accountMe(pool,auth,adminUid){
- if(!auth.uid)return {admin:false,perms:[]};
+ if(!auth.uid)return {admin:false,perms:[],panel:false};
  const admin=auth.uid===adminUid;
- return {admin,perms:admin?STAFF_PERMS:await permsOf(pool,auth.uid)};
+ const perms=admin?ALL_PERMS:await permsOf(pool,auth.uid);
+ return {admin,perms:perms.filter(p=>STAFF_PERMS.includes(p)),panel:perms.includes('webPanel')};
+}
+
+/** Panele giriş hakkı. Her istekte veritabanından okunur; geri alınan yetki hemen düşer. */
+export async function panelActor(pool,uid,adminUid){
+ if(uid===null||uid===adminUid)return {uid:adminUid,founder:true,perms:PANEL_PERMS};
+ const perms=(await permsOf(pool,uid)).filter(p=>PANEL_PERMS.includes(p));
+ if(!perms.includes('webPanel'))throw denied();
+ return {uid,founder:false,perms};
+}
+
+export function assertPanelRoute(actor,method,route){
+ if(actor.founder||method==='GET'&&route==='session')return;
+ const need=PANEL_ROUTES[method+' '+route];
+ if(!need||!actor.perms.includes(need))throw denied();
 }
 
 async function users(pool,founder,adminUid){
@@ -52,12 +80,17 @@ async function users(pool,founder,adminUid){
 
 async function setStaff(pool,body,adminUid){
  const {uid,perms}=body??{};
- if(typeof uid!=='string'||!UID_PATTERN.test(uid)||!Array.isArray(perms)||perms.some(p=>!STAFF_PERMS.includes(p)))
+ if(typeof uid!=='string'||!UID_PATTERN.test(uid)||!Array.isArray(perms)||perms.some(p=>!ALL_PERMS.includes(p)))
   throw invalid('Yetki isteği geçersiz.');
  if(uid===adminUid)throw invalid('Asıl yöneticinin yetkileri değiştirilemez.');
  const next=new Set(perms);
  if(next.has('banUsers'))next.add('viewReports');
  if(next.has('viewGroupMembers')||next.has('timeoutGroup'))next.add('viewGroups');
+ // Giriş izni olmadan panel bölümü saklanmaz; değiştirme izni görmeyi de gerektirir.
+ for(const p of next){
+  if(p.startsWith('panel.')&&!next.has('webPanel'))next.delete(p);
+  else if(p.endsWith('.manage'))next.add(p.replace(/manage$/,'view'));
+ }
  await ensureStaffSchema(pool);
  if(!next.size)await pool.query('DELETE FROM neural.admin_staff WHERE uid=$1',[uid]);
  else await pool.query(`INSERT INTO neural.admin_staff(uid,perms) VALUES($1,$2)

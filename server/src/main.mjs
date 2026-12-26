@@ -24,7 +24,7 @@ import {compileQuery} from './query.mjs';
 import {AdminPanelAuth,cookieValue,sessionCookie,clearedSessionCookie,ADMIN_COOKIE} from './admin_session.mjs';
 import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePasswordReset,finishPasswordReset,rejectPasswordReset,deletePasswordReset,purgeAccount,accountAccess,banRecord,listBans,banAccount,unbanAccount,deleteOwnAccount,reportAbuse,listReports,closeReport,pruneReports} from './admin_accounts.mjs';
 import {turnServers,turnUsage} from './turn.mjs';
-import {accountMe,adminAction,assertGroupsOpen} from './admin_staff.mjs';
+import {accountMe,adminAction,assertGroupsOpen,panelActor,assertPanelRoute} from './admin_staff.mjs';
 import {createNewsFeed} from './news.mjs';
 function loadEnv(){
  try{
@@ -232,7 +232,25 @@ const server=http.createServer(async(request,response)=>{
    // veya NEURAL_PANEL_PASS ile acilan imzali oturum cerezi gerekir.
    const proxied=Boolean(request.headers['x-real-ip']||request.headers['x-forwarded-proto']);
    const clientIp=String(request.headers['x-real-ip']||request.socket.remoteAddress||'unknown');
+   if(request.method==='POST'&&url.pathname==='/admin/ticket'){
+    const body=await bodyOf(request,1024);
+    const session=await panelAuth.redeem(body?.ticket);
+    await panelActor(pool,session.uid,process.env.NEURAL_ADMIN_UID);
+    response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessionCookie(session.value)});
+    response.end(JSON.stringify({ok:true}));return;
+   }
+   if(request.method==='POST'&&url.pathname==='/admin/code'){
+    // Başka sitenin kendi koduyla tarayıcıya oturum açtırmasını özel başlık engeller.
+    if(request.headers['x-neural-admin']!=='1')throw new ApiError(403,'permission-denied','Istek reddedildi.');
+    const body=await bodyOf(request,1024);
+    const session=await panelAuth.redeemCode(body?.code,clientIp);
+    await panelActor(pool,session.uid,process.env.NEURAL_ADMIN_UID);
+    response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessionCookie(session.value)});
+    response.end(JSON.stringify({ok:true}));return;
+   }
    if(request.method==='POST'&&url.pathname==='/admin/login'){
+    // Parola hesaba bağlı değil: internetten kapalı, yalnızca SSH tüneliyle kurtarma yolu.
+    if(proxied)throw new ApiError(403,'permission-denied','Panele uygulamadan alacağın giriş koduyla gir.');
     const body=await bodyOf(request,1024);
     const session=await panelAuth.login(body?.password,clientIp);
     response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessionCookie(session.value)});
@@ -242,14 +260,60 @@ const server=http.createServer(async(request,response)=>{
     response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':clearedSessionCookie()});
     response.end(JSON.stringify({ok:true}));return;
    }
+   let actor=null;
    if(url.pathname.startsWith('/admin/api/')){
-    const signedIn=await panelAuth.valid(cookieValue(request.headers.cookie,ADMIN_COOKIE));
-    if(proxied&&!signedIn)throw new ApiError(401,'unauthenticated','Panele giris yap.');
+    const session=await panelAuth.session(cookieValue(request.headers.cookie,ADMIN_COOKIE));
+    if(proxied&&!session?.uid)throw new ApiError(401,'unauthenticated','Panele giris yap.');
     // Baska sitelerden gelen sahte istekleri engeller (ozel baslik CORS onayi ister).
     if(request.method!=='GET'&&request.headers['x-neural-admin']!=='1')throw new ApiError(403,'permission-denied','Istek reddedildi.');
+    const uid=session?.uid??null;
+    if(uid){
+     const access=await accountAccess(pool,uid);
+     if(access.banned||access.deleted)throw new ApiError(401,'unauthenticated','Bu hesap panele giremez.');
+    }
+    actor=await panelActor(pool,uid,process.env.NEURAL_ADMIN_UID);
+    assertPanelRoute(actor,request.method,url.pathname.slice('/admin/api/'.length));
+    // Yetkili; kendisine, asıl yöneticiye veya (cezada) başka yetkiliye dokunamaz, e-posta göremez.
+    if(!actor.founder){
+     const route=url.pathname.slice('/admin/api/'.length),founderUid=process.env.NEURAL_ADMIN_UID;
+     const own=ids=>ids.some(id=>id===actor.uid||id===founderUid);
+     const noEmail=data=>({rows:data.rows.map(({email,...row})=>row)});
+     const visibleResets=async()=>(await listPasswordResetLogs(pool)).rows.filter(r=>r.uid!==founderUid);
+     if(route==='bans'){send(response,200,noEmail(await listBans(pool)));return;}
+     if(route==='logs'){send(response,200,noEmail(await listAccounts(pool)));return;}
+     if(route==='password-reset-logs'){send(response,200,noEmail({rows:await visibleResets()}));return;}
+     if(route==='reports'){
+      const {rows}=await listReports(pool,url.searchParams.get('uid'));
+      send(response,200,{rows:rows.filter(r=>!own([r.reporter.uid,...r.targets.map(t=>t.uid)]))});return;
+     }
+     if(request.method==='POST'){
+      const body=await bodyOf(request,1024);
+      if(route==='accounts/ban'||route==='accounts/unban'){
+       // Uygulama içi kurallarla aynı denetim.
+       const action=route.slice('accounts/'.length);
+       if(body?.uid===actor.uid||body?.uid===founderUid)throw new ApiError(403,'permission-denied','Bu hesaba işlem yapamazsın.');
+       if(action==='ban'){
+        const other=await accountMe(pool,{uid:String(body?.uid)},founderUid);
+        if(other.panel||other.perms.length)throw new ApiError(403,'permission-denied','Başka bir yetkiliye işlem yapamazsın.');
+        const done=await banAccount(pool,getFirestore(),body?.uid,body?.reason,founderUid,{staff:actor.uid});
+        dropSubscriptions(body.uid);send(response,200,done);return;
+       }
+       send(response,200,await unbanAccount(pool,getAuth(),getFirestore(),body?.uid,{founderUid}));return;
+      }
+      if(route==='reports/close'){
+       const open=(await listReports(pool)).rows.find(r=>String(r.id)===String(body?.id));
+       if(!open||own([open.reporter.uid,...open.targets.map(t=>t.uid)]))throw new ApiError(403,'permission-denied','Bu şikâyeti kapatamazsın.');
+       send(response,200,await closeReport(pool,body.id));return;
+      }
+      if(!(await visibleResets()).some(r=>String(r.id)===String(body?.id)))throw new ApiError(404,'not-found','Bu istek bulunamadı.');
+      if(route==='password-reset-reject'){send(response,200,await rejectPasswordReset(pool,body.id));return;}
+      if(route==='password-reset-delete'){send(response,200,await deletePasswordReset(pool,body.id));return;}
+      throw new ApiError(403,'permission-denied','Bu işlem için yetkin yok.');
+     }
+    }
    }
    if(request.method==='GET'&&url.pathname==='/admin/api/session'){
-    send(response,200,{ok:true});return;
+    send(response,200,{ok:true,founder:actor.founder,perms:actor.perms});return;
    }
    if(request.method==='POST'&&url.pathname==='/admin/api/password'){
     // Mevcut sifre dogrulanir; basarili olursa butun oturumlar kapanir ve
@@ -280,7 +344,8 @@ const server=http.createServer(async(request,response)=>{
    }
    if(url.pathname==='/admin/api/message'||url.pathname==='/admin/api/message/send'){
     // Kişi listesi ve gönderim, yerel tünelde de panel parolasıyla açılmış oturum ister.
-    if(!await panelAuth.valid(cookieValue(request.headers.cookie,ADMIN_COOKIE)))throw new ApiError(401,'unauthenticated','Panele giris yap.');
+    // Yetkili buraya gelemez (assertPanelRoute); burada yalnızca oturumun varlığı aranır.
+    if(!await panelAuth.session(cookieValue(request.headers.cookie,ADMIN_COOKIE)))throw new ApiError(401,'unauthenticated','Panele giris yap.');
     const adminUid=process.env.NEURAL_ADMIN_UID;
     if(request.method==='GET'&&url.pathname==='/admin/api/message'){
      const [releases,recipients]=await Promise.all([releaseNotes(services.store),listRecipients(pool,adminUid)]);
@@ -333,6 +398,20 @@ const server=http.createServer(async(request,response)=>{
    const manual=JSON.parse(readFileSync(new URL('./pages/news.json',import.meta.url),'utf8'));
    response.end(JSON.stringify([...manual,...await newsFeed()]));return;
   }
+  if(request.method==='POST'&&url.pathname==='/account/panel-ticket'){
+   const auth=await authenticateActive(request);
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   await panelActor(pool,auth.uid,process.env.NEURAL_ADMIN_UID);
+   send(response,200,{ticket:panelAuth.issueTicket(auth.uid)});return;
+  }
+  if(request.method==='POST'&&url.pathname==='/account/panel-code'){
+   const auth=await authenticateActive(request);
+   if(!auth.uid)throw new ApiError(401,'unauthenticated','Yeniden giriş yap.');
+   rateLimit(auth.uid,request.socket.remoteAddress);
+   await panelActor(pool,auth.uid,process.env.NEURAL_ADMIN_UID);
+   send(response,200,{code:panelAuth.issueCode(auth.uid)});return;
+  }
   if(url.pathname.startsWith('/account/admin/')){
    const auth=await authenticateActive(request);
    const action=url.pathname.slice('/account/admin/'.length);
@@ -342,6 +421,7 @@ const server=http.createServer(async(request,response)=>{
    const body=get?null:await bodyOf(request,2048);
    const result=await adminAction(action,{pool,authAdmin:getAuth(),firestore:getFirestore(),auth,adminUid:process.env.NEURAL_ADMIN_UID,body});
    if(action==='ban')dropSubscriptions(body.uid);
+   if(action==='staff'&&!result.perms.includes('webPanel'))panelAuth.revoke(body.uid);
    send(response,200,result);return;
   }
   if(request.method==='POST'&&['/account/delete','/account/report'].includes(url.pathname)){

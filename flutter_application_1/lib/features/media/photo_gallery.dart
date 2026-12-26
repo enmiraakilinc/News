@@ -7,7 +7,8 @@ import '../../core/utils/user_errors.dart';
 class PrivatePhotoItem {
   final Future<Uint8List> Function() load;
   final VoidCallback? onSave;
-  const PrivatePhotoItem({required this.load, this.onSave});
+  final void Function(BuildContext)? onOptions;
+  const PrivatePhotoItem({required this.load, this.onSave, this.onOptions});
 }
 
 Future<void> showPrivateGallery(
@@ -108,6 +109,12 @@ class _PrivatePhotoGalleryState extends State<PrivatePhotoGallery> {
       foregroundColor: Colors.white,
       title: Text('${_index + 1} / ${widget.items.length}'),
       actions: [
+        if (widget.items[_index].onOptions != null)
+          IconButton(
+            tooltip: 'Süre ve hatırlatma',
+            onPressed: () => widget.items[_index].onOptions!(context),
+            icon: const Icon(Icons.more_time),
+          ),
         if (widget.items[_index].onSave != null)
           IconButton(
             tooltip: 'Telefona kaydet',

@@ -329,6 +329,9 @@ export async function authorizeWrite({path,before:a,after:b,uid,email,now,read,r
       ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)))return allow();
    return deny();
   }
+  // Sahibi olmayan uye yalnizca su anki bitis tarihi icin uzatma isteyebilir.
+  if(update&&a.owner!==uid&&a.ready===true&&!mediaExpired(a,now)&&changes(a,b,['extendRequestedFor'])
+     &&at(b.extendRequestedFor,mediaExpiry(a))&&!(typeof a.chatId==='string'&&await blockedChat(a.chatId)))return allow();
   if(update&&a.owner===uid
      &&(changes(a,b,['ready'])&&a.ready===false&&b.ready===true&&!mediaExpired(a,now)
        ||changes(a,b,['deleteRequestedAt'])&&at(b.deleteRequestedAt,now)

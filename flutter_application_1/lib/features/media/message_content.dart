@@ -13,6 +13,7 @@ import 'audio_file_types.dart';
 import '../location/location_share.dart';
 import 'media_viewer.dart';
 import 'photo_gallery.dart';
+import 'photo_reminder.dart';
 import '../../core/utils/user_errors.dart';
 import '../../core/utils/search_text.dart';
 import 'chat_audio_player.dart';
@@ -47,8 +48,17 @@ Future<void> openChatPhoto(
   VoidCallback? save(String text) => text.startsWith(mediaPrefix)
       ? () => ChatDownloads.saveOrRequest(context, ChatMedia.idFrom(text))
       : null;
+  void Function(BuildContext)? options(String text) =>
+      text.startsWith(mediaPrefix)
+      ? (viewer) => showPhotoOptions(viewer, text)
+      : null;
   if (photos.length <= 1) {
-    await showPrivatePhoto(context, bytes, onSave: save(current));
+    await showPrivatePhoto(
+      context,
+      bytes,
+      onSave: save(current),
+      onOptions: options(current),
+    );
     return;
   }
   final items = [
@@ -68,6 +78,7 @@ Future<void> openChatPhoto(
           return raw;
         },
         onSave: save(text),
+        onOptions: options(text),
       ),
   ];
   if (context.mounted) {

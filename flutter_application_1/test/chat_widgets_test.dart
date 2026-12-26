@@ -174,14 +174,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Gizle'));
     await tester.pumpAndSettle();
-    for (var i = 0; i < 2; i++) {
-      await tester.enterText(find.byType(TextField).last, '2468');
-      await tester.tap(find.text('Kaydet'));
-      // _ask kapanis animasyonu icin 300 ms bekler.
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-    }
+    await tester.enterText(find.byKey(const Key('secret-code-new')), '2468');
+    await tester.enterText(find.byKey(const Key('secret-code-again')), '2468');
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
     expect(find.text('Ada'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('chat_hidden_ids_'), 'a');

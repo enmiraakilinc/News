@@ -25,6 +25,7 @@ import '../wishes/wishes_screen.dart';
 import '../pair/badge_service.dart';
 import '../../core/utils/sync_state.dart';
 import '../chat/chat_unread.dart';
+import '../chat/secret_code.dart';
 import '../settings/app_settings_screen.dart';
 import '../account/admin_only.dart';
 import '../study/course_screen.dart';
@@ -1084,16 +1085,64 @@ class _CounterScreenState extends State<CounterScreen> {
           trailing: const Icon(Icons.chevron_right),
           onTap: _changePin,
         ),
-        // Web yönetim paneli yalnizca yoneticiye gorunur. Sayfa ayrica panel
-        // sifresiyle korunur; adrese oturum bilgisi eklenmez.
-        AdminOnly(
+        ListTile(
+          title: const Text('Gizli sohbet kodu'),
+          subtitle: const Text('Sohbet arama çubuğuna yazılır'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            if (await changeSecretCode(context) && mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Gizli kod kaydedildi.')),
+              );
+            }
+          },
+        ),
+        // Web yönetim paneli yalnizca asil yoneticiye ve giris izni verdiklerine
+        // gorunur. Adrese yalnizca tek kullanimlik, 60 saniyelik bilet eklenir.
+        PanelOnly(
           child: ListTile(
             title: const Text('Web yönetim paneli'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () {
+            onTap: () async {
               final base = neuralPublicUrl();
               if (base == null) return;
-              openInAppBrowser(context, Uri.parse('$base/admin/'));
+              try {
+                final ticket = await panelTicket();
+                if (!mounted) return;
+                openInAppBrowser(
+                  context,
+                  Uri.parse('$base/admin/#giris=$ticket'),
+                );
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Panel açılamadı. Yetkini ve bağlantını kontrol et.'),
+                  ),
+                );
+              }
+            },
+          ),
+        ),
+        PanelOnly(
+          child: ListTile(
+            title: const Text('Bilgisayardan giriş kodu'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final base = neuralPublicUrl();
+              if (base == null) return;
+              try {
+                final code = await panelCode();
+                if (!mounted) return;
+                await showPanelCode(context, code: code, address: '$base/admin/');
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Kod alınamadı. Yetkini ve bağlantını kontrol et.'),
+                  ),
+                );
+              }
             },
           ),
         ),

@@ -315,6 +315,7 @@ class ContactDetailsScreen extends StatelessWidget {
               if (members == null && userId != null)
                 GrantPermsTile(userId: userId!),
               if (members == null) ...[
+                HeartColorTile(sourceKey: sourceKey),
                 ListTile(
                   leading: const Icon(Icons.videocam_outlined),
                   title: const Text('Görüntülü ara'),

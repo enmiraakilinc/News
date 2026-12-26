@@ -22,6 +22,15 @@ test('a heart reaches the partner once per minute and only for own pair',async()
  await assert.rejects(service.heart(body,{uid:'stranger'}),e=>e.status===403);
  assert.equal(sent.length,1);
  assert.equal(sent[0].data.type,'heart');
+ assert.equal(sent[0].data.color,'red');
+});
+
+test('a heart carries the chosen colour, unknown colours fall back to red',async()=>{
+ for(const [color,expected] of [['black','black'],['purple','purple'],['toString','red']]){
+  const {service,sent}=make();
+  await service.heart({sourceKey:'couple/pair',recipientUid:'b',color},{uid:'a'});
+  assert.equal(sent[0].data.color,expected);
+ }
 });
 
 test('turn reminder carries no answer, goes once a day and skips who already answered',async()=>{

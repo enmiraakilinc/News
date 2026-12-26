@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import '../media/chat_media.dart';
+import '../media/photo_reminder.dart';
 import '../pair/couple_service.dart';
 import '../../core/utils/user_errors.dart';
 import '../media/media_viewer.dart';
@@ -341,7 +342,11 @@ class _ChatDownloadRequestsState extends State<ChatDownloadRequests> {
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [_list(incoming, true), _list(outgoing, false)],
+              children: [
+                _list(incoming, true),
+                _list(outgoing, false),
+                PhotoExtendRequests(sourceKey: widget.sourceKey),
+              ],
             ),
           ),
         );

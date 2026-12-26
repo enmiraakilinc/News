@@ -16,6 +16,31 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Yetkilendirme ve web panel erisimi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Kisiye basili tutunca "Yetkilendir", tam sayfa yetki secimi, `webPanel` + bolum izinleri; panele uygulamadan
+  tek kullanimlik biletle girilir, sifreyle giris yalnizca SSH tunelinde.
+- Sunucu ve `admin-panel/` yayini gerekiyor (APK ile birlikte); onay bekliyor.
+- Bilgisayardan giris: Ayarlar > Guvenlik > "Bilgisayardan giris kodu" (tek kullanimlik, 3 dakika). Testler
+  (`server/test/panel-code.test.mjs`, `test/panel_code_test.dart`) calistirilmadi.
+
+### Fotograf hatirlatmasi ve kalp rengi (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Acik fotografta saat simgesi: secilen fotograf icin 1 gun once yerel bildirim; karsi taraf sure uzatma
+  isteyebilir (`chatMedia.extendRequestedFor`), sahibi sohbete girince gorur.
+- "Aklimdasin" kalp rengi kisi ayrintisindan secilir (varsayilan kirmizi).
+- Ikisi de sunucu yayini ister (`write_policy.mjs`, `services.mjs`); onay bekliyor.
+
+### Gizli kod, haberlere gonder, balon (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Gizli sohbet kodu harf/rakam karisik; gizli alan Ayarlar > Guvenlik'ten belirlenir/degisir (eski kod sorulur).
+- "Haberlere gonder" sohbetin uc nokta menusunde; izin veren hedefi secer (yalnizca o telefonda saklanir).
+- Mesaj balonu HesapMakinesi olculerine yaklastirildi. Sunucu yayini gerekmiyor.
+- [ ] `flutter analyze` ve `flutter test`, telefonda deneme.
+
+### Tema ozellestirme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Ayri sohbet ve gizli bolum arka plani, tam sayfa tema ekrani, ustte renk kodu, kose ve doygunluk duzeltmeleri.
+- [ ] `flutter analyze` ve `flutter test`; telefonda dene. Sunucu yayini gerekmez.
+- Onaylanan dort ayar kodda: dugme rengi, ust cubuk/yazi kutusu rengi, iki renkli sohbet zemini, balon
+  seffafligi (`test/theme_extras_test.dart`). Calistirilmadi.
+
 ### Panel: guncelleme mesaji (26 Aralik 2026) - kodda, TEST EDILMEDI
 - Surum notlarindan veya bos metinden, secilen birebir sohbetlere yonetici adiyla mesaj.
 - [ ] `cd server; npm test` ve `node --check src/admin_message.mjs`.
@@ -828,3 +853,4 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: gun karti ozel gunlerin altina tasindi (APK bekliyor).
 - [x] 26.12: 1.20.0 (2146) yayinlandi, 496e7de. Telefonda denenmedi. Telegram botu Claude Code koprusune gecti (kurulum bekliyor).
 - [x] 26.12: 1.20.1 (2147) yayinlandi: sohbet sabitle/gizle, panelde Guncelleme mesaji (sunucu+panel canli). Telefonda ve panelde denenmedi.
+- [x] 26.12: 1.21.0 (2148) yayinlandi: 16 madde + tema eklemeleri + bilgisayardan kodla panel girisi. Telefonda denenmedi.

@@ -6,7 +6,7 @@
 // - Oturum cerezi tarayici oturumu cerezidir (Max-Age yok) ve en fazla 2 saat gecerlidir.
 // - Cerez imzasi gecerli sifre ozetine baglidir: sifre degisince eski butun oturumlar
 //   (degistiren dahil) gecersiz olur ve yeni sifreyle tekrar giris istenir.
-import {createHash,createHmac,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomBytes,randomInt,scrypt,timingSafeEqual} from 'node:crypto';
 import {ApiError} from './access.mjs';
 
 export const ADMIN_COOKIE='neural_admin';
@@ -15,6 +15,12 @@ export const MIN_PANEL_PASSWORD=10;
 const MAX_PANEL_PASSWORD=200;
 const MAX_FAILURES=5,FAILURE_WINDOW_MS=15*60*1000;
 const failures=new Map();
+export const TICKET_LIFETIME_MS=60*1000;
+export const CODE_LIFETIME_MS=3*60*1000;
+export const CODE_MAX_MISSES=20;
+// Elle yazılacağı için karışan 0/O ve 1/I/L yok. 31^12, yaklaşık 59 bit.
+const CODE_ALPHABET='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CODE_LENGTH=12;
 
 const digest=value=>createHash('sha256').update(String(value)).digest();
 const scryptHex=(password,salt)=>new Promise((resolve,reject)=>
@@ -37,6 +43,86 @@ export class AdminPanelAuth {
  constructor(pool,envSecret,{now=()=>Date.now()}={}){
   this.pool=pool;this.envSecret=envSecret;this.now=now;
   this.stored=undefined;this.loading=null;
+  this.tickets=new Map();
+  this.codes=new Map();
+  this.revoked=new Map();
+ }
+
+ /** Bilgisayardan giriş kodu: tek kullanımlık, hesap başına tek açık kod. Yalnızca özeti bellekte durur. */
+ issueCode(uid){
+  this.requireConfigured();
+  const now=this.now();
+  for(const [key,item] of this.codes)if(item.expires<=now||item.uid===uid)this.codes.delete(key);
+  const code=Array.from({length:CODE_LENGTH},()=>CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+  this.codes.set(digest(code).toString('hex'),{uid,expires:now+CODE_LIFETIME_MS,misses:0});
+  return code.match(/.{4}/g).join('-');
+ }
+
+ /** Kodu harcar. Yanlış denemeler IP başına sınırlanır; her yanlış deneme açık kodların hakkından da düşer. */
+ async redeemCode(code,ip){
+  this.requireConfigured();
+  await this.load();
+  const now=this.now(),source='code:'+(ip||'unknown');
+  checkThrottle(source,now);
+  const plain=typeof code==='string'&&code.length<=40?code.replace(/[\s-]/g,'').toUpperCase():'';
+  const key=digest(plain).toString('hex');
+  const item=this.codes.get(key);
+  this.codes.delete(key);
+  if(!item||item.expires<=now){
+   recordFailure(source,now);
+   for(const [k,v] of this.codes)if(++v.misses>=CODE_MAX_MISSES)this.codes.delete(k);
+   throw new ApiError(401,'unauthenticated','Kod geçersiz veya süresi dolmuş. Uygulamadan yeni kod al.');
+  }
+  failures.delete(source);
+  return this.accountSession(item.uid,now);
+ }
+
+ /** Panel yetkisi geri alınınca o hesabın oturumu, bileti ve kodu düşer. */
+ revoke(uid){
+  for(const map of [this.tickets,this.codes])for(const [key,item] of map)if(item.uid===uid)map.delete(key);
+  this.revoked.set(uid,this.now());
+ }
+
+ accountSession(uid,now){
+  const expires=now+SESSION_LIFETIME_MS;
+  return {uid,value:`${uid}.${expires}.${this.sign(`u\n${uid}\n${expires}`)}`};
+ }
+
+ /** Uygulamada oturumu doğrulanan hesap için tek kullanımlık, kısa ömürlü panel giriş bileti. */
+ issueTicket(uid){
+  this.requireConfigured();
+  const now=this.now();
+  // Hesap başına tek açık bilet.
+  for(const [key,item] of this.tickets)if(item.expires<=now||item.uid===uid)this.tickets.delete(key);
+  const ticket=randomBytes(32).toString('base64url');
+  this.tickets.set(digest(ticket).toString('hex'),{uid,expires:now+TICKET_LIFETIME_MS});
+  return ticket;
+ }
+
+ /** Bileti harcar ve hesaba bağlı oturum çerezi döndürür. */
+ async redeem(ticket){
+  this.requireConfigured();
+  await this.load();
+  const key=digest(typeof ticket==='string'?ticket:'').toString('hex');
+  const item=this.tickets.get(key);
+  this.tickets.delete(key);
+  const now=this.now();
+  if(!item||item.expires<=now)
+   throw new ApiError(401,'unauthenticated','Giriş bağlantısı geçersiz veya süresi dolmuş. Uygulamadan yeniden aç.');
+  return this.accountSession(item.uid,now);
+ }
+
+ /** {uid} döndürür (parola oturumunda uid null); geçersiz çerezde null. */
+ async session(cookie){
+  const parts=typeof cookie==='string'?cookie.split('.'):[];
+  if(parts.length!==3)return await this.valid(cookie)?{uid:null}:null;
+  if(typeof this.envSecret!=='string'||this.envSecret.length<8)return null;
+  await this.load();
+  const [uid,expiresText,signature]=parts,expires=Number(expiresText),now=this.now();
+  if(!uid||!Number.isSafeInteger(expires)||expires<=now||expires>now+SESSION_LIFETIME_MS)return null;
+  if(expires-SESSION_LIFETIME_MS<=this.revoked.get(uid))return null;
+  const expected=Buffer.from(this.sign(`u\n${uid}\n${expires}`)),given=Buffer.from(signature);
+  return given.length===expected.length&&timingSafeEqual(given,expected)?{uid}:null;
  }
 
  async load(){

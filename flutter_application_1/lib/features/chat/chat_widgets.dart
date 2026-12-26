@@ -89,10 +89,16 @@ class MessageBubble extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final style = Theme.of(context).extension<BubbleStyle>();
     final colors = ConversationColors(scheme, style?.received);
+    final opacity = style?.bubbleOpacity ?? 1;
+    final sentFill = colors.sent.withValues(alpha: opacity);
     final radius = style?.radius ?? ThemeDetails.defaultRadius;
     final round = Radius.circular(radius);
     final tail = Radius.circular(radius < 4 ? radius : 4);
     final fontScale = style?.fontScale;
+    // Cok yuvarlak koselerde yazi kenara degmesin, fark da gorunsun.
+    final extra = radius > ThemeDetails.defaultRadius
+        ? (radius - ThemeDetails.defaultRadius) * .6
+        : 0.0;
     final foreground = scheduled
         ? scheme.onTertiaryContainer
         : mine
@@ -266,9 +272,10 @@ class MessageBubble extends StatelessWidget {
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
           constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * .80,
+            maxWidth: MediaQuery.sizeOf(context).width * .78,
           ),
-          margin: const EdgeInsets.symmetric(vertical: 6),
+          // Yatay bosluk mesaj listesinin kendi 12'lik boslugundan gelir.
+          margin: const EdgeInsets.symmetric(vertical: 4),
           decoration: BoxDecoration(
             border: selected
                 ? Border.all(
@@ -281,8 +288,8 @@ class MessageBubble extends StatelessWidget {
             color: scheduled
                 ? Theme.of(context).colorScheme.tertiaryContainer
                 : mine
-                ? colors.sent
-                : colors.received,
+                ? sentFill
+                : colors.received.withValues(alpha: opacity),
             borderRadius: BorderRadius.only(
               topLeft: round,
               topRight: round,
@@ -321,10 +328,16 @@ class MessageBubble extends StatelessWidget {
                       ),
                     ),
               child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: 12 + extra,
+                vertical: 8 + extra,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                // Kendi mesajinda yazi ve saat/tik saga yaslanir.
+                crossAxisAlignment: mine
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
                 children: [
                   if (author != null)
                     Padding(
@@ -407,7 +420,7 @@ class MessageBubble extends StatelessWidget {
                           )
                           .toList(),
                     ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   if (!once)
                     MediaExpiryLabel(
                       message: text,
@@ -415,7 +428,13 @@ class MessageBubble extends StatelessWidget {
                     ),
                   if (pinned) const Icon(Icons.push_pin, size: 14),
                   if (starred) const Icon(Icons.star, size: 14),
-                  _statusLine(foreground, colors.read),
+                  _statusLine(
+                    foreground,
+                    ConversationColors.readColorOn(
+                      Color.alphaBlend(sentFill, colors.background),
+                      fallback: colors.onSent,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1127,8 +1146,11 @@ class _ChatComposerState extends State<ChatComposer>
   Widget build(BuildContext context) {
     // Klavye animasyonunda her karede yalnizca _KeyboardInset yeniden kurulur;
     // yazma kutusunun geri kalani ayni kalir (takilma hissini azaltir).
+    final style = Theme.of(context).extension<BubbleStyle>();
+    final button = style?.button;
     return _KeyboardInset(
-      color: Theme.of(context).colorScheme.surface,
+      // Gecisli zeminde yazi kutusu seridi alt renkle devam eder.
+      color: style?.gradient?.last ?? Theme.of(context).colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
         child: Column(
@@ -1277,9 +1299,11 @@ class _ChatComposerState extends State<ChatComposer>
                         hintStyle: const TextStyle(fontSize: 14),
                         isDense: true,
                         filled: true,
-                        fillColor: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerLowest,
+                        fillColor:
+                            style?.bar ??
+                            Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLowest,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 12,
@@ -1336,12 +1360,14 @@ class _ChatComposerState extends State<ChatComposer>
                     onPressed: _sending ? null : _send,
                     tooltip: 'Gönder',
                     style: IconButton.styleFrom(
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.primaryContainer,
+                      backgroundColor:
+                          button ??
+                          Theme.of(context).colorScheme.primaryContainer,
                       // Ok, sohbet yazilariyla ayni renkte (koyu temada
                       // beyaz, acik temada siyah).
-                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                      foregroundColor: button == null
+                          ? Theme.of(context).colorScheme.onSurface
+                          : onButtonColor(button),
                     ),
                     icon: _sending
                         ? const SizedBox(

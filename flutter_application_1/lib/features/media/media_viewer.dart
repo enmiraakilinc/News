@@ -11,6 +11,7 @@ Future<void> showPrivatePhoto(
   BuildContext context,
   Uint8List bytes, {
   VoidCallback? onSave,
+  void Function(BuildContext)? onOptions,
 }) async {
   await SecureScreen.enable();
   if (!context.mounted) return;
@@ -23,6 +24,14 @@ Future<void> showPrivatePhoto(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
           actions: [
+            if (onOptions != null)
+              Builder(
+                builder: (viewer) => IconButton(
+                  tooltip: 'Süre ve hatırlatma',
+                  onPressed: () => onOptions(viewer),
+                  icon: const Icon(Icons.more_time),
+                ),
+              ),
             if (onSave != null)
               IconButton(
                 tooltip: 'Telefona kaydet',

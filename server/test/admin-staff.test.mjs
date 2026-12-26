@@ -1,7 +1,7 @@
 // Uygulama içi yönetim uçlarında yetkisiz isteklerin reddedilmesi.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adminAction,accountMe,assertGroupsOpen,STAFF_PERMS} from '../src/admin_staff.mjs';
+import {adminAction,accountMe,assertGroupsOpen,panelActor,assertPanelRoute,STAFF_PERMS} from '../src/admin_staff.mjs';
 
 const authAdmin={async updateUser(){},async revokeRefreshTokens(){}};
 function fakePool(staff={}){
@@ -77,7 +77,23 @@ test('a timed-out group accepts no new message but read receipts still pass',asy
 
 test('account/me returns only the role and permissions',async()=>{
  const pool=fakePool({s:['viewReports']});
- assert.deepEqual(await accountMe(pool,{uid:'v'},'boss'),{admin:false,perms:[]});
- assert.deepEqual(await accountMe(pool,{uid:'s'},'boss'),{admin:false,perms:['viewReports']});
- assert.deepEqual(await accountMe(pool,{uid:'boss'},'boss'),{admin:true,perms:STAFF_PERMS});
+ assert.deepEqual(await accountMe(pool,{uid:'v'},'boss'),{admin:false,perms:[],panel:false});
+ assert.deepEqual(await accountMe(pool,{uid:'s'},'boss'),{admin:false,perms:['viewReports'],panel:false});
+ assert.deepEqual(await accountMe(pool,{uid:'boss'},'boss'),{admin:true,perms:STAFF_PERMS,panel:true});
+});
+
+test('panel entry needs webPanel and opens only the chosen sections',async()=>{
+ const pool=fakePool({s:['viewReports'],w:['webPanel'],r:['webPanel','panel.reports.view']});
+ await assert.rejects(panelActor(pool,'s','boss'),forbidden);
+ await assert.rejects(panelActor(pool,'u','boss'),forbidden);
+ const empty=await panelActor(pool,'w','boss');
+ assert.throws(()=>assertPanelRoute(empty,'GET','reports'),forbidden);
+ const reader=await panelActor(pool,'r','boss');
+ assertPanelRoute(reader,'GET','reports');
+ for(const [method,route] of [['POST','reports/close'],['GET','logs'],['POST','password'],['POST','rollback'],
+   ['POST','accounts/delete'],['POST','password-reset-approve'],['GET','message']])
+  assert.throws(()=>assertPanelRoute(reader,method,route),forbidden,route);
+ assert.deepEqual((await call(pool,'boss','staff',{uid:'v',perms:['panel.bans.manage']})).perms,[]);
+ assert.deepEqual((await call(pool,'boss','staff',{uid:'v',perms:['webPanel','panel.bans.manage']})).perms,
+  ['webPanel','panel.bans.manage','panel.bans.view']);
 });

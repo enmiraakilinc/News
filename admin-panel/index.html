@@ -17,19 +17,28 @@
     <p id="app-link-info" class="info" role="status" hidden></p>
     <p id="status" role="status"></p>
 
-    <form id="login" hidden>
-      <h2>Panele giriş</h2>
-      <p class="hint">Güvenlik için panel her açılışta şifre ister.</p>
-      <label>Panel şifresi
-        <input type="password" id="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit">Giriş yap</button>
-    </form>
+    <div id="login" hidden>
+      <form id="code-form">
+        <h2>Panele giriş</h2>
+        <p class="hint">Uygulamada Ayarlar &gt; Güvenlik &gt; "Bilgisayardan giriş kodu" ile kod al. Kod bir kez kullanılır, 3 dakika geçerlidir.</p>
+        <label>Giriş kodu
+          <input type="text" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX" required>
+        </label>
+        <button type="submit">Giriş yap</button>
+      </form>
+      <form id="password-login">
+        <p class="hint">Şifreyle giriş yalnızca sunucuya SSH tüneliyle bağlanınca çalışır.</p>
+        <label>Panel şifresi
+          <input type="password" id="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="secondary">Şifreyle gir</button>
+      </form>
+    </div>
 
     <section id="panel" hidden>
       <p class="toolbar">
         <button type="button" id="refresh">Yenile</button>
-        <button type="button" id="show-password" class="secondary" aria-expanded="false" aria-controls="password-form">Şifreyi değiştir</button>
+        <button type="button" id="show-password" data-need="founder" class="secondary" aria-expanded="false" aria-controls="password-form">Şifreyi değiştir</button>
         <button type="button" id="logout" class="secondary">Çıkış</button>
       </p>
 
@@ -51,6 +60,7 @@
         </p>
       </form>
 
+      <div data-need="founder">
       <h2>Güncelleme mesajı</h2>
       <form id="message-form">
         <fieldset>
@@ -81,6 +91,9 @@
         </p>
       </dialog>
 
+      </div>
+
+      <div data-need="panel.resets.view">
       <h2>Şifre Sıfırlama Talepleri</h2>
       <table class="cards">
         <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>E-posta / talep</th><th>Durum</th><th>Ayrıntı</th><th>İşlem</th></tr></thead>
@@ -88,6 +101,9 @@
       </table>
       <p id="resets-empty" class="hint">Şifre sıfırlama kaydı yok.</p>
 
+      </div>
+
+      <div data-need="panel.reports.view">
       <h2>Şikâyetler</h2>
       <p class="hint">Mesajlar şikâyet anında sunucudan alınır ve 90 gün saklanır.</p>
       <table class="cards">
@@ -96,6 +112,9 @@
       </table>
       <p id="reports-empty" class="hint">Şikâyet yok.</p>
 
+      </div>
+
+      <div data-need="panel.accounts.view">
       <h2>Kayıtlı Hesaplar</h2>
       <table class="cards">
         <thead>
@@ -105,6 +124,9 @@
       </table>
       <p id="accounts-empty" class="hint">Kayıtlı hesap yok.</p>
 
+      </div>
+
+      <div data-need="panel.bans.view">
       <h2>Engellenen Hesaplar</h2>
       <table class="cards">
         <thead><tr><th>Kullanıcı</th><th>UID</th><th>Sebep</th><th>Engellenme zamanı</th><th>Şikâyet mesajları</th><th>İşlem</th></tr></thead>
@@ -112,6 +134,9 @@
       </table>
       <p id="bans-empty" class="hint">Engellenen hesap yok.</p>
 
+      </div>
+
+      <div data-need="panel.releases.view">
       <h2>Sürüm Geri Alma (Rollback)</h2>
       <table class="cards">
         <thead>
@@ -119,6 +144,7 @@
         </thead>
         <tbody id="releases"></tbody>
       </table>
+      </div>
     </section>
   </main>
   <script type="module" src="/admin/app-link.js"></script>

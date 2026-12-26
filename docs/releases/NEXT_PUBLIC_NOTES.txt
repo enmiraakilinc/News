@@ -1,3 +1,6 @@
 Yenilikler:
-• Sohbete basılı tutup sabitleyebilirsin; Mektuplar en üstte kalır.
-• Sohbet gizleme: gizlediğin sohbet, arama çubuğuna kendi kodunu yazınca görünür.
+• Tema: tam sayfa ayar, ayrı arka planlar, renk kodu, buton, üst çubuk, iki renkli zemin ve balon şeffaflığı.
+• Gizli sohbet şifresi kelime de olabiliyor; Ayarlar'dan değiştirilebiliyor.
+• Fotoğraf için süre hatırlatması ve süre uzatma isteği; "Aklımdasın" kalbinin rengi seçilebiliyor.
+• "Haberlere gönder" sohbet menüsünde; mesaj balonları daha az yer kaplıyor.
+• Yetkilendirme ve web yönetim paneli girişi yenilendi.
