@@ -61,6 +61,48 @@ class ActiveConversation {
   }
 }
 
+/// Sabitlenen ve gizlenen sohbetler; yalnizca bu telefonda, hesap basina
+/// tutulur. Gizli kimlikler virgullu tek metindir, Android bildirim servisi de
+/// ayni anahtari okur.
+class ChatFlags {
+  static final changes = ValueNotifier<int>(0);
+  static Set<String> pinned = {};
+  static Set<String> hidden = {};
+  static String? codeHash;
+  static String _uid = '';
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Oturum henuz yuklenmediyse son hesap: gizli sohbet bir an bile gorunmesin.
+    _uid = CoupleService.uid ?? prefs.getString('my_uid') ?? '';
+    Set<String> ids(String key) =>
+        (prefs.getString(key) ?? '').split(',').where((id) => id != '').toSet();
+    pinned = ids('chat_pinned_ids_$_uid');
+    hidden = ids('chat_hidden_ids_$_uid');
+    codeHash = prefs.getString('chat_hidden_code_$_uid');
+    changes.value++;
+  }
+
+  static Future<void> setCode(String hash) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('chat_hidden_code_$_uid', hash);
+    codeHash = hash;
+  }
+
+  static Future<void> togglePinned(String id) =>
+      _toggle(pinned, 'chat_pinned_ids_$_uid', id);
+
+  static Future<void> toggleHidden(String id) =>
+      _toggle(hidden, 'chat_hidden_ids_$_uid', id);
+
+  static Future<void> _toggle(Set<String> set, String key, String id) async {
+    if (!set.remove(id)) set.add(id);
+    changes.value++;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, set.join(','));
+  }
+}
+
 int unreadMessageCount(
   Iterable<ChatMessage> messages, {
   String? userId,
@@ -116,9 +158,19 @@ class _ChatTotalBadgeState extends State<ChatTotalBadge> {
     if (mounted) setState(() {});
   }
 
+  // Gizli liste okunmadan sayi gosterilmez.
+  bool _flagsReady = false;
+
   @override
   void initState() {
     super.initState();
+    ChatFlags.changes.addListener(_recount);
+    unawaited(
+      ChatFlags.load().then((_) {
+        _flagsReady = true;
+        if (mounted) setState(() {});
+      }),
+    );
     ChatReadMemory.seen.addListener(_recount);
     unawaited(ChatReadMemory.ensure());
     _chats = ChatService.conversations().listen((chats) {
@@ -145,6 +197,7 @@ class _ChatTotalBadgeState extends State<ChatTotalBadge> {
   @override
   void dispose() {
     ChatReadMemory.seen.removeListener(_recount);
+    ChatFlags.changes.removeListener(_recount);
     _chats?.cancel();
     for (final sub in _subscriptions.values) {
       sub.cancel();
@@ -155,7 +208,9 @@ class _ChatTotalBadgeState extends State<ChatTotalBadge> {
   @override
   Widget build(BuildContext context) => YeniRozet(
     widget.baseCount +
-        _counts.values.fold<int>(0, (total, value) => total + value),
+        _counts.entries
+            .where((e) => _flagsReady && !ChatFlags.hidden.contains(e.key))
+            .fold<int>(0, (total, e) => total + e.value),
   );
 }
 

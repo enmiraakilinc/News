@@ -50,8 +50,13 @@ class WakeMessageReceiver : BroadcastReceiver() {
         val events = prefs.getString("events_$uid", "")!!.split(',').filter { it.isNotEmpty() }
         if (eventId in events) return
         val volume = (intent.getStringExtra("volume")?.toDoubleOrNull() ?: 0.3).coerceIn(0.0, 1.0)
+        // Gizli sohbetten gelen uyandirmanin notu bildirimde gorunmez.
+        val hidden = source.removePrefix("chat/") in context
+            .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getString("flutter.chat_hidden_ids_$uid", "").orEmpty().split(',')
+        val note = if (hidden) "" else intent.getStringExtra("note") ?: ""
         val alarm = Intent(context, WakeAlarmService::class.java)
-            .putExtra("uid", uid).putExtra("volume", volume).putExtra("note", intent.getStringExtra("note") ?: "")
+            .putExtra("uid", uid).putExtra("volume", volume).putExtra("note", note)
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(alarm) else context.startService(alarm)
             prefs.edit().putString("events_$uid", (events.takeLast(19) + eventId).joinToString(",")).apply()

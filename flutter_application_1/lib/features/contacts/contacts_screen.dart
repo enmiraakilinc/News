@@ -28,6 +28,8 @@ import '../../core/utils/user_errors.dart';
 import '../account/blocked.dart';
 import '../account/profile_screen.dart';
 import '../../core/widgets/above_menu.dart';
+import '../../core/utils/search_text.dart';
+import '../home/entry_screen.dart' show hashPin, pinMatches;
 
 class _UnreadMessagesDivider extends StatelessWidget {
   const _UnreadMessagesDivider();
@@ -73,7 +75,78 @@ class ContactsScreen extends StatefulWidget {
   State<ContactsScreen> createState() => _ContactsScreenState();
 }
 
-class _ContactsScreenState extends State<ContactsScreen> {
+class _ContactsScreenState extends State<ContactsScreen>
+    with WidgetsBindingObserver {
+  final _query = TextEditingController();
+  bool _flagsReady = false;
+
+  Future<void> _loadFlags() async {
+    await ChatFlags.load();
+    if (mounted) setState(() => _flagsReady = true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Arka plana gecince gizli kod arama kutusunda kalmasin.
+    if (state != AppLifecycleState.resumed && _query.text.isNotEmpty) {
+      setState(_query.clear);
+    }
+  }
+
+  bool get _codeTyped =>
+      ChatFlags.codeHash != null &&
+      pinMatches(_query.text, ChatFlags.codeHash!);
+
+  /// Kod yazilinca yalnizca gizliler; yoksa gizliler disindakiler, sabitler once.
+  List<Conversation> _visible() {
+    if (_codeTyped) {
+      return _conversations
+          .where((chat) => ChatFlags.hidden.contains(chat.id))
+          .toList();
+    }
+    final query = searchText(_query.text.trim());
+    final shown = _conversations.where(
+      (chat) =>
+          !ChatFlags.hidden.contains(chat.id) &&
+          searchText(
+            ContactNames.name(chat.id, chat.displayTitle),
+          ).contains(query),
+    );
+    return [
+      ...shown.where((chat) => ChatFlags.pinned.contains(chat.id)),
+      ...shown.where((chat) => !ChatFlags.pinned.contains(chat.id)),
+    ];
+  }
+
+  Future<void> _hide(Conversation chat) async {
+    if (ChatFlags.codeHash == null) {
+      final code = await _ask(
+        'Gizli kod belirle',
+        '4-8 rakam. Unutursan gizli sohbetler açılamaz.',
+        numeric: true,
+      );
+      if (code == null || !mounted) return;
+      final again = await _ask('Gizli kodu tekrar yaz', '', numeric: true);
+      if (again == null || !mounted) return;
+      if (code.length < 4 || code != again) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Kod en az 4 rakam olmalı ve iki yazım aynı olmalı.'),
+          ),
+        );
+        return;
+      }
+      await ChatFlags.setCode(hashPin(code));
+    }
+    await ChatFlags.toggleHidden(chat.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Gizlendi. Görmek için arama kutusuna gizli kodunu yaz.'),
+      ),
+    );
+  }
+
   late Stream<List<Conversation>> _stream;
   late Future<String?> _profile;
   String? _profileName;
@@ -147,6 +220,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
     _stream = (widget.conversationsLoader ?? ChatService.conversations)();
     _profile = _loadProfile();
     ContactNames.changes.addListener(_contactsChanged);
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadFlags());
     _refreshContacts();
   }
 
@@ -170,6 +245,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
   @override
   void dispose() {
     ContactNames.changes.removeListener(_contactsChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _query.dispose();
     super.dispose();
   }
 
@@ -194,8 +271,22 @@ class _ContactsScreenState extends State<ContactsScreen> {
       );
 
   Future<void> _chatMenu(Conversation chat) async {
+    final hidden = ChatFlags.hidden.contains(chat.id);
     final choice = await _pick([
-      ('rename', Icons.edit_outlined, 'Adını değiştir', null),
+      if (!hidden)
+        (
+          'pin',
+          Icons.push_pin_outlined,
+          ChatFlags.pinned.contains(chat.id) ? 'Sabitlemeyi kaldır' : 'Sabitle',
+          null,
+        ),
+      (
+        'hide',
+        hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+        hidden ? 'Gizlemeyi kaldır' : 'Gizle',
+        null,
+      ),
+      ('rename',Icons.edit_outlined, 'Adını değiştir', null),
       if (!chat.group) ('delete', Icons.delete_outline, 'Kişiyi sil', null),
       ('report', Icons.flag_outlined, 'Şikâyet et ve engelle', null),
     ]);
@@ -204,6 +295,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
       await _remove(chat);
     } else if (choice == 'report') {
       await _report(chat);
+    } else if (choice == 'pin') {
+      await ChatFlags.togglePinned(chat.id);
+      if (mounted) setState(() {});
+    } else if (choice == 'hide') {
+      if (hidden) {
+        await ChatFlags.toggleHidden(chat.id);
+      } else {
+        await _hide(chat);
+      }
+      if (mounted) setState(() {});
     } else {
       await ContactNames.rename(context, chat.id, chat.displayTitle);
       if (mounted) setState(() {});
@@ -324,6 +425,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
       _stream = (widget.conversationsLoader ?? ChatService.conversations)();
       _profile = _loadProfile();
     });
+    // Hesap degismis olabilir.
+    unawaited(_loadFlags());
     _refreshContacts();
   }
 
@@ -475,7 +578,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _group() async {
     final contacts = <String, String>{};
     // Gruba yalnizca birebir sohbet kisileri eklenir; grup sohbetleri taranmaz.
-    for (final chat in _conversations.where((c) => !c.group)) {
+    for (final chat in _conversations.where(
+      (c) => !c.group && !ChatFlags.hidden.contains(c.id),
+    )) {
       for (final entry in chat.names.entries) {
         if (entry.key != CoupleService.uid) contacts[entry.key] = entry.value;
       }
@@ -571,6 +676,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
     if (mounted) {
       setState(() {
+        _query.clear();
         _stream = (widget.conversationsLoader ?? ChatService.conversations)();
       });
     }
@@ -653,6 +759,22 @@ class _ContactsScreenState extends State<ContactsScreen> {
           thickness: 6,
           color: Theme.of(context).colorScheme.outlineVariant,
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          child: TextField(
+            key: const ValueKey('chat-search'),
+            controller: _query,
+            // Klavye gizli kodu ogrenip onermesin.
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Sohbet ara',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+            ),
+          ),
+        ),
         Expanded(
           child: FutureBuilder<String?>(
             future: _profile,
@@ -698,7 +820,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             error: snapshot.error,
                           );
                         }
-                        if (!snapshot.hasData && _conversations.isEmpty) {
+                        if (!_flagsReady ||
+                            !snapshot.hasData && _conversations.isEmpty) {
                           return const Center(
                             child: CircularProgressIndicator(),
                           );
@@ -714,13 +837,15 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             ),
                           );
                         }
+                        final chats = _visible();
                         return ListView.separated(
-                          itemCount: _conversations.length,
+                          itemCount: chats.length,
                           separatorBuilder: (_, _) =>
                               const Divider(height: 1, indent: 76),
                           itemBuilder: (context, index) {
-                            final chat = _conversations[index];
+                            final chat = chats[index];
                             return ListTile(
+                              key: ValueKey('chat-row-${chat.id}'),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 18,
                                 vertical: 8,
@@ -750,7 +875,14 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                     ? '${chat.members.length} kişi • Grup sohbeti'
                                     : 'Birebir sohbet',
                               ),
-                              trailing: ChatUnreadBadge(chatId: chat.id),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (ChatFlags.pinned.contains(chat.id))
+                                    const Icon(Icons.push_pin, size: 16),
+                                  ChatUnreadBadge(chatId: chat.id),
+                                ],
+                              ),
                               onLongPress: () => _chatMenu(chat),
                               onTap: () => _openChat(chat),
                             );

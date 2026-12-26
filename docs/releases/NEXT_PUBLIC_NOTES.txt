@@ -1,6 +1,3 @@
 Yenilikler:
-• Mesajı sağa kaydırınca yanıtla, sola kaydırınca menü açılıyor; basılı tutup birden fazla mesaj seçebilirsin. "Kendimden sil" eklendi.
-• Ders notları: kamerayla tarayıp PDF yapma, "Yeni" işareti, süre dolmadan hatırlatma ve internetsiz kullanma.
-• Sohbet üst barı sadeleşti: kalp, aramalar ve diğer seçenekler.
-• Gün sayısı ve geri sayım artık özel günlerin kendi satırında.
-• Hız iyileştirmeleri ve hata düzeltmeleri.
+• Sohbete basılı tutup sabitleyebilirsin; Mektuplar en üstte kalır.
+• Sohbet gizleme: gizlediğin sohbet, arama çubuğuna kendi kodunu yazınca görünür.

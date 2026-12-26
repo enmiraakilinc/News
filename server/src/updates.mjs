@@ -57,6 +57,19 @@ export async function listReleases(store,directory=releasesDirectory()){
  for(const release of all.releases)if(await isFile(path.join(directory,release.name+'.apk')))present.push(release);
  return {...all,releases:present.filter((release,index)=>index<3||release.name===all.active)};
 }
+// Güncelleme mesajı için bilinen bütün sürümlerin notları. APK silinmiş olabilir;
+// katalogdaki not boşsa sürümün kendi .json kaydına bakılır.
+export async function releaseNotes(store,directory=releasesDirectory()){
+ const items=new Map((await allReleases(store,directory)).releases.map(r=>[r.name,r]));
+ let names=[];
+ try{names=(await readdir(directory)).filter(name=>/^\d+\.\d+\.\d+\.json$/.test(name));}catch{}
+ for(const file of names){
+  const meta=releaseOf(await readJson(path.join(directory,file)));
+  if(meta&&!items.get(meta.name)?.notes)items.set(meta.name,meta);
+ }
+ return [...items.values()].sort((a,b)=>b.code-a.code)
+  .map(({name,code,notes})=>({name,code,notes:notes.replace(/^Build code:\s*\d+\s*$/gim,'').trim()}));
+}
 export async function activateRelease(store,name,directory=releasesDirectory()){
  if(!versionName.test(name))throw new ApiError(400,'invalid-argument','Sürüm adı geçersiz.');
  const listed=await allReleases(store,directory);

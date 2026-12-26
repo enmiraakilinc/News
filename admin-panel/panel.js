@@ -56,6 +56,8 @@ function showLogin(message, error = Boolean(message)) {
   sessionStorage.removeItem(TAB_KEY);
   $('#panel').hidden = true;
   $('#password-form').hidden = true;
+  $('#message-confirm').close();
+  $('#message-password').value = '';
   $('#login').hidden = false;
   showStatus(message || '', error);
   $('#password').focus();
@@ -272,6 +274,91 @@ async function loadPasswordResets() {
   }
 }
 
+// Güncelleme mesajı. Hiçbir şey kendiliğinden gönderilmez.
+let releaseList = [];
+let textEdited = false;
+let batchId = null; // Aynı metin yeniden gönderilirse sunucu ikinci kez yazmaz.
+let pending = null; // Onay penceresinde gösterilen gönderim.
+
+function mergeNotes(releases) {
+  if (releases.length === 1) return releases[0].notes;
+  return releases.filter((r) => r.notes).map((r) => `Sürüm ${r.name}\n${r.notes}`).join('\n\n');
+}
+
+function checkbox(value, text, checked) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = value;
+  input.checked = checked;
+  label.append(input, textElement('span', text));
+  return label;
+}
+
+const checkedValues = (selector) => [...document.querySelectorAll(selector + ' input:checked')].map((input) => input.value);
+
+async function loadMessage() {
+  const data = await api('/admin/api/message');
+  const first = !releaseList.length;
+  releaseList = data.releases || [];
+  const versions = new Set(first ? releaseList.slice(0, 1).map((r) => r.name) : checkedValues('#message-releases'));
+  const people = new Set(checkedValues('#message-recipients'));
+  $('#message-releases').replaceChildren(...releaseList.map((r) => checkbox(r.name, r.notes ? r.name : `${r.name} (not yok)`, versions.has(r.name))));
+  $('#message-recipients').replaceChildren(...(data.recipients?.length
+    ? data.recipients.map((p) => checkbox(p.chatId, p.name, people.has(p.chatId)))
+    : [textElement('span', 'Birebir sohbet yok.')]));
+  // Yenileme, elle yazılan metnin üstüne yazmaz.
+  if (!textEdited) $('#message-text').value = mergeNotes(releaseList.filter((r) => versions.has(r.name)));
+}
+
+$('#message-releases').addEventListener('change', (event) => {
+  if (textEdited && !confirm('Elle yaptığın değişiklikler silinip seçili sürümlerin notları yazılsın mı?')) {
+    event.target.checked = !event.target.checked;
+    return;
+  }
+  const versions = new Set(checkedValues('#message-releases'));
+  $('#message-text').value = mergeNotes(releaseList.filter((r) => versions.has(r.name)));
+  textEdited = false;
+  batchId = null;
+});
+$('#message-text').addEventListener('input', () => { textEdited = true; batchId = null; });
+$('#message-new').addEventListener('click', () => {
+  if (textEdited && !confirm('Yazdığın metin silinsin mi?')) return;
+  for (const input of document.querySelectorAll('#message-releases input')) input.checked = false;
+  $('#message-text').value = '';
+  textEdited = true;
+  batchId = null;
+  $('#message-text').focus();
+});
+$('#message-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const chatIds = checkedValues('#message-recipients');
+  const text = $('#message-text').value.trim();
+  if (!chatIds.length || !text) { showStatus('En az bir alıcı seç ve mesajı yaz.', true); return; }
+  batchId ??= crypto.randomUUID();
+  pending = {batchId, chatIds, text};
+  const names = [...document.querySelectorAll('#message-recipients input:checked')].map((input) => input.parentElement.textContent);
+  $('#message-confirm-recipients').textContent = `${names.length} alıcı: ${names.join(', ')}`;
+  $('#message-confirm-text').textContent = text;
+  $('#message-confirm').showModal();
+});
+$('#message-cancel').addEventListener('click', () => $('#message-confirm').close());
+$('#message-send').addEventListener('click', () => run(async () => {
+  const request = pending;
+  pending = null;
+  $('#message-confirm').close();
+  if (!request) return;
+  const password = $('#message-password').value;
+  $('#message-password').value = '';
+  $('#message-results').replaceChildren();
+  showStatus('Gönderiliyor...');
+  const data = await api('/admin/api/message/send', {method: 'POST', body: JSON.stringify({...request, password})});
+  const labels = {sent: 'Gönderildi', duplicate: 'Zaten gönderilmişti, yinelenmedi', failed: 'Gönderilemedi'};
+  $('#message-results').replaceChildren(...data.results.map((r) => textElement('li', `${r.name}: ${labels[r.status]}${r.message ? ' (' + r.message + ')' : ''}`)));
+  const failed = data.results.some((r) => r.status === 'failed');
+  showStatus(failed ? 'Bazı alıcılara gönderilemedi; ayrıntı Güncelleme mesajı bölümünde.' : 'Gönderim tamamlandı.', failed);
+}));
+
 async function run(task) {
   try {
     await task();
@@ -285,7 +372,7 @@ async function loadAll() {
   // Engel listesi hesap listesinden önce yüklenir (hesaplarda "Engelli" işareti için).
   // Bir bölüm hata verse bile diğerleri yüklenir.
   const bans = await Promise.allSettled([loadBans()]);
-  const results = [...bans, ...await Promise.allSettled([loadReports(), loadPasswordResets(), loadAccounts(), loadReleases()])];
+  const results = [...bans, ...await Promise.allSettled([loadReports(), loadPasswordResets(), loadAccounts(), loadReleases(), loadMessage()])];
   const login = results.find((r) => r.status === 'rejected' && r.reason instanceof LoginRequired);
   if (login) return showLogin(login.reason.message);
   const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message || 'Bilinmeyen hata');

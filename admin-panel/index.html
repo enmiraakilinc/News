@@ -51,6 +51,36 @@
         </p>
       </form>
 
+      <h2>Güncelleme mesajı</h2>
+      <form id="message-form">
+        <fieldset>
+          <legend>Sürüm notları</legend>
+          <div id="message-releases" class="choices"></div>
+        </fieldset>
+        <p class="toolbar"><button type="button" id="message-new" class="secondary">Yeni mesaj oluştur</button></p>
+        <label>Mesaj metni
+          <textarea id="message-text" rows="10" maxlength="4000" required></textarea>
+        </label>
+        <fieldset>
+          <legend>Alıcılar (birebir sohbetlerin)</legend>
+          <div id="message-recipients" class="choices"></div>
+        </fieldset>
+        <label>Uygulama hesabı parolan
+          <input type="password" id="message-password" autocomplete="off" maxlength="200" required>
+        </label>
+        <button type="submit">Gönder</button>
+        <ul id="message-results"></ul>
+      </form>
+      <dialog id="message-confirm" aria-labelledby="message-confirm-title">
+        <h2 id="message-confirm-title">Gönderimi onayla</h2>
+        <p id="message-confirm-recipients"></p>
+        <pre id="message-confirm-text"></pre>
+        <p class="toolbar">
+          <button type="button" id="message-cancel" class="secondary" autofocus>Vazgeç</button>
+          <button type="button" id="message-send">Gönder</button>
+        </p>
+      </dialog>
+
       <h2>Şifre Sıfırlama Talepleri</h2>
       <table class="cards">
         <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>E-posta / talep</th><th>Durum</th><th>Ayrıntı</th><th>İşlem</th></tr></thead>

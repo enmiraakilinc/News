@@ -3,7 +3,8 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {privateUpdate,listReleases,activateRelease} from './updates.mjs';
+import {privateUpdate,listReleases,activateRelease,releaseNotes} from './updates.mjs';
+import {listRecipients,sendAdminMessage} from './admin_message.mjs';
 import {mediaBinary} from './media_binary.mjs';
 import {recordPresence} from './presence.mjs';
 import {authenticateLegacyWake} from './legacy_wake.mjs';
@@ -276,6 +277,19 @@ const server=http.createServer(async(request,response)=>{
    if(request.method==='POST'&&url.pathname==='/admin/api/rollback'){
     const body=await bodyOf(request,1024);
     send(response,200,await activateRelease(services.store,body?.name));return;
+   }
+   if(url.pathname==='/admin/api/message'||url.pathname==='/admin/api/message/send'){
+    // Kişi listesi ve gönderim, yerel tünelde de panel parolasıyla açılmış oturum ister.
+    if(!await panelAuth.valid(cookieValue(request.headers.cookie,ADMIN_COOKIE)))throw new ApiError(401,'unauthenticated','Panele giris yap.');
+    const adminUid=process.env.NEURAL_ADMIN_UID;
+    if(request.method==='GET'&&url.pathname==='/admin/api/message'){
+     const [releases,recipients]=await Promise.all([releaseNotes(services.store),listRecipients(pool,adminUid)]);
+     send(response,200,{releases,recipients});return;
+    }
+    if(request.method==='POST'&&url.pathname==='/admin/api/message/send'){
+     await ready();
+     send(response,200,await sendAdminMessage(await bodyOf(request,32768),{pool,services,authAdmin:getAuth(),adminUid,apiKey:process.env.FIREBASE_API_KEY}));return;
+    }
    }
    if(request.method==='GET'&&url.pathname==='/admin/api/logs'){
     send(response,200,await listAccounts(pool));return;

@@ -147,7 +147,11 @@ class AppMessagingService : FlutterFirebaseMessagingService() {
             }
         }
 
-        val customText = preferences.getString("flutter.tmpl_chat_messages", null)?.trim()
+        // Gizli sohbette kullanicinin ozel metni de kullanilmaz; isim icerebilir.
+        val hidden = chatId != null && chatId in
+            preferences.getString("flutter.chat_hidden_ids_$recipient", "").orEmpty().split(',')
+        val customText = if (hidden) null
+            else preferences.getString("flutter.tmpl_chat_messages", null)?.trim()
         val baseBody = customText?.takeIf { it.isNotEmpty() } ?: "Yeni mesajın var."
         // Kok sebep (ilk 1-2 mesajdan sonra ses/titresim yok): her mesaj ayni
         // numarali (898), ayni metinli bildirimi guncelliyordu. Android icerigi

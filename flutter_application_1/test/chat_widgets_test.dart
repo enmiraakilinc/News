@@ -139,9 +139,76 @@ void main() {
     await tester.pump(const Duration(seconds: 24));
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('Pinned chats move up; hidden chats need the secret code', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    Conversation chat(String id, String name) => Conversation(
+      id: id,
+      group: true,
+      title: name,
+      members: [],
+      names: {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContactsScreen(
+          profileLoader: () async => 'Ben',
+          contactLoader: () async {},
+          conversationsLoader: () =>
+              Stream.value([chat('a', 'Ada'), chat('b', 'Bora')]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+
+    await tester.longPress(find.text('Bora'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sabitle'));
+    await tester.pumpAndSettle();
+    expect(top('Bora'), lessThan(top('Ada')));
+    expect(top('Posni'), lessThan(top('Bora')));
+
+    await tester.longPress(find.text('Ada'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gizle'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.enterText(find.byType(TextField).last, '2468');
+      await tester.tap(find.text('Kaydet'));
+      // _ask kapanis animasyonu icin 300 ms bekler.
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Ada'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('chat_hidden_ids_'), 'a');
+    expect(prefs.getString('chat_hidden_code_'), startsWith('v1:'));
+    expect(prefs.getString('chat_hidden_code_'), isNot(contains(':2468')));
+
+    final search = find.byKey(const ValueKey('chat-search'));
+    await tester.enterText(search, 'ada');
+    await tester.pumpAndSettle();
+    expect(find.text('Ada'), findsNothing);
+    await tester.enterText(search, '2468');
+    await tester.pumpAndSettle();
+    expect(find.text('Ada'), findsOneWidget);
+    expect(find.text('Bora'), findsNothing);
+    await tester.longPress(find.text('Ada'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gizlemeyi kaldır'));
+    await tester.pumpAndSettle();
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    expect(find.text('Ada'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 24));
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final video in [false, true]) {
     testWidgets(
-      'Multiple ${video ? 'videos' : 'photos'} use one confirmation and cancellation sends nothing',
+      'Multiple${video ? 'videos' : 'photos'} use one confirmation and cancellation sends nothing',
       (tester) async {
         var sent = 0;
         await tester.pumpWidget(

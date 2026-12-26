@@ -16,6 +16,17 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Panel: guncelleme mesaji (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Surum notlarindan veya bos metinden, secilen birebir sohbetlere yonetici adiyla mesaj.
+- [ ] `cd server; npm test` ve `node --check src/admin_message.mjs`.
+- [ ] Sunucu .env: FIREBASE_API_KEY. API + admin-panel/ yayini (onayla). SQL yok.
+- [ ] Uygulamadaki (telefonda) gizli sohbetler panelin alici listesinde gorunur; karar ver.
+
+### 1.20.1: sohbet sabitleme ve gizleme (26 Aralik 2026) - kodda, TEST EDILMEDI
+- Basili tut: Sabitle / Gizle. Gizli sohbet, arama kutusuna gizli kod yazilinca gorunur.
+- [ ] flutter analyze + flutter test (`test/chat_widgets_test.dart`), Kotlin derlemesi.
+- [ ] Telefonda dene. Sunucu yayini/SQL gerekmiyor.
+
 ### Ders notlari: tarama, "Yeni", sure hatirlatmasi, internetsiz (26 Aralik 2026) - kodda, TEST EDILMEDI
 - Kamerayla tarama -> PDF (`course_scan.dart`), "Yeni" isareti, 1 gun once bildirim
   (`course_expiry.dart`, varsayilan kapali), ortak ders klasorunu indirme (`course_offline.dart`).
@@ -815,3 +826,5 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: sunucu (026) ve Worker yayinlandi; 1.19.0 (2145) test APK derlendi, yayinlanmadi, commit yok.
 - [x] 26.12: 1.19.0 (2145) yayinlandi, 4bf24c8. Telefonda denenmedi.
 - [x] 26.12: gun karti ozel gunlerin altina tasindi (APK bekliyor).
+- [x] 26.12: 1.20.0 (2146) yayinlandi, 496e7de. Telefonda denenmedi. Telegram botu Claude Code koprusune gecti (kurulum bekliyor).
+- [x] 26.12: 1.20.1 (2147) yayinlandi: sohbet sabitle/gizle, panelde Guncelleme mesaji (sunucu+panel canli). Telefonda ve panelde denenmedi.

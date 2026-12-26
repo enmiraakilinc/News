@@ -1,22 +1,14 @@
 # Ücretsiz proje botu — etkin
 
-## Basit yerel kod geliştirme (yeni)
+## Basit yerel kod geliştirme
 
 `/start` → `/proje uygulama` → yapılacak işi normal mesaj olarak yaz.
-PC ajanının `codex_projects` listesinde izin verilen projelerde, yerel ChatGPT
-oturumlu Codex dosyaları düzenler. VS Code'da aynı klasör açıkken değişiklikleri
-görebilirsin; editörün açık olması şart değildir. Bilgisayar ve ajan açık olmalı.
-Bu bağlantı ayrıca ücretli API açmaz; mevcut Codex kullanım kotası geçerlidir.
-`/eklenecek açıklama` yalnızca not kaydeder. `/ss` ayrıca ekran görüntüsü ister.
-Kod görevleri workspace-write ve otomatik onay incelemesiyle çalışır; yayınlama
-otomatik değildir. Python komutlarının ayrı `--allow-code` seçeneği kapalı kalır.
-`codex_bridge.py` ChatGPT girişini doğrular, API anahtarlarını alt sürece aktarmaz,
-15 dakika sınırı uygular ve uzun işler için kimlik doğrulamalı lease yeniler.
-Bu bölümdeki bağlantı, özel PC yapılandırması etkinleştirilip ajan yeniden
-başlatıldıktan ve Worker dağıtıldıktan sonra kullanılabilir; aşağıdaki eski
-geçiş raporu önceki dağıtımı anlatır.
+Bilgisayardaki ajan isteği Claude Code ile çalıştırır (`claude_bridge.py`): yalnızca proje
+dosyalarını okur ve düzenler, komut çalıştıramaz, yayın yapamaz. 15 dakika sınırı vardır ve
+bilgisayardaki Claude kullanım kotasından harcar. Bilgisayar açık olmalı.
+Linux kurulumu: `python3 tools/telegram-cloud-bot/pc_setup.py`
 
-17 Ekim 2026: mevcut `daisyschuster_bot` hesabı bu Worker'a bağlandı. Telegram webhook'u, canlı durum yanıtı ve `uygulama`/`bot` PC bağlantıları doğrulandı. Kaynaklar özel `kunduracimelek/bot` deposunun `cloud/` klasörüne kaydedildi. Ücretli plan/abonelik açılmadı. Yerel ChatGPT oturumlu Codex bağlantısı hazırdır; bulut emülatörü bağlı değildir.
+17 Ekim 2026: mevcut `daisyschuster_bot` hesabı bu Worker'a bağlandı. Telegram webhook'u, canlı durum yanıtı ve `uygulama`/`bot` PC bağlantıları doğrulandı. Kaynaklar özel `kunduracimelek/bot` deposunun `cloud/` klasörüne kaydedildi. Ücretli plan/abonelik açılmadı. bulut emülatörü bağlı değildir.
 
 Kullanmak için Telegram'da `/start`, ardından `/projeler` veya `/proje uygulama` yaz. Windows'taki mevcut ajan başlatıcısı korunarak yeni kimlik doğrulamalı ajanla değiştirildi; eski sürüm özel yedek klasöründe. Python komutlarını her açılışta otomatik etkinleştirme güvenlik incelemesince reddedildi, bu nedenle çalışan ajanda `--allow-code` kapalıdır. İstenirse yalnızca açıkça izin verilen yerel oturumda açılabilir.
 

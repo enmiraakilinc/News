@@ -28,6 +28,14 @@ form label { display: block; margin: 12px 0; }
 form input { display: block; margin-top: 6px; padding: 8px; width: min(320px, 100%); font: inherit; }
 form#password-form { background: #fff; border: 1px solid #eadfd2; border-radius: 10px; padding: 4px 16px 12px; margin-top: 12px; }
 
+fieldset { border: 1px solid #eadfd2; border-radius: 10px; background: #fff; margin: 12px 0; }
+.choices { max-height: 220px; overflow-y: auto; }
+.choices label { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.choices input { display: inline; width: auto; margin: 3px 0 0; }
+textarea { display: block; width: 100%; margin-top: 6px; padding: 8px; font: inherit; }
+dialog { width: min(560px, 94vw); border: 1px solid #e3c9ab; border-radius: 10px; }
+dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 45vh; overflow-y: auto; }
+
 /* Telefon: her satır bir kart, başlıklar hücrenin içinde yazılır. */
 @media (max-width: 900px) {
   main { padding: 14px; }
