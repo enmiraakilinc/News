@@ -26,6 +26,8 @@ import {listAccounts,listPasswordResetLogs,requestPasswordReset,completePassword
 import {turnServers,turnUsage} from './turn.mjs';
 import {accountMe,adminAction,assertGroupsOpen,panelActor,assertPanelRoute} from './admin_staff.mjs';
 import {createNewsFeed} from './news.mjs';
+import {dbSsl} from './db_ssl.mjs';
+import {gzipSync} from 'node:zlib';
 function loadEnv(){
  try{
   const file=readFileSync(new URL('../../.env',import.meta.url),'utf8');
@@ -41,7 +43,12 @@ function loadEnv(){
 }
 loadEnv();
 initializeApp({projectId:process.env.FIREBASE_PROJECT_ID});
-const pool=new pg.Pool({host:process.env.PGHOST||'/var/run/postgresql',database:process.env.PGDATABASE||'neural_haber',user:process.env.PGUSER||'neural_api',max:8,statement_timeout:10000,idle_in_transaction_session_timeout:10000});
+// PGPORT ve PGPASSWORD'u pg kendisi okur.
+const pool=new pg.Pool({host:process.env.PGHOST||'/var/run/postgresql',database:process.env.PGDATABASE||'neural_haber',user:process.env.PGUSER||'neural_api',ssl:dbSsl(),keepAlive:true,max:Number(process.env.NEURAL_DB_POOL)||8,statement_timeout:10000,idle_in_transaction_session_timeout:10000});
+// Uzak sunucu boştaki bağlantıyı kapatırsa süreç düşmesin; havuz yenisini açar.
+pool.on('error',error=>console.error(JSON.stringify({event:'database_idle_connection_failed',code:String(error.code??'unknown').slice(0,50)})));
+// 127.0.0.1 dışında dinlemek, önde nginx yerine barındırıcının vekil sunucusu var demektir.
+const listenHost=process.env.NEURAL_LISTEN_HOST||'127.0.0.1';
 // allowBanned yalnizca engelli kisinin kendi kaydi ve hesap silme icindir.
 async function authenticateActive(request,{allowReset=false,allowBanned=false}={}){
  const auth=await authenticate(request);
@@ -113,8 +120,15 @@ async function read(body,auth) {
  return body.kind==='count'?{count:r.rows[0].count}:{rows:body.query.limitToLast?r.rows.reverse():r.rows};
 }
 function send(response,status,body) {
- response.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
- response.end(JSON.stringify(body));
+ let data=JSON.stringify(body)??'';
+ const headers={'content-type':'application/json; charset=utf-8','cache-control':response.getHeader('cache-control')??'no-store','x-content-type-options':'nosniff'};
+ // Oracle'da sıkıştırmayı nginx yapar; nginx yoksa NEURAL_GZIP=1 ile burada yapılır.
+ if(process.env.NEURAL_GZIP==='1'&&data.length>=1024&&/\bgzip\b/.test(response.req.headers['accept-encoding']??'')){
+  data=gzipSync(data);headers['content-encoding']='gzip';headers.vary='accept-encoding';
+ }
+ // nginx gzip_min_length yalnızca content-length varsa işler.
+ response.writeHead(status,{...headers,'content-length':Buffer.byteLength(data)});
+ response.end(data);
 }
 function errorBody(e) {return {error:{code:e instanceof ApiError?e.code:'unavailable',message:e instanceof ApiError?e.message:'İşlem şu anda tamamlanamıyor. Biraz sonra yeniden dene.'}};}
 function logRequestFailure(error,request,stage='request'){
@@ -193,6 +207,10 @@ function adminFile(pathname){
 const newsFeed=createNewsFeed();
 const server=http.createServer(async(request,response)=>{
  try{
+  // nginx'in yazdığı X-Real-IP burada üretilir; istemcinin yolladığı değer ezilir. Bu başlık aynı
+  // zamanda isteği "dışarıdan" sayar, yani panel parolasız yerel tünel muamelesi görmez.
+  // shortcut: cf-connecting-ip Render'ın önündeki Cloudflare'a güvenir; başka barındırıcıda değiştir.
+  if(listenHost!=='127.0.0.1')request.headers['x-real-ip']=String(request.headers['cf-connecting-ip']??request.socket.remoteAddress);
   if(request.url==='/health'&&request.method==='GET'){await ready();send(response,200,{ok:true,status:'ready',mode:primary?'primary':'migration-bridge'});return;}
   if(request.url==='/account/me'&&request.method==='GET'){
    const auth=await authenticateActive(request);
@@ -224,7 +242,7 @@ const server=http.createServer(async(request,response)=>{
    await ready();
    send(response,200,{protocol:2,primaryWrites:primary});return;
   }
-  const configured=process.env.NEURAL_PUBLIC_URL;
+  const configured=process.env.NEURAL_PUBLIC_URL||process.env.RENDER_EXTERNAL_URL;
   const proto=request.socket?.encrypted?'https':'http';
   const url=new URL(request.url,configured||`${proto}://${request.headers.host||'localhost'}`);
   if(url.pathname==='/admin'||url.pathname.startsWith('/admin/')){
@@ -393,10 +411,11 @@ const server=http.createServer(async(request,response)=>{
    response.end(body);return;
   }
   if(request.method==='GET'&&url.pathname==='/news'){
-   response.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'max-age=300'});
    // news.json'a elle eklenen haberler RSS'ten gelenlerin önünde kalır.
    const manual=JSON.parse(readFileSync(new URL('./pages/news.json',import.meta.url),'utf8'));
-   response.end(JSON.stringify([...manual,...await newsFeed()]));return;
+   const news=[...manual,...await newsFeed()];
+   response.setHeader('cache-control','max-age=300');
+   send(response,200,news);return;
   }
   if(request.method==='POST'&&url.pathname==='/account/panel-ticket'){
    const auth=await authenticateActive(request);
@@ -524,7 +543,7 @@ const server=http.createServer(async(request,response)=>{
  }
 });
 server.headersTimeout=15000;server.requestTimeout=120000;
-server.listen(8080,'127.0.0.1',()=>console.log('{"event":"api_started"}'));
+server.listen(Number(process.env.PORT)||8080,listenHost,()=>console.log('{"event":"api_started"}'));
 const listener=await pool.connect();
 await listener.query('LISTEN neural_changes');
 listener.on('notification',message=>{for(const s of subscriptions)s.notify(message.payload);});

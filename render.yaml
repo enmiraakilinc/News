@@ -1,0 +1,34 @@
+# Geçici kurulum: Render ücretsiz web servisi + Aiven PostgreSQL. Oracle kurulumu bunu kullanmaz.
+# "sync: false" olanlar Render panelinden girilir; değerleri bu dosyaya yazma.
+# rootDir verilmez: sunucu /admin sayfaları için depo kökündeki admin-panel klasörünü okur.
+# healthCheckPath verilmez: /health her yoklamada veritabanına sorgu atar, aylık trafikten yer.
+services:
+  - type: web
+    name: neural-api
+    runtime: node
+    plan: free
+    buildCommand: cd server && npm ci --omit=dev
+    startCommand: node server/src/main.mjs
+    envVars:
+      - {key: NODE_VERSION, value: "22"}
+      - {key: NODE_ENV, value: production}
+      - {key: NEURAL_LISTEN_HOST, value: 0.0.0.0}
+      - {key: NEURAL_GZIP, value: "1"}
+      # Aiven sınırı 20 bağlantı; yeni sürüme geçerken eski ve yeni süreç birlikte çalışır.
+      - {key: NEURAL_DB_POOL, value: "6"}
+      - {key: PGUSER, value: neural_api}
+      - {key: PGHOST, sync: false}
+      - {key: PGPORT, sync: false}
+      - {key: PGDATABASE, sync: false}
+      - {key: PGPASSWORD, sync: false}
+      - {key: NEURAL_DB_CA, sync: false}
+      - {key: FIREBASE_PROJECT_ID, sync: false}
+      - {key: FIREBASE_API_KEY, sync: false}
+      - {key: NEURAL_ADMIN_UID, sync: false}
+      - {key: NEURAL_PANEL_PASS, sync: false}
+      - {key: NEURAL_PUSH_URL, sync: false}
+      - {key: NEURAL_PUSH_SECRET, sync: false}
+      - {key: TURN_KEY_ID, sync: false}
+      - {key: TURN_KEY_API_TOKEN, sync: false}
+      - {key: CLOUDFLARE_ACCOUNT_ID, sync: false}
+      - {key: CLOUDFLARE_ANALYTICS_TOKEN, sync: false}
