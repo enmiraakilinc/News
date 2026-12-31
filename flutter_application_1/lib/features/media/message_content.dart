@@ -277,6 +277,7 @@ class MessageContent extends StatelessWidget {
           return ChatAudioPlayer(
             id: ChatMedia.idFrom(text),
             name: data['name'] as String,
+            size: data['size'] is int ? data['size'] as int : null,
           );
         }
       } catch (_) {}
@@ -549,24 +550,42 @@ class _RemoteMediaState extends State<_RemoteMedia> {
   Uint8List? _photo;
   bool _expired = false;
   Timer? _expiry;
+  String? _id;
+  String _kind = 'file';
+  String _size = '';
+  bool _local = false;
   @override
   void initState() {
     super.initState();
     try {
       final data = jsonDecode(widget.text.substring(mediaPrefix.length)) as Map;
-      if (attachmentViewKind(data) == 'photo') _loadPreview();
+      _kind = attachmentViewKind(data);
+      _size = mediaSizeLabel(data['size']);
+      _id = ChatMedia.idFrom(widget.text);
+      _refreshLocal();
     } catch (_) {}
+  }
+
+  // Yalnizca telefondaki kopyaya bakar; indirme dokununca baslar.
+  Future<void> _refreshLocal() async {
+    final id = _id;
+    if (id == null) return;
+    if (_kind == 'photo') {
+      if (_photo == null) await _loadPreview();
+    } else if (_kind == 'file') {
+      final local = await ChatMedia.hasLocalCopy(id);
+      if (mounted && local != _local) setState(() => _local = local);
+    }
   }
 
   Future<void> _loadPreview() async {
     try {
-      final preview = await (widget.previewLoader ?? ChatMedia.preview)(
+      final preview = await (widget.previewLoader ?? ChatMedia.localPreview)(
         ChatMedia.idFrom(widget.text),
       );
       if (!mounted ||
           preview == null ||
           !preview.expiresAt.isAfter(DateTime.now())) {
-        await _checkExpired();
         return;
       }
       setState(() => _photo = preview.bytes);
@@ -583,18 +602,6 @@ class _RemoteMediaState extends State<_RemoteMedia> {
       });
     } catch (_) {
       /* Expired or offline previews retain the open button. */
-    }
-  }
-
-  Future<void> _checkExpired() async {
-    try {
-      final data = await ChatMedia.expiryInfo(ChatMedia.idFrom(widget.text));
-      final expired = !chatMediaExpiresAt(data).isAfter(DateTime.now());
-      if (mounted && expired) setState(() => _expired = true);
-    } catch (error) {
-      if (mounted && error.toString().contains('sunucuda bulunmuyor')) {
-        setState(() => _expired = true);
-      }
     }
   }
 
@@ -760,9 +767,36 @@ class _RemoteMediaState extends State<_RemoteMedia> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_refreshLocal());
+      }
     }
   }
+
+  Widget _downloadStatus() => ValueListenableBuilder(
+    valueListenable: MediaDownload.active,
+    builder: (context, downloads, _) {
+      final download = downloads[_id];
+      if (download == null) return const SizedBox.shrink();
+      return ValueListenableBuilder(
+        valueListenable: download.progress,
+        builder: (context, value, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 100, child: LinearProgressIndicator(value: value)),
+            const SizedBox(width: 8),
+            Text('%${(value * 100).round()}'),
+            IconButton(
+              tooltip: 'İndirmeyi iptal et',
+              onPressed: download.cancel,
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) => Column(
@@ -787,8 +821,31 @@ class _RemoteMediaState extends State<_RemoteMedia> {
             height: 120,
             cacheWidth: 512,
             fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Icon(Icons.insert_drive_file),
+          ),
+        )
+      else if (_kind == 'photo' && !_expired)
+        Semantics(
+          button: true,
+          label: 'Fotoğrafı indir',
+          child: InkWell(
+            onTap: _busy ? null : _open,
+            child: Container(
+              width: 160,
+              height: 120,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.image_outlined, size: 32),
+                  const Icon(Icons.download),
+                  if (_size.isNotEmpty) Text(_size),
+                ],
+              ),
+            ),
           ),
         ),
+      _downloadStatus(),
       if (_expired)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 8),
@@ -809,9 +866,15 @@ class _RemoteMediaState extends State<_RemoteMedia> {
               : Icon(
                   widget.text.contains('"kind":"video"')
                       ? Icons.play_circle_outline
+                      : _kind == 'file' && !_local
+                      ? Icons.download
                       : Icons.open_in_full,
                 ),
-          label: HighlightedText(messagePreview(widget.text)),
+          label: HighlightedText(
+            _size.isEmpty || _kind == 'photo'
+                ? messagePreview(widget.text)
+                : '${messagePreview(widget.text)} · $_size',
+          ),
         ),
       Text(
         widget.text.contains('"kind":"video"')

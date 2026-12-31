@@ -7,11 +7,11 @@ void main() {
 
   test('Online presence has no clock label and expires promptly', () {
     expect(
-      isPresenceOnline(now.subtract(const Duration(seconds: 59)), now: now),
+      isPresenceOnline(now.subtract(const Duration(seconds: 134)), now: now),
       isTrue,
     );
     expect(
-      isPresenceOnline(now.subtract(const Duration(seconds: 60)), now: now),
+      isPresenceOnline(now.subtract(const Duration(seconds: 135)), now: now),
       isFalse,
     );
     expect(

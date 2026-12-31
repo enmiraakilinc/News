@@ -47,32 +47,31 @@ void main() {
           limit: metered
               ? kPrefetchMaxBytesMetered
               : kPrefetchMaxBytesUnmetered,
-          metered: metered,
         );
 
-    test('Wi-Fi keeps photos, voice, documents and videos up to 25 MB', () {
-      for (final kind in ['photo', 'audio', 'file', 'video']) {
-        expect(allowed(kind, 20), isTrue, reason: kind);
-        expect(allowed(kind, 26), isFalse, reason: kind);
+    test('photos and videos are never fetched before a tap', () {
+      for (final kind in ['photo', 'video']) {
+        expect(allowed(kind, 1), isFalse, reason: kind);
+        expect(allowed(kind, 1, metered: true), isFalse, reason: kind);
       }
     });
 
-    test('mobile data keeps only small photos, voice and documents', () {
-      expect(allowed('photo', 4, metered: true), isTrue);
-      expect(allowed('audio', 4, metered: true), isTrue);
-      expect(allowed('file', 4, metered: true), isTrue);
-      expect(allowed('video', 4, metered: true), isFalse);
-      expect(allowed('photo', 6, metered: true), isFalse);
+    test('voice and documents are kept within the size limit', () {
+      for (final kind in ['audio', 'file']) {
+        expect(allowed(kind, 20), isTrue, reason: kind);
+        expect(allowed(kind, 26), isFalse, reason: kind);
+        expect(allowed(kind, 4, metered: true), isTrue, reason: kind);
+        expect(allowed(kind, 6, metered: true), isFalse, reason: kind);
+      }
     });
 
     test('unknown kinds and empty files are skipped', () {
       expect(allowed('sticker', 1), isFalse);
       expect(
         ChatMedia.prefetchAllowed(
-          kind: 'photo',
+          kind: 'file',
           size: 0,
           limit: kPrefetchMaxBytesUnmetered,
-          metered: false,
         ),
         isFalse,
       );

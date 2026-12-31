@@ -16,6 +16,19 @@ Kural: yeni istekler geldikce bu dosya guncellenir; biten veya gecerliligini yit
 
 ## Aktif isler
 
+### Medya indirme ve sikistirma (31 Aralik 2026) - kodda, TEST EDILMEDI
+- Sesli mesaj, belge ve fotograf onizlemesi dokununca iner; video indirmesi iptal edilebilir; fotograf JPEG 80;
+  yuksek bit hizli video mevcut media3 Transformer ile yeniden sikistirilir.
+- [ ] flutter analyze + flutter test, Kotlin derlemesi, telefonda deneme (video kucultme, iptal).
+
+### Internet harcamasini azaltma (31 Aralik 2026) - kodda, TEST EDILMEDI
+- Fotograf uzun kenar 1920; foto/video yalnizca dokununca iner; anlik cekim de saklanir; ic ice son gorulme
+  oturumu tek sinyal; harf ekrani yoklamasi 60 sn; arka planda son gorulme okunmaz.
+- [ ] flutter analyze + flutter test, telefonda deneme (fotograf kalitesi, cevrimici gostergesi).
+
+### Sunucu kesintisinde mesaj kaybolmasi (30 Aralik 2026) - kodda, TEST EDILMEDI
+- [ ] flutter analyze + flutter test (yeni: test/server_outage_test.dart), telefonda sunucu kapaliyken deneme.
+
 ### Yetkilendirme ve web panel erisimi (26 Aralik 2026) - kodda, TEST EDILMEDI
 - Kisiye basili tutunca "Yetkilendir", tam sayfa yetki secimi, `webPanel` + bolum izinleri; panele uygulamadan
   tek kullanimlik biletle girilir, sifreyle giris yalnizca SSH tunelinde.
@@ -856,3 +869,9 @@ APK'dan once deploy edilmeli; yoksa haber sayfasindayken durum kaydi reddedilir.
 - [x] 26.12: 1.21.0 (2148) yayinlandi: 16 madde + tema eklemeleri + bilgisayardan kodla panel girisi. Telefonda denenmedi.
 - [ ] 26.12: sunucuda gecici boyut sayaci acildi (/var/log/nginx/boyut.log, conf.d/00-neural-boyut.conf). 29.12 sonrasi oku ve kaldir.
 - [x] 26.12: 1.21.1 (2149) yayinlandi: veri harcamasi azaltma. Telefonda denenmedi.
+
+- [ ] 31.12: nginx gzip eklendi (server/deploy/nginx.conf). Sunucu acilinca yayinlanacak, nginx -t ile denenecek, boyut sayaciyla olculecek.
+- [x] 31.12: internet azaltma (foto uzun kenar 1920, foto/video dokununca iner, yoklama seyrek, content-length). Testler 147 + 392 gecti. APK/yayin yok.
+- [x] 31.12: ses/belge/onizleme dokununca iner, video indirme iptali, video+foto kucultme, APK yalniz GitHub, cevrimici sinyali 60 sn (pencere 135 sn). 398 test + debug derleme gecti. APK/yayin yok, telefonda denenmedi.
+- [x] 31.12: 1.22.0 Render + Aiven adresiyle yayin.
+- [ ] 31.12: bildirim anahtari (Render+Worker), TURN, uyanik tutma.

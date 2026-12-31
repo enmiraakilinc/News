@@ -368,8 +368,11 @@ class _ContactsScreenState extends State<ContactsScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Kişiyi silmek istediğine emin misin?'),
-        content: const Text(
-          'Bu kişi her iki taraftan da silinir. Yeniden konuşmak için yeni bir davet kodu gerekir.',
+        content: Text(
+          id == ContactNames.posniId
+              ? 'Bu telefondaki bağ kaldırılır. Ortak alanda başka üye varsa '
+                    'içerik silinmez.'
+              : 'Bu kişi her iki taraftan da silinir. Yeniden konuşmak için yeni bir davet kodu gerekir.',
         ),
         actions: [
           TextButton(
@@ -401,8 +404,21 @@ class _ContactsScreenState extends State<ContactsScreen>
       } else {
         await ChatService.deleteDirect(id);
       }
-    } catch (_) {
-      if (id != ContactNames.posniId) {
+    } catch (error) {
+      if (id == ContactNames.posniId) {
+        // Ortak alan silme/ayrılma sunucu yanıtı olmadan yapılmaz.
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isServerUnreachable(error)
+                    ? kServerUnreachable
+                    : userError(error),
+              ),
+            ),
+          );
+        }
+      } else {
         unawaited(
           Future<void>.delayed(const Duration(seconds: 5), () async {
             try {

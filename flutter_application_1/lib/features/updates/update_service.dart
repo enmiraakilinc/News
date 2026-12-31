@@ -93,6 +93,10 @@ class UpdateInfo {
 }
 
 class UpdateService {
+  /// Sunucudan sürüm denetimi ve indirme şimdilik kapalı; güncelleme GitHub'dan
+  /// gelir. Sunucudan geri alma (rollback) da bu sürede uygulamaya ulaşmaz.
+  static const serverUpdatesEnabled = false;
+
   static const _githubLatest =
       'https://api.github.com/repos/enmiraakilinc/News/releases/latest';
 
@@ -178,12 +182,14 @@ class UpdateService {
     try {
       final info = await PackageInfo.fromPlatform();
       final currentCode = int.tryParse(info.buildNumber) ?? 0;
-      try {
-        final privateUpdate = await _checkPrivate(currentCode);
-        if (privateUpdate != null) return privateUpdate;
-      } catch (_) {
-        // The public release is the fallback when the VPS or account session
-        // cannot provide update metadata.
+      if (serverUpdatesEnabled) {
+        try {
+          final privateUpdate = await _checkPrivate(currentCode);
+          if (privateUpdate != null) return privateUpdate;
+        } catch (_) {
+          // The public release is the fallback when the VPS or account session
+          // cannot provide update metadata.
+        }
       }
       return await _checkGithub(currentCode);
     } catch (error) {

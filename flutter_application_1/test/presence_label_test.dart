@@ -33,7 +33,7 @@ void main() {
 
   test('offline or stale record shows last seen, never a game', () {
     expect(label(online: false, activity: 'Sudoku'), 'Az önce');
-    expect(label(ageSec: 60, activity: 'Sudoku'), 'Az önce');
+    expect(label(ageSec: 135, activity: 'Sudoku'), '2 dk önce');
     expect(label(ageSec: 600, activity: kEntryActivity), '10 dk önce');
   });
 

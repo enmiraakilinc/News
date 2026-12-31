@@ -19,7 +19,7 @@ bool get neuralPostgresPrimary => _primaryForTesting ?? kNeuralPostgresPrimary;
 set neuralPostgresPrimaryForTesting(bool? value) => _primaryForTesting = value;
 
 /// Derlemede `NEURAL_PUBLIC_URL` verilmezse kullanılan canlı sunucu adresi.
-const String kNeuralDefaultPublicUrl = 'https://158.180.38.94';
+const String kNeuralDefaultPublicUrl = 'https://neural-api-8gpb.onrender.com';
 
 const String kNeuralPublicUrlRaw = String.fromEnvironment(
   'NEURAL_PUBLIC_URL',

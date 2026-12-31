@@ -2,6 +2,7 @@
 import '../../core/utils/date_format.dart';
 import '../../core/utils/open_stream.dart';
 import '../../core/utils/refresh_stream.dart';
+import '../../core/utils/user_errors.dart';
 import '../../core/data/oracle_firestore_bridge.dart';
 import 'hidden_vault_cache.dart';
 import '../study/course_expiry.dart';
@@ -227,11 +228,30 @@ class CoupleService {
     await PhotoReminder.clear();
   }
 
+  /// Ortak alanda benden başka üye var mı (sunucudaki 027 ile aynı kural).
+  @visibleForTesting
+  static bool othersRemain(Object? members, String me) =>
+      members is List && members.any((member) => member != me);
+
   static Future<void> severPair() async {
     await ensureReady().timeout(const Duration(seconds: 12));
     final cid = await coupleId();
     final sec = await secret();
+    final me = uid;
     if (cid == null) return;
+    if (me == null) throw Exception('$kServerUnreachable.');
+    final couple = _db.collection('couples').doc(cid);
+    // Eski önbellek "tek üyeyim" diyebilir; karar yalnızca sunucu yanıtıyla.
+    final current = await couple
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 12));
+    if (othersRemain(current.data()?['members'], me)) {
+      await couple.update({
+        'members': FieldValue.arrayRemove([me]),
+      });
+      await unpairLocal();
+      return;
+    }
     final invites = await _db
         .collection('invites')
         .where('coupleId', isEqualTo: cid)
@@ -245,7 +265,7 @@ class CoupleService {
     if (sec != null && !seen.contains(_loginId(sec))) {
       batch.delete(_db.collection('invites').doc(_loginId(sec)));
     }
-    batch.delete(_db.collection('couples').doc(cid));
+    batch.delete(couple);
     await batch.commit();
     await unpairLocal();
   }
@@ -477,14 +497,27 @@ class CoupleService {
     await ref.set({'coupleId': cid});
   }
 
+  /// Sunucuya ulaşılamıyorken eski "yok" yanıtı "eşleşme yok" sayılmaz.
+  static Future<DocumentSnapshot<Map<String, dynamic>>> _lookupInvite(
+    String id,
+  ) async {
+    try {
+      final found = await _db
+          .collection('invites')
+          .doc(id)
+          .get()
+          .timeout(const Duration(seconds: 25));
+      if (found.exists || !found.metadata.isFromCache) return found;
+    } catch (error) {
+      if (!isServerUnreachable(error)) rethrow;
+    }
+    throw Exception('$kServerUnreachable.');
+  }
+
   static Future<void> signInWithSecret(String word) async {
     if (word.isEmpty) throw Exception('Gizli kelimeyi gir.');
     await ensureReady().timeout(const Duration(seconds: 25));
-    final login = await _db
-        .collection('invites')
-        .doc(_loginId(word))
-        .get()
-        .timeout(const Duration(seconds: 25));
+    final login = await _lookupInvite(_loginId(word));
     if (!login.exists) {
       throw Exception(
         'Gizli kelime bulunamadı. Kelimeyi kontrol edip tekrar dene.',
@@ -580,7 +613,7 @@ class CoupleService {
     final u = uid;
     if (u == null) throw Exception('Bağlantı yok');
 
-    final inviteSnap = await _db.collection('invites').doc(code.trim()).get();
+    final inviteSnap = await _lookupInvite(code.trim());
     if (!inviteSnap.exists) {
       await signInWithSecret(secretWord);
       return;

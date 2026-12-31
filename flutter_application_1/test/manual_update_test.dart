@@ -1,7 +1,11 @@
 // İlgili ekran veya kuralın otomatik sınamasıdır.
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_application_1/features/updates/update_check_tile.dart';
 import 'package:flutter_application_1/features/updates/update_service.dart';
 
@@ -54,6 +58,43 @@ void main() {
       expect(publicGithubUpdate(release, currentCode: 2087), isNull);
     },
   );
+
+  test('Update check asks only GitHub, not the server', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    PackageInfo.setMockInitialValues(
+      appName: 'Neural Haber',
+      packageName: 'test',
+      version: '1.16.5',
+      buildNumber: '2086',
+      buildSignature: '',
+    );
+    final hosts = <String>[];
+    final update = await http.runWithClient(
+      () => UpdateService.checkForUpdate(silent: false),
+      () => MockClient((request) async {
+        hosts.add(request.url.host);
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'v1.16.6',
+            'body': 'Build code: 2087',
+            'assets': [
+              {
+                'name': 'Neural-Haber-1.16.6-arm64.apk',
+                'browser_download_url':
+                    'https://github.com/enmiraakilinc/News/releases/download/v1.16.6/Neural-Haber-1.16.6-arm64.apk',
+                'digest': 'sha256:${'a' * 64}',
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+
+    expect(hosts, ['api.github.com']);
+    expect(update?.code, 2087);
+    expect(update?.sha256, 'a' * 64);
+  });
 
   testWidgets('Manual check disables repeated taps and distinguishes failure', (
     tester,

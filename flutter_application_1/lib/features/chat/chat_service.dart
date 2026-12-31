@@ -234,6 +234,20 @@ class ChatService {
     };
   }
 
+  /// Sunucudan henüz yanıt gelmeden yayınlanan (bekleyen yazmalı) liste eksik
+  /// olabilir; telefondaki kopyanın yerine geçmez, üstüne eklenir.
+  @visibleForTesting
+  static List<T> keepKnown<T>(
+    List<T>? known,
+    List<T> fresh,
+    String Function(T) id, {
+    Set<String> hidden = const {},
+  }) {
+    if (known == null) return fresh;
+    final ids = {...fresh.map(id), ...hidden};
+    return [...fresh, ...known.where((item) => !ids.contains(id(item)))];
+  }
+
   static Stream<T> _ready<T>(
     Stream<T> Function() source, {
     Future<T?> Function()? cached,
@@ -638,6 +652,7 @@ class ChatService {
         StateError('Sohbet listesi için PostgreSQL birincil modu gerekli.'),
       );
     }
+    var synced = false;
     return _ready(
       () => _db
           .collection('chats')
@@ -645,10 +660,19 @@ class ChatService {
           .snapshots()
           .where(_liveOrLocal())
           .asyncMap((snapshot) async {
-            final result = snapshot.docs
+            var result = snapshot.docs
                 .map(_conversation)
                 .whereType<Conversation>()
                 .toList();
+            synced = synced || !snapshot.metadata.isFromCache;
+            if (!synced) {
+              result = keepKnown(
+                await ChatOfflineCache.conversations(),
+                result,
+                (c) => c.id,
+                hidden: await ChatOfflineCache.removedConversationIds(),
+              );
+            }
             result.sort(
               (a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(
                 a.updatedAt ?? DateTime(2000),
@@ -732,6 +756,7 @@ class ChatService {
       () => ChatOfflineCache.messages(id),
     ).catchError((Object _) => null);
     List<ChatMessage>? previous;
+    var synced = false;
     return _ready(
       () =>
           refreshStream(
@@ -758,8 +783,8 @@ class ChatService {
               }
               return next;
             },
-          ).map((snapshot) {
-            final result = snapshot.docs
+          ).asyncMap((snapshot) async {
+            var result = snapshot.docs
                 .where((doc) {
                   final hiddenFor = doc.data()['hiddenFor'];
                   return hiddenFor is! List ||
@@ -799,6 +824,21 @@ class ChatService {
                 })
                 .whereType<ChatMessage>()
                 .toList();
+            synced = synced || !snapshot.metadata.isFromCache;
+            if (!synced) {
+              result = keepKnown(
+                await lastKnown,
+                result,
+                (m) => m.id,
+                // "Benden sil" ile gizlenenler eski kopyadan geri gelmesin.
+                hidden: {
+                  for (final doc in snapshot.docs)
+                    if (doc.data()['hiddenFor'] case final List hidden
+                        when hidden.contains(_uid))
+                      doc.id,
+                },
+              );
+            }
             result.sort((a, b) => b.sentAt.compareTo(a.sentAt));
             if (!snapshot.metadata.isFromCache) {
               final before = previous;
@@ -813,11 +853,6 @@ class ChatService {
                 );
               }
               ChatOfflineCache.saveMessages(id, result);
-              // Internetsiz de acilabilsin diye son mesajlarin ekleri arka
-              // planda sirayla telefona indirilir.
-              ChatMedia.prefetchRecent(
-                result.where((m) => m.unlocked).map((m) => m.text),
-              );
             }
             _markDelivered(id, result);
             return result;

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import '../pair/couple_service.dart';
 import 'chat_media.dart';
 
@@ -18,6 +19,96 @@ import 'chat_media.dart';
   return start >= 0 && start < size && end >= start
       ? (start: start, end: end)
       : null;
+}
+
+/// Akisla izlenen videonun telefona inisi. Oynatici kapaninca eksikler
+/// tamamlanir; [cancel] yoldaki istegi de keser.
+class MediaDownload {
+  MediaDownload({
+    required this.id,
+    required this.size,
+    required this.fetch,
+    required this.save,
+    this.scope = '',
+  });
+
+  /// Suren indirmeler (mesajdaki ilerleme ve iptal dugmesi bunu izler).
+  static final active = ValueNotifier<Map<String, MediaDownload>>(const {});
+
+  final String id, scope;
+  final int size;
+  final Future<List<Uint8List>> Function(int start, int n, Future<void> abort)
+  fetch;
+  final Future<void> Function(Uint8List bytes) save;
+  final progress = ValueNotifier<double>(0);
+  final _received = <int, Uint8List>{};
+  final _abort = Completer<void>();
+  bool _finishing = false, _saved = false;
+
+  int get count => (size / mediaChunkBytes).ceil();
+  bool get cancelled => _abort.isCompleted;
+
+  void register() => active.value = {...active.value, id: this};
+
+  void _checkCancelled() {
+    if (cancelled) throw const SocketException('İndirme iptal edildi.');
+  }
+
+  Future<List<Uint8List>> load(int start, int n) async {
+    _checkCancelled();
+    final wanted = [for (var i = start; i < start + n; i++) i];
+    if (wanted.every(_received.containsKey)) {
+      return [for (final i in wanted) _received[i]!];
+    }
+    final chunks = await fetch(start, n, _abort.future);
+    _checkCancelled();
+    for (var i = 0; i < chunks.length; i++) {
+      _received[start + i] = chunks[i];
+    }
+    progress.value = _received.length / count;
+    return chunks;
+  }
+
+  Future<void> finish() async {
+    if (_finishing || _saved || cancelled) return;
+    _finishing = true;
+    try {
+      for (var start = 0; start < count; start += 16) {
+        final missing = [
+          for (var i = start; i < min(count, start + 16); i++)
+            if (!_received.containsKey(i)) i,
+        ];
+        if (missing.isEmpty) continue;
+        await load(missing.first, missing.last - missing.first + 1);
+      }
+      final builder = BytesBuilder(copy: false);
+      for (var i = 0; i < count; i++) {
+        builder.add(_received[i]!);
+      }
+      final bytes = builder.takeBytes();
+      if (!cancelled && bytes.length == size) {
+        await save(bytes);
+        _saved = true;
+      }
+    } catch (_) {
+      // Kaydedilemezse bir dahaki acilista yeniden akisla oynatilir.
+    } finally {
+      _finishing = false;
+      _end();
+    }
+  }
+
+  void cancel() {
+    if (!cancelled) _abort.complete();
+    _end();
+  }
+
+  void _end() {
+    _received.clear();
+    if (identical(active.value[id], this)) {
+      active.value = {...active.value}..remove(id);
+    }
+  }
 }
 
 /// A short-lived loopback reader: only requested, individually decrypted pieces
@@ -93,59 +184,45 @@ class PrivateMediaStream {
     // Erisim acilista bir kez dogrulanir; her parca isteginde sunucuya
     // tekrar sorulmaz (oynatici cok sayida aralik istegi yapar).
     final expiresAt = chatMediaExpiresAt(data);
-    final received = <int, Uint8List>{};
+    // Ayni video hala iniyorsa ikinci indirme baslatilmaz.
+    var download = MediaDownload.active.value[id];
+    if (download == null || download.scope != scope) {
+      download?.cancel();
+      download = MediaDownload(
+        id: id,
+        scope: scope,
+        size: size,
+        fetch: (start, n, abort) async {
+          await sameAccount();
+          final chunks = await ChatMedia.decodedChunks(
+            id,
+            start,
+            n,
+            secret: secret,
+            abort: abort,
+          );
+          await sameAccount();
+          return chunks;
+        },
+        save: (bytes) async {
+          await sameAccount();
+          await ChatMedia.storeDownloaded(id, bytes, expiresAt);
+        },
+      )..register();
+    }
+    final current = download;
     return fromChunks(
       size: size,
       expiresAt: expiresAt,
       authorize: sameAccount,
-      load: (start, count) async {
-        final chunks = await ChatMedia.decodedChunks(
-          id,
-          start,
-          count,
-          secret: secret,
-        );
-        await sameAccount();
-        for (var i = 0; i < chunks.length; i++) {
-          received[start + i] = chunks[i];
-        }
-        return chunks;
-      },
+      load: current.load,
       // Kapaninca eksik parcalar tamamlanir ve video telefona kaydedilir;
       // bir dahaki acilista yeniden indirilmez.
       onClose: () async {
-        if (data['instantCapture'] == true) return;
-        try {
-          for (var start = 0; start < count; start += 16) {
-            final missing = [
-              for (var i = start; i < min(count, start + 16); i++)
-                if (!received.containsKey(i)) i,
-            ];
-            if (missing.isEmpty) continue;
-            final first = missing.first;
-            final chunks = await ChatMedia.decodedChunks(
-              id,
-              first,
-              missing.last - first + 1,
-              secret: secret,
-            );
-            for (var i = 0; i < chunks.length; i++) {
-              received.putIfAbsent(first + i, () => chunks[i]);
-            }
-          }
-          await sameAccount();
-          final builder = BytesBuilder(copy: false);
-          for (var i = 0; i < count; i++) {
-            builder.add(received[i]!);
-          }
-          final bytes = builder.takeBytes();
-          if (bytes.length == size) {
-            await ChatMedia.storeDownloaded(id, bytes, expiresAt);
-          }
-        } catch (_) {
-          // Kaydedilemezse bir dahaki acilista yeniden akisla oynatilir.
-        } finally {
-          received.clear();
+        if (data['instantCapture'] == true) {
+          current.cancel();
+        } else {
+          await current.finish();
         }
       },
     );

@@ -45,14 +45,18 @@ List<Map<String, dynamic>> decodeBinaryMedia(Uint8List bytes, int count) {
 
 /// Bounded batches keep a large attachment from starting a request per piece.
 Future<List<Map<String, dynamic>>?> readOracleMediaChunks(
-  List<String> paths,
-) async {
+  List<String> paths, {
+  Future<void>? abort,
+}) async {
   final platform = FirebaseFirestorePlatform.instance;
   if (platform is! OracleFirestoreBridge || platform.preferNative) return null;
   if (platform.primary) {
     final uid = platform.store.uid;
     try {
-      final bytes = await platform.primaryTransport.mediaBytes(paths);
+      final bytes = await platform.primaryTransport.mediaBytes(
+        paths,
+        abort: abort,
+      );
       if (platform.store.uid != uid) {
         throw OracleApiException(401, 'unauthenticated');
       }

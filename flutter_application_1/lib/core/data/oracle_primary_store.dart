@@ -199,7 +199,8 @@ class OraclePrimaryStore {
     var bytes = 0;
     for (var i = 0; i < stats.length; i++) {
       bytes += stats[i].value.size;
-      if (i >= 64 ||
+      // Her gönderim bir belge dosyası yazar; küçük sınır sohbet listelerini atar.
+      if (i >= 256 ||
           bytes > 128 * 1024 * 1024 ||
           DateTime.now().difference(stats[i].value.modified).inDays >= 7) {
         try {
@@ -531,7 +532,8 @@ class OraclePrimaryStore {
             if (done != null && !done!.isCompleted) done!.complete();
           }
         });
-        if (view.ready || cacheOnly || outbox.pending.isNotEmpty) emit();
+        // İlgisiz bir bekleyen yazma, okunmamış görünümü "boş" diye yayınlatmasın.
+        if (view.ready || cacheOnly || _hasRelevantPending(view)) emit();
         if (!cacheOnly) {
           pull = Timer.periodic(const Duration(seconds: 10), (_) {
             if (pulling ||
@@ -568,6 +570,7 @@ class OraclePrimaryStore {
                 view.ready = true;
                 view.fromCache = false;
                 generation++;
+                _cache(request, rows);
                 emit();
               } catch (_) {
               } finally {
@@ -644,10 +647,14 @@ class OraclePrimaryStore {
           if (cancelled || !isCurrent()) break;
           if (streamError is OracleApiException &&
               [401, 403].contains((streamError as OracleApiException).status)) {
-            view.rows = [];
-            view.fromCache = true;
-            _cache(request, []);
-            emit();
+            // 401 geçici bir oturum/sunucu hatası olabilir; veri yalnızca
+            // erişim gerçekten kaldırılınca (403) silinir.
+            if ((streamError as OracleApiException).status == 403) {
+              view.rows = [];
+              view.fromCache = true;
+              _cache(request, []);
+              emit();
+            }
             controller.addError(streamError!);
             break;
           }

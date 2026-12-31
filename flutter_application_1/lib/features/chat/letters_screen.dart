@@ -361,8 +361,14 @@ class _LettersViewState extends State<_LettersView>
     _watchConversation();
     ContactNames.changes.addListener(_nameChanged);
     ContactNames.load();
-    _presenceTick = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!mounted) return;
+    // Son gorulme etiketi kendini 20 sn'de bir tazeler; bu yalnizca yedek.
+    _presenceTick = Timer.periodic(const Duration(seconds: 60), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (!mounted ||
+          state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden) {
+        return;
+      }
       ChatPresence.changes.value++;
     });
   }

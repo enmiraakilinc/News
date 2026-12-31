@@ -1,2 +1,6 @@
-Yenilikler:
-• Daha az internet harcaması: haber görselleri ve indirilen ders belgeleri telefonda saklanıyor, arka plandaki yoklama durduruldu.
+Yeni sunucuya geçtik.
+• E-postanızla giriş yapıp eşleşmeyi yeniden yapmanız gerekebilir. Eski sohbet ve notlar yeni sunucuda yok.
+• Bildirimler ve aramalar henüz çalışmıyor, sonraki adımda açılacak.
+• Sunucu uykudaysa ilk açılış yaklaşık bir dakika sürebilir.
+• Daha az internet: fotoğraf, ses ve belgeler dokununca iniyor, gönderilen fotoğraf ve video küçülüyor.
+• Güncellemeler artık GitHub'dan iniyor.

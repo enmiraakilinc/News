@@ -9,6 +9,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -64,6 +66,76 @@ class VideoParts(private val context: Context) {
         }.start()
     }
 
+    private var shrinking = false
+
+    /**
+     * Cozunurlugu koruyup bit hizini dusurur. Yanit: yeni dosyanin yolu, ya da
+     * gerekmiyorsa/olmazsa null (orijinal gonderilir).
+     */
+    fun shrink(path: String?, reply: MethodChannel.Result) {
+        val input = path?.let { File(it) }
+        if (result != null || input == null || !input.isFile) { reply.success(null); return }
+        result = reply
+        shrinking = true
+        handler.postDelayed(timeout, 10 * 60 * 1000L)
+        Thread {
+            val metadata = MediaMetadataRetriever()
+            var target = 0
+            try {
+                metadata.setDataSource(input.absolutePath)
+                fun number(key: Int) = metadata.extractMetadata(key)?.toLongOrNull() ?: 0L
+                val duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                val pixels = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) *
+                    number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val rate = when {
+                    pixels > 2_500_000 -> 8_000_000
+                    pixels > 1_000_000 -> 3_500_000
+                    else -> 2_000_000
+                }
+                if (duration > 0 && input.length() * 8000 / duration > rate * 3L / 2) target = rate
+            } catch (_: Exception) {
+            } finally { metadata.release() }
+            handler.post {
+                if (result !== reply) return@post
+                if (target == 0) finishShrink(null) else export(input, target)
+            }
+        }.start()
+    }
+
+    private fun export(input: File, bitrate: Int) {
+        val out = File(context.cacheDir, "neural_media_part_${UUID.randomUUID()}.mp4")
+        files.add(out)
+        try {
+            val encoders = DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                .build()
+            val export = Transformer.Builder(context)
+                .setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(encoders)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        transformer = null
+                        if (result == null) out.delete() else finishShrink(out.absolutePath)
+                    }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        transformer = null
+                        fail("Video küçültülemedi.")
+                    }
+                }).build()
+            transformer = export
+            export.start(MediaItem.fromUri(Uri.fromFile(input)), out.absolutePath)
+        } catch (_: Exception) { fail("Video küçültülemedi.") }
+    }
+
+    private fun finishShrink(path: String?) {
+        val reply = result
+        result = null
+        shrinking = false
+        handler.removeCallbacks(timeout)
+        files.clear()
+        reply?.success(path)
+    }
+
     private fun next() {
         if (result == null) return
         if (pending.isEmpty()) {
@@ -115,7 +187,9 @@ class VideoParts(private val context: Context) {
         transformer?.cancel(); transformer = null
         files.forEach { it.delete() }
         files.clear(); outputs.clear(); pending.clear(); source = null
-        reply?.error("video", message, null)
+        // Kucultme basarisizsa hata degil: orijinal video gonderilir.
+        if (shrinking) reply?.success(null) else reply?.error("video", message, null)
+        shrinking = false
     }
     fun close() { fail("Video hazırlama iptal edildi.") }
 }

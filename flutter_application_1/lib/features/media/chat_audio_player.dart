@@ -13,7 +13,13 @@ import '../../core/utils/user_errors.dart';
 class ChatAudioPlayer extends StatefulWidget {
   final String id;
   final String name;
-  const ChatAudioPlayer({super.key, required this.id, required this.name});
+  final int? size;
+  const ChatAudioPlayer({
+    super.key,
+    required this.id,
+    required this.name,
+    this.size,
+  });
   @override
   State<ChatAudioPlayer> createState() => _ChatAudioPlayerState();
 }
@@ -29,9 +35,13 @@ class _ChatAudioPlayerState extends State<ChatAudioPlayer> {
   double _speed = 1;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  bool _local = false;
   @override
   void initState() {
     super.initState();
+    ChatMedia.hasLocalCopy(widget.id).then((local) {
+      if (mounted && local) setState(() => _local = true);
+    });
     _subs.add(
       _player.onPositionChanged.listen((v) {
         if (mounted) setState(() => _position = v);
@@ -238,13 +248,21 @@ class _ChatAudioPlayerState extends State<ChatAudioPlayer> {
                     height: 20,
                     child: CircularProgressIndicator(),
                   )
-                : Icon(_playing ? Icons.pause : Icons.play_arrow),
+                : Icon(
+                    _playing
+                        ? Icons.pause
+                        : _local || _file != null
+                        ? Icons.play_arrow
+                        : Icons.download,
+                  ),
           ),
           Expanded(
             child: Text(
               _busy && _file == null
                   ? '${widget.name}\nYükleniyor · %${(_progress * 100).round()}'
-                  : widget.name,
+                  : _local || _file != null || widget.size == null
+                  ? widget.name
+                  : '${widget.name}\n${mediaSizeLabel(widget.size)}',
             ),
           ),
           PlaybackSpeedMenu(

@@ -156,6 +156,17 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 "Güncellemeye hazır 🎉",
                 style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
               ),
+              if (!UpdateService.serverUpdatesEnabled) ...[
+                const SizedBox(height: 10),
+                Text(
+                  "Sunucudan indirme şimdilik kapalı, güncelleme GitHub'dan iniyor.",
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
               const SizedBox(height: 18),
 
               // Notlar kayar; Güncelle butonu ekranda kalır.

@@ -292,13 +292,22 @@ class OraclePrimaryTransport with WidgetsBindingObserver {
     return controller.stream;
   }
 
-  Future<Uint8List> mediaBytes(List<String> paths) async {
+  /// [abort] tamamlanirsa istek ve gelen yanit yarida kesilir.
+  Future<Uint8List> mediaBytes(
+    List<String> paths, {
+    Future<void>? abort,
+  }) async {
+    final request =
+        http.AbortableRequest(
+            'POST',
+            identity.base.resolve('/v1/media/chunks'),
+            abortTrigger: abort,
+          )
+          ..headers.addAll(await _headers())
+          ..body = jsonEncode({'paths': paths});
     final response = await _http
-        .post(
-          identity.base.resolve('/v1/media/chunks'),
-          headers: await _headers(),
-          body: jsonEncode({'paths': paths}),
-        )
+        .send(request)
+        .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
       dynamic error;

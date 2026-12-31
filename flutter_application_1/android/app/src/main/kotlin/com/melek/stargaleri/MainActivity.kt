@@ -474,9 +474,12 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/video_parts")
             .setMethodCallHandler { call, result ->
-                if (call.method != "split") result.notImplemented()
-                else videoParts.split(call.argument<String>("path"),
-                    call.argument<Number>("maxBytes")?.toLong() ?: 0L, result)
+                when (call.method) {
+                    "split" -> videoParts.split(call.argument<String>("path"),
+                        call.argument<Number>("maxBytes")?.toLong() ?: 0L, result)
+                    "shrink" -> videoParts.shrink(call.argument<String>("path"), result)
+                    else -> result.notImplemented()
+                }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/location")
             .setMethodCallHandler { call, result ->

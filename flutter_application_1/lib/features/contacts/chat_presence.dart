@@ -8,6 +8,7 @@ import '../pair/couple_service.dart';
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
     show FirebaseFirestorePlatform;
 import '../../core/data/oracle_firestore_bridge.dart';
+import '../../core/utils/user_errors.dart';
 
 /// Haber (giris) sayfasindayken gosterilen durum. Sunucuda oyun adlariyla
 /// ayni alanda tutulur.
@@ -165,9 +166,15 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
   Timer? _timer;
   StreamSubscription<User?>? _authChanges;
   bool _foreground = true;
+  // Sohbet temasi, uygulama kabugunun icinde ikinci bir oturum kurar; ic oturum
+  // bos durur, yoksa sinyal iki kat gider.
+  bool _nested = false;
   @override
   void initState() {
     super.initState();
+    _nested =
+        context.findAncestorStateOfType<_ChatPresenceSessionState>() != null;
+    if (_nested) return;
     ChatPresence._sessions++;
     WidgetsBinding.instance.addObserver(this);
     _foreground =
@@ -197,7 +204,7 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
     if (!_foreground) return;
     unawaited(_record(online: true));
     _timer = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 60),
       (_) => unawaited(_record(online: true)),
     );
   }
@@ -225,6 +232,10 @@ class _ChatPresenceSessionState extends State<ChatPresenceSession>
 
   @override
   void dispose() {
+    if (_nested) {
+      super.dispose();
+      return;
+    }
     _timer?.cancel();
     _authChanges?.cancel();
     ChatPresence.changes.removeListener(_refresh);
@@ -259,6 +270,7 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
   Timer? _clock;
   DateTime? _seenAt;
   bool _online = false;
+  bool _unreachable = false;
   String? _activity;
   String? _peerId;
   int _ticks = 0;
@@ -271,9 +283,19 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
     // tazelenir (yalnizca degisiklik bildirimine guvenmek gecikmeye yol aciyordu).
     _clock = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted) return;
+      // Arka planda sunucu yoklanmaz.
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden) {
+        return;
+      }
       if (++_ticks % 4 == 0) {
         final peer = _peerId ?? widget.peer;
-        if (peer != null) unawaited(_refreshFromServer(peer));
+        if (peer != null) {
+          unawaited(_refreshFromServer(peer));
+        } else if (widget.source.startsWith('couple/')) {
+          unawaited(_pairPeer());
+        }
       }
       setState(() {});
     });
@@ -314,9 +336,18 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
         peer,
       ).get(const GetOptions(source: Source.server))).data();
       if (!mounted || _peerId != peer) return;
+      _unreachable = false;
       _apply(data);
       setState(() {});
-    } catch (_) {}
+    } catch (error) {
+      _failed(error);
+    }
+  }
+
+  void _failed(Object error) {
+    if (mounted && isServerUnreachable(error)) {
+      setState(() => _unreachable = true);
+    }
   }
 
   void _apply(Map<String, dynamic>? data) {
@@ -357,7 +388,9 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
         });
         await _refreshFromServer(peer);
       }
-    } catch (_) {}
+    } catch (error) {
+      _failed(error);
+    }
   }
 
   @override
@@ -373,12 +406,14 @@ class _LastSeenLabelState extends State<LastSeenLabel> {
         stream: _stream,
         builder: (context, snapshot) {
           _apply(snapshot.data?.data());
-          final text = presenceLabel(
-            online: _online,
-            seenAt: _seenAt,
-            activity: _activity,
-            fallback: widget.fallback,
-          );
+          final text = _unreachable
+              ? kServerUnreachable
+              : presenceLabel(
+                  online: _online,
+                  seenAt: _seenAt,
+                  activity: _activity,
+                  fallback: widget.fallback,
+                );
           return Tooltip(
             message: text,
             child: Text(
@@ -457,9 +492,9 @@ bool isPresenceOnline(DateTime? date, {DateTime? now}) {
   if (date == null) return false;
   final local = date.isUtc ? date.toLocal() : date;
   final age = (now ?? DateTime.now()).difference(local);
-  // 20 sn'lik uc sinyal: tek bir geciken sinyal durumu "Az once"ye dusurmez.
+  // Sinyal 60 sn'de bir: tek bir geciken sinyal durumu "Az once"ye dusurmez.
   // Arka plana gecince cevrimdisi zaten aninda yazilir.
-  return !age.isNegative && age < const Duration(seconds: 60);
+  return !age.isNegative && age < const Duration(seconds: 135);
 }
 
 class ChatTypingLabel extends StatelessWidget {

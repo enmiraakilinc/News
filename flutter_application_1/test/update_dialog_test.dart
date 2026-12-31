@@ -49,6 +49,12 @@ void main() {
         contrast(heading.style!.color!, colors.surfaceContainerHighest),
         greaterThanOrEqualTo(4.5),
       );
+      expect(
+        find.text(
+          "Sunucudan indirme şimdilik kapalı, güncelleme GitHub'dan iniyor.",
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }

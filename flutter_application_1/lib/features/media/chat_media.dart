@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
@@ -89,6 +90,13 @@ class MediaMemoryCache {
 }
 
 const mediaPrefix = 'NEURAL_MEDIA:';
+
+/// Mesajdaki boyut bilgisi; bilinmiyorsa bos.
+String mediaSizeLabel(Object? size) => size is! int || size < 1
+    ? ''
+    : size >= 1024 * 1024
+    ? '${(size / (1024 * 1024)).toStringAsFixed(1)} MB'
+    : '${(size / 1024).ceil()} KB';
 
 /// Bir kez acilan fotograf mesaji mi? Gercek engel sunucudadir; bu yalnizca
 /// ekranin onizleme, galeri ve indirme yollarini kapatmasi icindir.
@@ -214,19 +222,43 @@ class ChatMedia {
   static CollectionReference<Map<String, dynamic>> get _collection =>
       FirebaseFirestore.instance.collection('chatMedia');
 
-  /// Fotograf gondermeden once kucultulur (HesapMakinesi'ndeki gibi kalite 85):
-  /// uzun kenar ~2560 piksele iner, konum gibi EXIF bilgileri atilir. Sonuc
+  /// Fotograf gondermeden once kucultulur (JPEG kalitesi 80):
+  /// uzun kenar 1920 piksele iner, konum gibi EXIF bilgileri atilir. Sonuc
   /// belirgin kucuk degilse veya sikistirma olmazsa orijinal gonderilir.
   /// GIF'e dokunulmaz (hareket kaybolmasin).
   @visibleForTesting
   static Future<Uint8List> Function(Uint8List bytes) photoCompressor =
-      (bytes) => FlutterImageCompress.compressWithList(
-        bytes,
-        minWidth: 2560,
-        minHeight: 2560,
-        quality: 85,
-        keepExif: false,
-      );
+      (bytes) async {
+        var side = photoLongEdge;
+        try {
+          final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+          final image = await ui.ImageDescriptor.encoded(buffer);
+          side = photoMinSide(image.width, image.height);
+          image.dispose();
+          buffer.dispose();
+        } catch (_) {
+          // Olcu okunamazsa kisa kenar 1920 kalir; fotograf yine gider.
+        }
+        return FlutterImageCompress.compressWithList(
+          bytes,
+          minWidth: side,
+          minHeight: side,
+          quality: 80,
+          keepExif: false,
+        );
+      };
+
+  static const photoLongEdge = 1920;
+
+  /// Eklenti kisa kenari verilen degere indirir; uzun kenar [photoLongEdge]
+  /// olsun diye kisa kenarin karsiligi hesaplanir (EXIF donmesinden etkilenmez).
+  @visibleForTesting
+  static int photoMinSide(int width, int height) => width < 1 || height < 1
+      ? photoLongEdge
+      : (photoLongEdge *
+                (width < height ? width : height) /
+                (width < height ? height : width))
+            .round();
 
   static Future<Uint8List> compactPhoto(Uint8List bytes) async {
     final gif =
@@ -401,6 +433,8 @@ class ChatMedia {
             'id': ref.id,
             'name': name,
             'kind': kind,
+            // Indirmeden boyut gosterebilmek icin; eski mesajlarda yoktur.
+            'size': bytes.length,
             if (viewOnce) 'once': true,
           });
     } catch (error) {
@@ -502,6 +536,21 @@ class ChatMedia {
     }
     _cache.put(key, item);
     return item;
+  }
+
+  /// Telefonda gecerli kopya var mi? Ag kullanmaz, dosyayi cozmez.
+  static Future<bool> hasLocalCopy(String id) => _hasValidDiskCopy(id);
+
+  /// Liste gorseli yalnizca telefondaki kopyadan: once tam fotograf, yoksa
+  /// daha once saklanmis kucuk onizleme. Sunucudan hicbir sey indirmez.
+  static Future<MediaPreview?> localPreview(String id) async {
+    final full = await cachedItem(id);
+    if (full != null) return full;
+    final uid = CoupleService.uid;
+    if (uid == null) return null;
+    final scope =
+        '$uid:${sha256.convert(utf8.encode(await CoupleService.secret() ?? ''))}';
+    return _readDisk(scope, 'preview_$id');
   }
 
   /// Akisla izlenen videonun tamamlanan baytlarini yerel onbellege yazar.
@@ -657,15 +706,19 @@ class ChatMedia {
   static final _prefetchSeen = <String>{};
   static bool _prefetching = false;
 
-  /// Son mesajlardaki ekleri arka planda sirayla indirip sifreli olarak
-  /// saklar; internet yokken de acilabilsinler. Anlik cekimler, suresi
-  /// dolmuslar ve boyut sinirini asanlar atlanir. Mobil veride yalnizca
-  /// kucuk foto, sesli mesaj ve belgeler indirilir.
+  /// Son mesajlardaki sesli mesaj ve belgeleri arka planda sirayla indirip
+  /// sifreli olarak saklar; internet yokken de acilabilsinler. Fotograf ve
+  /// video yalnizca dokununca iner. Suresi dolmuslar ve boyut sinirini
+  /// asanlar atlanir.
   static void prefetchRecent(Iterable<String> texts) {
     for (final text in texts.take(200)) {
       if (!text.startsWith(mediaPrefix) || isViewOnce(text)) continue;
       String id;
       try {
+        // Turu mesajdan bellidir; foto/video icin sunucuya hic sorulmaz.
+        final kind =
+            (jsonDecode(text.substring(mediaPrefix.length)) as Map)['kind'];
+        if (kind == 'photo' || kind == 'video') continue;
         id = idFrom(text);
       } catch (_) {
         continue;
@@ -721,20 +774,17 @@ class ChatMedia {
                   .data();
           if (data == null ||
               data['ready'] != true ||
-              data['instantCapture'] == true ||
               data['size'] is! int ||
               !chatMediaExpiresAt(data).isAfter(DateTime.now())) {
             continue;
           }
-          final metered = await _metered();
-          final limit = metered
+          final limit = await _metered()
               ? kPrefetchMaxBytesMetered
               : kPrefetchMaxBytesUnmetered;
           if (!prefetchAllowed(
             kind: data['kind'] as String? ?? '',
             size: data['size'] as int,
             limit: limit,
-            metered: metered,
           )) {
             continue;
           }
@@ -760,11 +810,9 @@ class ChatMedia {
     required String kind,
     required int size,
     required int limit,
-    required bool metered,
   }) {
     if (size < 1 || size > limit) return false;
-    if (kind == 'video') return !metered;
-    return const ['photo', 'audio', 'file'].contains(kind);
+    return const ['audio', 'file'].contains(kind);
   }
 
   /// Silinen veya gizlenen bir ekin yerel kopyasini (tam dosya ve onizleme)
@@ -851,10 +899,15 @@ class ChatMedia {
     return MediaPreview(
       bytes,
       chatMediaExpiresAt(data),
-      diskCacheable:
-          // Sesli mesajlar da saklanir: internetsiz de dinlenebilsin.
-          const ['photo', 'video', 'file', 'audio'].contains(data['kind']) &&
-          data['instantCapture'] != true,
+      // Sesli mesajlar da saklanir: internetsiz de dinlenebilsin. Anlik
+      // cekimler de saklanir, ikinci kez indirilmesin. Bir kez acilanlar bu
+      // yoldan gecmez (bkz. [downloadViewOnce]).
+      diskCacheable: const [
+        'photo',
+        'video',
+        'file',
+        'audio',
+      ].contains(data['kind']),
     );
   }
 
@@ -863,6 +916,7 @@ class ChatMedia {
     int start,
     int count, {
     String? secret,
+    Future<void>? abort,
   }) async {
     if (count < 1 || count > 16 || start < 0) {
       throw const FormatException('Geçersiz medya aralığı.');
@@ -870,7 +924,7 @@ class ChatMedia {
     final paths = [
       for (var i = start; i < start + count; i++) 'chatMedia/$id/chunks/$i',
     ];
-    final binary = await readOracleMediaChunks(paths);
+    final binary = await readOracleMediaChunks(paths, abort: abort);
     final docs =
         binary ??
         await Future.wait<Map<String, dynamic>?>([

@@ -170,6 +170,15 @@ String userError(
   return fallback;
 }
 
+/// Gizli modda da göze batmayacak kadar sıradan.
+const kServerUnreachable = 'Sunucuya ulaşılamıyor';
+
+bool isServerUnreachable(Object error) =>
+    error is TimeoutException ||
+    error is SocketException ||
+    error is http.ClientException ||
+    error is OracleApiException && error.status >= 500;
+
 /// Kullanıcının işlemini durdurmaması gereken geçici hatalar: ağ, zaman aşımı,
 /// sunucu (404/408/409/429/5xx) ve uyumsuzluklar. Bunlar sessizce yerelde
 /// sürer, arka planda yeniden denenir.

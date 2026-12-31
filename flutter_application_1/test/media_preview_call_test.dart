@@ -81,6 +81,13 @@ void main() {
     tearDown(() => ChatMedia.photoCompressor = original);
     Uint8List big([int first = 0xff]) => Uint8List(600 * 1024)..[0] = first;
 
+    test('the long edge ends up at 1920 in either orientation', () {
+      expect(ChatMedia.photoMinSide(4000, 3000), 1440);
+      expect(ChatMedia.photoMinSide(3000, 4000), 1440);
+      expect(ChatMedia.photoMinSide(2000, 2000), 1920);
+      expect(ChatMedia.photoMinSide(0, 0), 1920);
+    });
+
     test('a large photo is replaced by its smaller copy', () async {
       ChatMedia.photoCompressor = (bytes) async => Uint8List(100 * 1024);
       expect((await ChatMedia.compactPhoto(big())).length, 100 * 1024);

@@ -761,7 +761,7 @@ class _ChatComposerState extends State<ChatComposer>
       if (mounted && video) {
         setState(() => _mediaStatus = 'Video hazırlanıyor…');
       }
-      parts = video ? await VideoParts.prepare(file) : [file];
+      parts = video ? await VideoParts.prepareForSend(file) : [file];
       if (!mounted) return;
       final downloadable = ValueNotifier(_downloadable);
       final viewOnce = ValueNotifier(false);
@@ -888,7 +888,10 @@ class _ChatComposerState extends State<ChatComposer>
         if (!video && await file.length() > maxChatMediaBytes) {
           throw Exception('Her fotoğraf en fazla 100 MB olabilir.');
         }
-        final parts = video ? await VideoParts.prepare(file) : [file];
+        if (video && mounted) {
+          setState(() => _mediaStatus = 'Video hazırlanıyor…');
+        }
+        final parts = video ? await VideoParts.prepareForSend(file) : [file];
         prepared.addAll(parts);
         final base = files.length == 1
             ? datedMediaName(video: video)
